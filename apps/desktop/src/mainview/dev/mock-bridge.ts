@@ -12,7 +12,7 @@ import { nameProblem, splitName, uniqueName } from "../../bun/files/names";
 import { emit } from "@/lib/rpc";
 
 const ROOT = "/home/dev/forge-notes";
-let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {} };
+let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {}, capabilityEnabled: {} };
 
 const efforts = (...ids: string[]) => ids.map((id) => ({ id, label: id === "xhigh" ? "Extra high" : id[0]!.toUpperCase() + id.slice(1) }));
 const MODELS: Record<string, ModelInfo[]> = {
@@ -220,6 +220,10 @@ export function createMockApi() {
 		capabilities: async () => ({ media: true }),
 		getSettings: async () => settings,
 		saveSettings: async (patch: Partial<AppSettings>) => (settings = { ...settings, ...patch }),
+		listCapabilities: async () => [
+			{ id: "vulcanus", name: "Vulcanus", description: "Work with local audio, video, images, and text.", available: true, enabled: settings.capabilityEnabled.vulcanus !== false },
+			{ id: "memory", name: "Memory", description: "Remember information across conversations.", available: true, enabled: settings.capabilityEnabled.memory !== false },
+		],
 		listHarnesses: async () => [
 			{ id: "claude", name: "Claude Code", installed: true, version: "2.1.319" },
 			{ id: "codex", name: "Codex", installed: true, version: "0.167.0" },

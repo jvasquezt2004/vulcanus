@@ -5,8 +5,10 @@ export interface RunContext {
 	req: RunRequest;
 	/** Harness session to continue; undefined on the first turn of a chat. */
 	sessionId?: string;
-	/** Vulcanus MCP to activate for this run, or null when it can't be launched. */
-	mcp: McpLaunch | null;
+	/** Available MCP servers to activate for this run. */
+	mcp: McpLaunch[];
+	/** Discovered servers not selected for this run, including unavailable ones. */
+	disabledMcp: McpLaunch[];
 	signal: AbortSignal;
 	emit: (event: ChatEvent) => void;
 }

@@ -5,7 +5,7 @@ from collections import defaultdict
 import numpy as np
 
 from vulcanus.core.audio import AudioInput, load_audio
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.ear.frontend import log_mel, read_filterbank, window_offsets
 from vulcanus.models.ear.results import Candidate, Detection
 

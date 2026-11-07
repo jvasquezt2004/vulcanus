@@ -243,10 +243,9 @@ export class ClaudeAdapter implements HarnessAdapter {
 		if (req.model && req.model !== "default") args.push("--model", req.model);
 		if (req.effort) args.push("--effort", req.effort);
 		if (ctx.sessionId) args.push("--resume", ctx.sessionId);
-		if (ctx.mcp) {
-			const config = { mcpServers: { [ctx.mcp.name]: { type: "stdio", command: ctx.mcp.command, args: ctx.mcp.args } } };
-			args.push("--mcp-config", JSON.stringify(config));
-		}
+		// Strict mode prevents a disabled desktop server being reintroduced by user config.
+		const config = { mcpServers: Object.fromEntries(ctx.mcp.map((server) => [server.name, { type: "stdio", command: server.command, args: server.args }])) };
+		args.push("--strict-mcp-config", "--mcp-config", JSON.stringify(config));
 
 		const mapper = new ClaudeStreamMapper();
 		try {

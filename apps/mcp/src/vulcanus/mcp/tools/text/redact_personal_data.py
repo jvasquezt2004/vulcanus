@@ -7,8 +7,8 @@ from typing import Self
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from vulcanus.mcp.local import Tool
-from vulcanus.models.redact.main import LABELS, Redact
+from mcp_toolkit import Tool
+from vulcanus_redact.main import LABELS, Redact
 
 
 class RedactPersonalDataArgs(BaseModel):

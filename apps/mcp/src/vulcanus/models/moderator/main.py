@@ -5,7 +5,7 @@ from typing import Literal
 import numpy as np
 
 from vulcanus.core.image import ImageInput, load_image
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.moderator.preprocess import Quality, crops
 from vulcanus.models.moderator.results import Moderation, Regions
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import struct
 import unicodedata
 
-from vulcanus.core.unigram import segment
+from vulcanus_redact.unigram import segment
 
 MAX_PIECE_CHARS = 24
 

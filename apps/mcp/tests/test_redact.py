@@ -2,10 +2,10 @@ import math
 
 import pytest
 
-from vulcanus.core.unigram import RdtkTokenizer
-from vulcanus.models.redact import chunks, deterministic, pipeline
-from vulcanus.models.redact.main import DEFAULT_LABELS, LABELS, Redact
-from vulcanus.models.redact.spans import Span
+from vulcanus_redact.unigram import RdtkTokenizer
+from vulcanus_redact import chunks, deterministic, pipeline
+from vulcanus_redact.main import DEFAULT_LABELS, LABELS, Redact
+from vulcanus_redact.spans import Span
 
 # Cases ported from the Desert Ant Labs SDK test suite. Offsets here count characters, where the SDK
 # counts UTF-16 units, so an emoji (one character) is one position earlier than in their expectations.

@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from vulcanus.core.image import load_image
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 from vulcanus.mcp.tools.image.shared import AbsolutePath, eye
 from vulcanus.models.eye.results import Box
 

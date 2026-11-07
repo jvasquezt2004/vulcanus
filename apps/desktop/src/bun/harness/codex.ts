@@ -287,14 +287,17 @@ export class CodexAdapter implements HarnessAdapter {
 		let unsubscribe = () => {};
 		try {
 			const server = await this.connect();
-			const config = ctx.mcp ? { mcp_servers: { [ctx.mcp.name]: { command: ctx.mcp.command, args: ctx.mcp.args } } } : undefined;
+			const config = { mcp_servers: Object.fromEntries([
+				...ctx.disabledMcp.map((mcp) => [mcp.name, { command: mcp.command, args: mcp.args, enabled: false }]),
+				...ctx.mcp.map((mcp) => [mcp.name, { command: mcp.command, args: mcp.args, enabled: true }]),
+			]) };
 			// v1 policy: headless harnesses auto-approve everything inside the chosen folder.
 			const thread = {
 				cwd: req.cwd,
 				...(req.model ? { model: req.model } : {}),
 				approvalPolicy: "never",
 				sandbox: "danger-full-access",
-				...(config ? { config } : {}),
+				config,
 			};
 
 			let threadId = ctx.sessionId;

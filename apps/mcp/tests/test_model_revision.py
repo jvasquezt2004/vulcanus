@@ -2,7 +2,7 @@
 
 import re
 
-from vulcanus.core import model as model_module
+from vulcanus_redact import model as model_module
 from vulcanus.models.toxic.main import Toxic
 from vulcanus.models.toxic_en.main import ToxicEn
 

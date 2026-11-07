@@ -1,7 +1,9 @@
 import { BrowserView, BrowserWindow, Updater, Utils } from "electrobun/main";
+import { join } from "node:path";
 import type { FsResult } from "../shared/files";
 import type { AppRPC } from "../shared/rpc";
 import { HarnessManager } from "./harness/manager";
+import { discoverMcps } from "./harness/mcp";
 import { Workspace } from "./files/workspace";
 import { disableGtkPortal, probeMedia } from "./linux";
 import { loadSettings, saveSettings } from "./settings";
@@ -28,7 +30,10 @@ async function getMainViewUrl(): Promise<string> {
 	return "views://mainview/index.html";
 }
 
-const harnesses = new HarnessManager();
+const harnesses = new HarnessManager({
+	capabilityEnabled: async () => (await loadSettings()).capabilityEnabled,
+	discover: (cwd) => discoverMcps(cwd, undefined, join(Utils.paths.userData, "capabilities")),
+});
 const workspace = new Workspace(
 	(path) => rpc.send.dirChanged({ path }),
 	(absolute) => {
@@ -51,6 +56,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 	handlers: {
 		requests: {
 			listHarnesses: () => harnesses.listHarnesses(),
+			listCapabilities: () => harnesses.listCapabilities(),
 			listModels: ({ harness, refresh }) => harnesses.listModels(harness, refresh),
 			startRun: (req) => {
 				harnesses.startRun(req, (runId, event) => rpc.send.chatEvent({ runId, event }));

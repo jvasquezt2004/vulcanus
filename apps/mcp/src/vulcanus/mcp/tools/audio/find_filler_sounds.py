@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 from vulcanus.models.uhm.main import Uhm
 
 

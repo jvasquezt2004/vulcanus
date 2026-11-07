@@ -5,9 +5,9 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
-from vulcanus.core.assets import Assets
+from vulcanus_redact.assets import Assets
 from vulcanus.core.audio import AudioInput, chunk_audio, load_audio
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.voz.results import Transcript, Word
 
 # Voz is NVIDIA's Parakeet TDT 0.6B v3 repackaged; this is the standard ONNX export of the same weights.

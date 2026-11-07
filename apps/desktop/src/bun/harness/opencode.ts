@@ -129,11 +129,12 @@ export class OpenCodeAdapter implements HarnessAdapter {
 		if (ctx.sessionId) args.push("-s", ctx.sessionId);
 
 		const env: Record<string, string> = {};
-		if (ctx.mcp) {
-			env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
-				mcp: { [ctx.mcp.name]: { type: "local", command: [ctx.mcp.command, ...ctx.mcp.args], enabled: true } },
-			});
-		}
+		env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+			mcp: Object.fromEntries([
+				...ctx.disabledMcp.map((server) => [server.name, { type: "local", command: [server.command, ...server.args], enabled: false }]),
+				...ctx.mcp.map((server) => [server.name, { type: "local", command: [server.command, ...server.args], enabled: true }]),
+			]),
+		});
 
 		const mapper = new OpenCodeStreamMapper();
 		await runJsonCli({

@@ -4,7 +4,7 @@ Finds personal data in text and replaces it with placeholders, in 27 languages. 
 can be put back together with the real values.
 
 ```python
-from vulcanus.models.redact.main import Redact
+from vulcanus_redact.main import Redact
 
 redact = Redact.load()                    # 24 MB
 result = redact.redact("Call Anna Kovács at anna@example.hu, IBAN GB29NWBK60161331926819")

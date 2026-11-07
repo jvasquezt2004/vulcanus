@@ -1,0 +1,9 @@
+{
+  "id": "memory",
+  "name": "Memory",
+  "description": "Project-scoped persistent memory and startup context.",
+  "command": "memory-mcp",
+  "overrideEnv": "MEMORY_MCP_DIR",
+  "projectArgs": ["--project"],
+  "startupContext": true
+}

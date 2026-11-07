@@ -47,6 +47,14 @@ export class ChunkMapper {
 					out.push({ type: "tool-output-available", toolCallId: event.id, output: event.output, dynamic: true });
 				}
 				break;
+			case "warning":
+				this.closeOpen(out);
+				out.push(
+					{ type: "text-start", id: "memory-warning" },
+					{ type: "text-delta", id: "memory-warning", delta: `Warning: ${event.message}\n\n` },
+					{ type: "text-end", id: "memory-warning" },
+				);
+				break;
 			case "finish":
 				this.closeOpen(out);
 				out.push({ type: "finish-step" }, { type: "finish" });

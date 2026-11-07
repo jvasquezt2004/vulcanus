@@ -92,7 +92,7 @@ export function ChatApp() {
 							in <code className="font-mono text-[0.92em] [overflow-wrap:anywhere]">{settings.cwd}</code>
 						</>
 					) : null}
-					. The Vulcanus MCP is attached.
+					. {harness.mcp?.available ? "Enabled capabilities are available for agent turns." : (harness.mcp?.reason ?? "Checking capabilities…")}
 				</>
 			}
 		>

@@ -675,6 +675,32 @@ wheels = [
 ]
 
 [[package]]
+name = "mcp-toolkit"
+version = "0.1.0"
+source = { editable = "../../packages/mcp-toolkit" }
+dependencies = [
+    { name = "bm25" },
+    { name = "fastembed" },
+    { name = "httpx2" },
+    { name = "mcp" },
+    { name = "numpy" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "bm25", specifier = ">=0.3.16" },
+    { name = "fastembed", specifier = ">=0.9.1" },
+    { name = "httpx2" },
+    { name = "mcp", specifier = ">=2.3.0" },
+    { name = "numpy", specifier = ">=2.5.4" },
+    { name = "pydantic", specifier = ">=2.14.2" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.2.0" }]
+
+[[package]]
 name = "mcp-types"
 version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1764,10 +1790,8 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "ai-edge-litert" },
-    { name = "bm25" },
-    { name = "fastembed" },
     { name = "huggingface-hub" },
-    { name = "mcp" },
+    { name = "mcp-toolkit" },
     { name = "numpy" },
     { name = "onnxruntime" },
     { name = "pillow" },
@@ -1776,6 +1800,7 @@ dependencies = [
     { name = "soundfile" },
     { name = "soxr" },
     { name = "tokenizers" },
+    { name = "vulcanus-redact" },
 ]
 
 [package.dev-dependencies]
@@ -1786,10 +1811,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "ai-edge-litert", specifier = ">=2.3.0" },
-    { name = "bm25", specifier = ">=0.3.16" },
-    { name = "fastembed", specifier = ">=0.9.1" },
     { name = "huggingface-hub", specifier = ">=0.20,<2" },
-    { name = "mcp", specifier = ">=2.3.0" },
+    { name = "mcp-toolkit", editable = "../../packages/mcp-toolkit" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "onnxruntime", specifier = ">=1.31.1" },
     { name = "pillow", specifier = ">=11,<13" },
@@ -1798,10 +1821,34 @@ requires-dist = [
     { name = "soundfile", specifier = ">=0.14.0" },
     { name = "soxr", specifier = ">=1.1.0" },
     { name = "tokenizers", specifier = ">=0.23.3" },
+    { name = "vulcanus-redact", directory = "../../packages/vulcanus-redact" },
 ]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.2.0" }]
+
+[[package]]
+name = "vulcanus-redact"
+version = "0.1.0"
+source = { directory = "../../packages/vulcanus-redact" }
+dependencies = [
+    { name = "ai-edge-litert" },
+    { name = "huggingface-hub" },
+    { name = "numpy" },
+    { name = "onnxruntime" },
+    { name = "pydantic" },
+    { name = "regex" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ai-edge-litert", specifier = ">=2.3.0" },
+    { name = "huggingface-hub", specifier = ">=0.20,<2" },
+    { name = "numpy", specifier = ">=2.5.4" },
+    { name = "onnxruntime", specifier = ">=1.31.1" },
+    { name = "pydantic", specifier = ">=2.14.2" },
+    { name = "regex", specifier = ">=2026.9.29" },
+]
 
 [[package]]
 name = "win32-setctime"

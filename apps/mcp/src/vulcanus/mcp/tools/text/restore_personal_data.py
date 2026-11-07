@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 
 
 _PLACEHOLDER = re.compile(r"\[[A-Z][A-Z_]*_[0-9]+\]")

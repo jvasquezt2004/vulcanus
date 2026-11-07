@@ -6,8 +6,8 @@ import numpy as np
 from PIL import Image
 
 from vulcanus.core.image import ImageInput, load_image
-from vulcanus.core.model import Model
-from vulcanus.core.runtime import LiteRtSignatures
+from vulcanus_redact.model import Model
+from vulcanus_redact.runtime import LiteRtSignatures
 from vulcanus.models.eye import decode, preprocess
 from vulcanus.models.eye.decode import named, sigmoid, softmax
 from vulcanus.models.eye.results import Analysis, Box, Crop, Detection, DuplicateRule, Face, Point, Pose, Scores

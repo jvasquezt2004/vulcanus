@@ -11,6 +11,9 @@ function sanitize(value: unknown): AppSettings {
 		harness: HARNESS_IDS.includes(raw.harness as never) ? (raw.harness as AppSettings["harness"]) : DEFAULT_SETTINGS.harness,
 		cwd: typeof raw.cwd === "string" ? raw.cwd : null,
 		selections: raw.selections && typeof raw.selections === "object" ? raw.selections : {},
+		capabilityEnabled: raw.capabilityEnabled && typeof raw.capabilityEnabled === "object" && !Array.isArray(raw.capabilityEnabled)
+			? Object.fromEntries(Object.entries(raw.capabilityEnabled).filter(([, enabled]) => typeof enabled === "boolean"))
+			: {},
 	};
 }
 

@@ -3,7 +3,7 @@ from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 from vulcanus.mcp.tools.text.classify_topics import gist
 from vulcanus.models.gist.channel import Post, channel_topics
 

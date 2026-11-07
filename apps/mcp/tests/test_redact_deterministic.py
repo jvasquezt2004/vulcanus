@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from vulcanus.models.redact import deterministic
+from vulcanus_redact import deterministic
 
 # The corpus comes from the Desert Ant Labs SDK test suite: 1,362 texts with the spans the
 # Python reference implementation finds in them, as (start, end, label).

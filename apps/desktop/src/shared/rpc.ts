@@ -2,6 +2,7 @@ import type { RPCSchema } from "electrobun/view";
 import type { DirListing, FileServerInfo, FsResult } from "./files";
 import type {
 	AppSettings,
+	Capability,
 	ChatEvent,
 	HarnessId,
 	HarnessInfo,
@@ -14,6 +15,7 @@ export type AppRPC = {
 	bun: RPCSchema<{
 		requests: {
 			listHarnesses: { params: {}; response: HarnessInfo[] };
+			listCapabilities: { params: {}; response: Capability[] };
 			/** Asks the harness itself for its current models; `refresh` bypasses the cache. */
 			listModels: {
 				params: { harness: HarnessId; refresh?: boolean };
@@ -24,7 +26,7 @@ export type AppRPC = {
 			cancelRun: { params: { runId: string }; response: { ok: true } };
 			/** Forgets the harness session of a conversation (new chat). */
 			resetChat: { params: { chatId: string }; response: { ok: true } };
-			/** Whether the Vulcanus MCP can be launched, i.e. will be attached to each run. */
+			/** Whether all enabled discovered MCP servers can be launched. */
 			mcpStatus: { params: {}; response: { available: boolean; reason?: string } };
 			/** Lists a folder of the working folder (`path` is relative; "" is the root). */
 			listDir: { params: { path: string }; response: DirListing };

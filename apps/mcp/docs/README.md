@@ -34,12 +34,10 @@ Audio inputs accept most formats: see [audio.md](audio.md).
 
 ## MCP tools
 
-Model tools inherit `vulcanus.mcp.local.Tool` and are searchable before being exposed to the client.
-Gateway tools inherit `vulcanus.mcp.global_tool.GlobalTool[Args]` and are always visible, including in
-dynamic mode and regardless of the loaded-tool limit. Register instances in `Gateway.global_tools`;
-their constructor receives the gateway, `args_model` is derived from the Pydantic argument type, and
-their async `run(state, args)` returns an MCP `CallToolResult`. The parent validates arguments before
-calling `run`. `search_tools` and `call_tool` use this interface; `call_tool` is available in every mode.
+Model tools inherit `mcp_toolkit.Tool` and are searchable before being exposed to the client.
+The shared toolkit provides the always-visible `search_tools` and `call_tool` gateway tools;
+`call_tool` is available in every mode. Tools can use `mcp_toolkit.report_progress` to report
+progress to the client.
 
 ## Loading
 

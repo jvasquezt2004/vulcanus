@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-import vulcanus.core.model as model_module
-from vulcanus.core.assets import Assets
-from vulcanus.core.model import Model
+import vulcanus_redact.model as model_module
+from vulcanus_redact.assets import Assets
+from vulcanus_redact.model import Model
 
 
 class Dummy(Model):

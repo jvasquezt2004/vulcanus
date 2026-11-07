@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 from tokenizers import Tokenizer
 
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.toxic.results import Head, Toxicity
 
 REPO_ID = "desert-ant-labs/toxic"

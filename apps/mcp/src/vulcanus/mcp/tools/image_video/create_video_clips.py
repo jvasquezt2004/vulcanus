@@ -5,7 +5,7 @@ import tempfile
 
 from pydantic import BaseModel, Field, field_validator
 
-from vulcanus.mcp.local import Tool, report_progress
+from mcp_toolkit import Tool, report_progress
 from vulcanus.mcp.tools.audio.shared import transcribe
 from vulcanus.mcp.tools.image_video.shared import clip_times, executable, probe, sentences_from_words
 from vulcanus.models.clips.main import Clips

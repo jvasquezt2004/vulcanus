@@ -1,8 +1,8 @@
 # Vulcanus MCP
 
 An MCP server that gives a coding agent a toolbox of **small models that run on your machine**: speech to text,
-language and speaker detection, personal-data redaction, photo analysis and more. It also gives the agent a
-**long-term memory** that persists across projects and sessions.
+language and speaker detection, personal-data redaction, photo analysis and more. Long-term memory is provided by
+the separate [memory MCP](../memory-mcp/README.md).
 
 Nothing is sent to a cloud service. Model files are downloaded once from Hugging Face and cached.
 
@@ -10,13 +10,12 @@ For installing it into Claude Code, Codex, OpenCode or another client, see the [
 
 ## What the agent sees
 
-The server starts with **9 tools** visible, so it doesn't flood the agent's context:
+The server starts with **2 tools** visible, so it doesn't flood the agent's context:
 
 | Tool | Purpose |
 |---|---|
-| `search_tools` | Describe what you want; it returns the matching model tools and loads them |
-| `call_tool` | Run a found tool (for clients that don't pick up newly added tools) |
-| `memory_remember` `memory_recall` `memory_update` `memory_forget` `memory_consolidate` `memory_explore` `memory_entity` | Long-term memory ([details](docs/memory.md)) |
+| `search_tools` | Describe what you want; it returns matching model tools |
+| `call_tool` | Run a found tool; required with MCP 2026-07-28 and later |
 
 Behind `search_tools` are 17 model tools:
 
@@ -37,27 +36,29 @@ Each model, its size and its limits are described in [docs/README.md](docs/READM
 
 ## Run it
 
-The server speaks MCP over stdio. You normally don't run it by hand; your agent starts it. To try it:
+The server speaks MCP over stdio. You normally don't run it by hand; your agent starts it.
+It uses the shared `mcp-toolkit` package for tool discovery and routing and can also front
+configured downstream MCP servers. The toolkit's standalone `mcp-gateway` provides the same
+gateway without Vulcanus model tools.
+
+To try Vulcanus:
 
 ```bash
 uv run vulcanus          # from this folder, with a project environment
-uvx --from . vulcanus    # or in a throwaway tool environment
 ```
 
 ### Options
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--memory-db PATH` (env `VULCANUS_MEMORY_DB`) | `~/.local/share/vulcanus/memory.db` | The one SQLite file holding long-term memory, shared by every project |
 | `--no-embeddings` | off | Search tools with BM25 only. Skips the search-model download |
-| `--auto-sweep` | off | Once a day, archive memories that faded. Reversible, never deletes |
-| `--mode dynamic\|proxy\|both` | `both` | How found tools reach the agent: added to its tool list, only through `call_tool`, or both |
+| `--mode dynamic\|proxy\|both` | `both` | How found tools reach older MCP clients. MCP 2026-07-28 and later use `call_tool` in every mode |
 | `--top-k N` | 5 | Tools a search returns |
-| `--max-loaded N` | 12 | Tools kept in the agent's list before the least recently used is dropped |
+| `--max-loaded N` | 12 | Maximum tools dynamically exposed to older MCP clients |
 | `--config FILE` (env `MCP_LAZY_CONFIG`) | none | Front other MCP servers too, in the usual `{"mcpServers": {...}}` format |
-| `--core-chars N` | 1500 | Room in the server instructions for pinned memories |
+| `--connect-timeout SECONDS` | 60 | Maximum time to connect to each downstream server |
 
-Pass options after the command, for example `claude mcp add vulcanus -- uvx --from <path> vulcanus --auto-sweep`.
+Pass options after the command, for example `uv run --project apps/mcp vulcanus --mode proxy`.
 
 ## Develop
 
@@ -66,4 +67,4 @@ uv sync
 uv run pytest
 ```
 
-Library use, the memory protocol and each model's API are documented in [docs/](docs/README.md).
+Library use and each model's API are documented in [docs/](docs/README.md).

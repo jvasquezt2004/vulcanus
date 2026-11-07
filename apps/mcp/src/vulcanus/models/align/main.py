@@ -9,7 +9,7 @@ import numpy as np
 from pydantic import BaseModel
 
 from vulcanus.core.audio import AudioInput, load_audio
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.align.calibrator import Calibrator
 from vulcanus.models.align.frontend import Frontend, round_half_away
 

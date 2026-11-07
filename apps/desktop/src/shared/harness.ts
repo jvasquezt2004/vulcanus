@@ -53,6 +53,8 @@ export type ChatEvent =
 	| { type: "reasoning-delta"; id: string; delta: string }
 	| { type: "tool-call"; id: string; name: string; input: unknown }
 	| { type: "tool-result"; id: string; output: unknown; isError?: boolean }
+	/** Non-fatal status surfaced to the user without ending the turn. */
+	| { type: "warning"; message: string }
 	| { type: "finish" }
 	| { type: "error"; message: string };
 
@@ -69,16 +71,28 @@ export interface RunRequest {
 	effort?: string;
 }
 
+export interface Capability {
+	id: string;
+	name: string;
+	description: string;
+	available: boolean;
+	reason?: string;
+	enabled: boolean;
+}
+
 export interface AppSettings {
 	harness: HarnessId;
 	/** Working directory the harnesses operate in; null until a folder is picked. */
 	cwd: string | null;
 	/** Last chosen model and effort, remembered per harness. */
 	selections: Partial<Record<HarnessId, { model?: string; effort?: string }>>;
+	/** Missing entries are enabled by default. */
+	capabilityEnabled: Record<string, boolean>;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
 	harness: "claude",
 	cwd: null,
 	selections: {},
+	capabilityEnabled: {},
 };

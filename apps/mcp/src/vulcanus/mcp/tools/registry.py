@@ -1,6 +1,6 @@
 from typing import Any
 
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 from vulcanus.mcp.tools.audio.detect_language import DetectLanguage
 from vulcanus.mcp.tools.audio.find_filler_sounds import FindFillerSounds
 from vulcanus.mcp.tools.audio.identify_speakers import IdentifySpeakers

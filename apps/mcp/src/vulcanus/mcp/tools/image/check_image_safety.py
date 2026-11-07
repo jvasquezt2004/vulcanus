@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 from vulcanus.mcp.tools.image.shared import AbsolutePath
 from vulcanus.models.moderator.main import Moderator
 from vulcanus.models.moderator.results import Regions

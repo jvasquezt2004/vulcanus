@@ -2,7 +2,7 @@ from functools import cache
 
 from pydantic import BaseModel, Field
 
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 from vulcanus.models.toxic.main import Toxic
 from vulcanus.models.toxic_en.main import ToxicEn
 

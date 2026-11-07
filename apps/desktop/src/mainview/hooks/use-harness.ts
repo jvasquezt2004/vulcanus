@@ -26,6 +26,7 @@ export interface HarnessState {
 	/** `undefined` lets the harness use its own default effort. */
 	setEffort: (id: string | undefined) => void;
 	refreshModels: (harness: HarnessId) => void;
+	refreshCapabilities: () => void;
 }
 
 const idle = (): Catalog => ({ status: "loading", models: [] });
@@ -45,6 +46,10 @@ export function useHarness(): HarnessState {
 	const persist = React.useCallback((patch: Partial<AppSettings>) => {
 		setSettings((current) => ({ ...current, ...patch }));
 		void api.saveSettings(patch);
+	}, []);
+
+	const refreshCapabilities = React.useCallback(() => {
+		void api.mcpStatus({}).then(setMcp);
 	}, []);
 
 	const load = React.useCallback((id: HarnessId, refresh: boolean) => {
@@ -91,5 +96,6 @@ export function useHarness(): HarnessState {
 		setCwd: (cwd) => persist({ cwd }),
 		setEffort: (id) => persist({ selections: { ...settings.selections, [active]: { ...selection, effort: id } } }),
 		refreshModels: (id) => load(id, true),
+		refreshCapabilities,
 	};
 }

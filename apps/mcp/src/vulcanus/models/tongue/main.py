@@ -4,7 +4,7 @@ from typing import Literal
 
 import numpy as np
 
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.tongue.hashing import buckets
 from vulcanus.models.tongue.normalize import normalize
 from vulcanus.models.tongue.results import Detection, Prediction

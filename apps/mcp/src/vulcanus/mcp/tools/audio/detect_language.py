@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from vulcanus.models.ear.main import Ear
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 
 from pydantic import BaseModel, Field
 

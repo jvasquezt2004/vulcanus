@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from vulcanus.core.audio import AudioInput, load_audio
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.who import voices
 from vulcanus.models.who.decision import Decision, FrameClock, Stretch, sigmoid
 from vulcanus.models.who.frontend import Frontend

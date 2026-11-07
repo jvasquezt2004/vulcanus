@@ -3,7 +3,7 @@ from __future__ import annotations
 import struct
 import unicodedata
 
-from vulcanus.core.unigram import segment
+from vulcanus_redact.unigram import segment
 
 # sentencepiece "nmt_nfkc" normalization: control characters are dropped and these
 # whitespace-like characters become a plain space before NFKC is applied

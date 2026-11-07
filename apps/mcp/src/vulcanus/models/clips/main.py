@@ -4,7 +4,7 @@ from typing import Sequence
 
 import numpy as np
 
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.clips import pipeline
 from vulcanus.models.clips.pipeline import Clip
 from vulcanus.models.clips.tokenizer import Tokenizer

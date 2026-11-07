@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from vulcanus.mcp.local import Tool
+from mcp_toolkit import Tool
 from vulcanus.mcp.tools.image.shared import AbsolutePath, eye
 from vulcanus.models.eye.results import CUTOFF, Detection, Scores
 

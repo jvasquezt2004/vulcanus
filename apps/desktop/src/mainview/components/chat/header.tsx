@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { HarnessState } from "@/hooks/use-harness";
 import { paperMask } from "@/lib/paper";
+import { CapabilitySettings } from "./capability-settings";
 
 const onSlate = "text-white hover:bg-white/15 hover:text-white";
 
@@ -36,10 +37,10 @@ export function ChatHeader({
 						<TooltipTrigger asChild>
 							<Badge variant="outline" className="gap-1 border-white/35 bg-white/10 text-white">
 								<PlugZapIcon />
-								{mcp?.available ? "MCP" : "MCP off"}
+								{mcp?.available ? "MCP" : "MCP incomplete"}
 							</Badge>
 						</TooltipTrigger>
-						<TooltipContent>{mcp?.available ? "The Vulcanus MCP is attached to every message, for this run only." : (mcp?.reason ?? "Checking…")}</TooltipContent>
+						<TooltipContent>{mcp?.available ? "Capability configuration is ready for agent turns." : (mcp?.reason ?? "Checking…")}</TooltipContent>
 					</Tooltip>
 					<Tooltip>
 						<TooltipTrigger asChild>
@@ -50,6 +51,7 @@ export function ChatHeader({
 						</TooltipTrigger>
 						<TooltipContent>The agent runs commands and edits files in the chosen folder without asking.</TooltipContent>
 					</Tooltip>
+					<CapabilitySettings onChange={harness.refreshCapabilities} />
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<Button variant="ghost" size="icon-sm" onClick={onNewChat} disabled={!canReset} aria-label="New chat" className={`${onSlate} disabled:text-white/50`}>

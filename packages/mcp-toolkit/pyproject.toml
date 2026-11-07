@@ -1,0 +1,23 @@
+[project]
+name = "mcp-toolkit"
+version = "0.1.0"
+description = "Reusable tools and searchable gateway for MCP servers"
+requires-python = ">=3.13"
+dependencies = [
+    "bm25>=0.3.16",
+    "fastembed>=0.9.1",
+    "httpx2",
+    "mcp>=2.3.0",
+    "numpy>=2.5.4",
+    "pydantic>=2.14.2",
+]
+
+[project.scripts]
+mcp-gateway = "mcp_toolkit.main:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest>=9.2.0"]

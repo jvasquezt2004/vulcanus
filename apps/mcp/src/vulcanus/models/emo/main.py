@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 from pydantic import BaseModel
 
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.emo import ngrams
 from vulcanus.models.emo.skin import apply_skin_tone
 from vulcanus.models.emo.tokenizer import SemTokenizer

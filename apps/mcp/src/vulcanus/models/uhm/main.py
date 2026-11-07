@@ -4,7 +4,7 @@ import numpy as np
 import numpy.typing as npt
 
 from vulcanus.core.audio import AudioInput, load_audio
-from vulcanus.core.model import Model
+from vulcanus_redact.model import Model
 from vulcanus.models.uhm.results import Detection, Filler
 
 SAMPLE_RATE = 16_000

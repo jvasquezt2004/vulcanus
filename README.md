@@ -36,11 +36,11 @@ Seventeen model tools and a memory, with more to come. Every model and its limit
 
 ## Why a forge and not a pile of tools
 
-- **Tools, not tokens.** An agent that loads fifty tool descriptions up front wastes its context before it starts.
-  Vulcanus begins with nine tools. The agent calls `search_tools` with what it wants to do and the matching tools
-  appear. The workshop can grow without the agent getting slower or more confused.
-- **One workshop for every harness.** It's a standard MCP server, so the same tools and the same memory work in
-  Claude Code, Codex, OpenCode, or any other client that speaks MCP. Switch agents without losing your tools.
+- **Tools, not tokens.** Vulcanus starts with two gateway tools. `search_tools` finds matching model tools;
+  the agent runs them through `call_tool` or, on supported older MCP clients, directly after discovery.
+  The separate memory server exposes its seven tools directly.
+- **One workshop for every harness.** Both are standard MCP servers, so the same tools and memory work in
+  Claude Code, Codex, OpenCode, or any other MCP client.
 - **Bring your own tools.** Vulcanus can sit in front of *other* MCP servers and fold them into the same
   searchable toolbox, so a dozen servers don't flood the agent's context:
 
@@ -50,10 +50,19 @@ Seventeen model tools and a memory, with more to come. Every model and its limit
   ```
 
   ```bash
-  claude mcp add vulcanus --scope user -- uvx --from "$PWD/apps/mcp" vulcanus --config /path/to/servers.json
+  claude mcp add vulcanus --scope user -- uv run --project "$PWD/apps/mcp" vulcanus --config /path/to/servers.json
   ```
 
   The other server's tools show up in `search_tools` as `notes__<tool>` and run through `call_tool`.
+
+  To use the searchable gateway without the Vulcanus model tools, run the shared toolkit's standalone server:
+
+  ```bash
+  uv run --project "$PWD/packages/mcp-toolkit" mcp-gateway --config /path/to/servers.json
+  ```
+
+  The gateway also discovers hidden tools from downstream servers built with the toolkit. Keep the memory MCP
+  connected separately if its tools and protocol should remain directly available.
 - **Everything local.** The models run on your machine and are downloaded once from Hugging Face. Your recordings,
   photos and documents don't go to a service to be processed.
 
@@ -61,7 +70,7 @@ Seventeen model tools and a memory, with more to come. Every model and its limit
 
 The MCP works fine on its own. The desktop app adds the part that's hard to do in a terminal: **seeing the work**.
 It doesn't replace your agents. It sits on top of the Claude Code, Codex and OpenCode CLIs you already have installed,
-with your accounts, and attaches the Vulcanus MCP to every message.
+with your accounts, and attaches enabled capabilities to agent turns.
 
 <table>
 <tr>
@@ -101,16 +110,19 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
  └───────────┬───────────────────────────────────────────▲──────────────┘
              │ spawns, per message                       │ files appear,
              ▼                                           │ play / read / open
-   claude  ·  codex  ·  opencode  ──── MCP (stdio) ──►  Vulcanus MCP
-   (your installed CLIs, your logins)                   (local models + memory)
+   claude  ·  codex  ·  opencode  ──── MCP (stdio) ──►  Vulcanus MCP (local models)
+   (your installed CLIs, your logins)                  └►  Memory MCP (long-term memory)
 ```
 
-The MCP is handed to each agent **for that run only**. Nothing is written to your own Claude, Codex or OpenCode
+Enabled, available capabilities are handed to each agent **for that run only**. Nothing is written to your own Claude, Codex or OpenCode
 configuration. Tool use is **auto-approved** inside the folder you choose, so pick folders accordingly.
 
 | In this repository | What it is | Stack |
 |---|---|---|
-| [`apps/mcp`](apps/mcp) | The **MCP server**: the models, the gateway and the memory | Python 3.13, [uv](https://docs.astral.sh/uv/) |
+| [`apps/mcp`](apps/mcp) | Model tools and searchable MCP gateway | Python 3.13, [uv](https://docs.astral.sh/uv/) |
+| [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server | Python 3.13, uv |
+| [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model shared by both servers | Python 3.13, uv |
+| [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
 | [`apps/desktop`](apps/desktop) | The **desktop app** on top of your agents | [Electrobun](https://electrobun.dev), React, Tailwind, shadcn/ui |
 
 ## Install the MCP only
@@ -138,7 +150,8 @@ absolute.
 **Claude Code**
 
 ```bash
-claude mcp add vulcanus --scope user -- uvx --from "$PWD/apps/mcp" vulcanus
+claude mcp add vulcanus --scope user -- uv run --project "$PWD/apps/mcp" vulcanus
+claude mcp add memory --scope user -- uv run --project "$PWD/apps/memory-mcp" memory-mcp
 claude mcp list
 ```
 
@@ -147,14 +160,16 @@ claude mcp list
 **Codex**
 
 ```bash
-codex mcp add vulcanus -- uvx --from "$PWD/apps/mcp" vulcanus
+codex mcp add vulcanus -- uv run --project "$PWD/apps/mcp" vulcanus
+codex mcp add memory -- uv run --project "$PWD/apps/memory-mcp" memory-mcp
 codex mcp list
 ```
 
 **OpenCode**
 
 ```bash
-opencode mcp add vulcanus --global -- uvx --from "$PWD/apps/mcp" vulcanus
+opencode mcp add vulcanus --global -- uv run --project "$PWD/apps/mcp" vulcanus
+opencode mcp add memory --global -- uv run --project "$PWD/apps/memory-mcp" memory-mcp
 opencode mcp list
 ```
 
@@ -166,8 +181,12 @@ opencode mcp list
 {
   "mcpServers": {
     "vulcanus": {
-      "command": "uvx",
-      "args": ["--from", "/absolute/path/to/vulcanus/apps/mcp", "vulcanus"]
+      "command": "uv",
+      "args": ["run", "--project", "/absolute/path/to/vulcanus/apps/mcp", "vulcanus"]
+    },
+    "memory": {
+      "command": "uv",
+      "args": ["run", "--project", "/absolute/path/to/vulcanus/apps/memory-mcp", "memory-mcp"]
     }
   }
 }
@@ -178,31 +197,28 @@ opencode mcp list
 Start your agent and ask it something like *"use search_tools to find a tool that transcribes audio"*. It should list
 `transcribe_audio` and friends. Then ask it to transcribe a file; the first run downloads the speech model.
 
-### Other ways to install the server
+### Server options
 
-- **Install once instead of using `uvx`.** This puts a `vulcanus` command on your PATH, which also lets the desktop
-  app find the server wherever it is installed:
+Pass options after each server's command. The gateway options are in
+[apps/mcp/README.md](apps/mcp/README.md#options); memory options, including `--auto-sweep` and `--memory-db`,
+are in [apps/memory-mcp/README.md](apps/memory-mcp/README.md).
 
-  ```bash
-  uv tool install ./apps/mcp
-  claude mcp add vulcanus --scope user -- vulcanus      # or: codex mcp add vulcanus -- vulcanus
-  ```
+To install the commands on `PATH` instead, from the repository root:
 
-  Update later with `uv tool install --reinstall ./apps/mcp`.
+```bash
+uv tool install --with ./packages/vulcanus-redact --with ./packages/mcp-toolkit ./apps/mcp
+uv tool install --with ./packages/vulcanus-redact ./apps/memory-mcp
+```
 
-- **Straight from GitHub, no clone.** Works once the repository is pushed, because the server lives in a
-  subdirectory:
-
-  ```bash
-  claude mcp add vulcanus --scope user -- \
-    uvx --from "git+https://github.com/<your-user>/vulcanus#subdirectory=apps/mcp" vulcanus
-  ```
-
-- **Options.** Anything after `vulcanus` is passed to the server, for example `--auto-sweep` or `--memory-db`.
-  The full list is in [apps/mcp/README.md](apps/mcp/README.md#options).
+Each command installs its shared local packages along with the server.
 
 Memory is stored in `~/.local/share/vulcanus/memory.db`, shared by every project. Change it with `--memory-db` or the
 `VULCANUS_MEMORY_DB` environment variable.
+
+The desktop passes its selected folder to the memory server and loads bounded global and project context when a
+new chat starts. Outside the desktop, configure `memory-mcp --project /absolute/path/to/project` for each project;
+without that option the server does not infer the project from its own working directory. See the
+[memory MCP guide](apps/memory-mcp/README.md) for scope overrides and startup context.
 
 ## Install the desktop app
 
@@ -232,8 +248,9 @@ Memory is stored in `~/.local/share/vulcanus/memory.db`, shared by every project
 # 1. The Hutch CLI, the build tool Electrobun uses (official installer; restart the terminal afterwards)
 curl -fsSL https://hutch.blackboard.sh/hutch/install.sh | sh
 
-# 2. The MCP, so the installed app can find it on your PATH
-uv tool install ./apps/mcp
+# 2. Install both MCP commands so the installed app can find them on PATH
+uv tool install --with ./packages/vulcanus-redact --with ./packages/mcp-toolkit ./apps/mcp
+uv tool install --with ./packages/vulcanus-redact ./apps/memory-mcp
 
 # 3. Build the app
 cd apps/desktop
@@ -250,11 +267,12 @@ auto-update; to update, build and install again.
 
 ### Option B: run it from the repository
 
-Best while developing. The app finds the MCP in `apps/mcp` by itself.
+Best while developing. The app discovers MCP projects with a `vulcanus-mcp.json` manifest under `apps/`.
 
 ```bash
 curl -fsSL https://hutch.blackboard.sh/hutch/install.sh | sh     # once
-cd apps/mcp && uv sync && cd ../desktop
+uv sync --project apps/mcp && uv sync --project apps/memory-mcp
+cd apps/desktop
 hutch install
 hutch run dev:hmr          # dev with hot reload (use `hutch run dev` without it)
 ```
@@ -265,6 +283,11 @@ hutch run dev:hmr          # dev with hot reload (use `hutch run dev` without it
 2. Pick a model in the dropdown under the message box. It is sectioned by agent; choosing a model from a different
    agent starts a new chat.
 3. Ask for something. Files the agent creates drop onto the board, marked NEW.
+4. Open **Capability settings** in the chat header to enable or disable discovered capabilities. Changes apply on the
+   next turn; changing them starts a new Codex session without the previous conversation context.
+
+The switches control capabilities discovered by the desktop, not arbitrary MCP servers configured in each harness.
+Claude Code runs with a strict desktop MCP configuration, so externally configured Claude MCPs are not attached.
 
 The folder board works like a file explorer: click to select, double-click to open (images, audio, PDF, text and
 video preview in place), drag onto a folder to move, right-click for rename, cut, copy, paste, compress, extract and
@@ -274,7 +297,7 @@ move to trash. Files go to the system trash, and nothing is ever overwritten.
 
 | You see | Cause and fix |
 |---|---|
-| **MCP off** badge in the header | The app couldn't start the server. It needs `uv`, and either this repository (`apps/mcp` next to `apps/desktop`), the `VULCANUS_MCP_DIR` variable pointing at a checkout of `apps/mcp`, or a `vulcanus` command on your PATH (`uv tool install ./apps/mcp`). |
+| A capability says **Unavailable** | Install its command on PATH, or install `uv` and point its documented override environment variable at its project directory. Use **Refresh** in Capability settings after installing it. |
 | "Couldn't load models. Retry" for an agent | That agent isn't installed or isn't signed in. Run `claude`, `codex login` or `opencode auth login` once in a terminal, then retry. |
 | Audio or video says "playback unavailable" | WebKitGTK lacks GStreamer's `autoaudiosink`. Install `gst-plugins-good` (see above). |
 | First use of a tool is slow | The model is downloading. It is cached afterwards (Hugging Face cache, `~/.cache/huggingface`). |
@@ -282,14 +305,21 @@ move to trash. Files go to the system trash, and nothing is ever overwritten.
 
 ## Develop
 
+To add a tool or create another MCP project, follow the [MCP development guide](docs/adding-an-mcp-server.md).
+
 ```bash
 # MCP
 cd apps/mcp
 uv sync
 uv run pytest
 
+# Memory MCP
+cd ../memory-mcp
+uv sync
+uv run pytest
+
 # Desktop
-cd apps/desktop
+cd ../desktop
 hutch run typecheck        # both TypeScript configs
 bun test src               # file operations and the file server's path safety
 ```
@@ -310,11 +340,15 @@ rm -f package-lock.json && hutch install     # shadcn installs with npm; re-sync
 
 ```
 apps/
-  mcp/        Python package `vulcanus`: models, MCP server, memory (uv project)
+  mcp/        Python package `vulcanus`: models and MCP gateway (uv project)
+  memory-mcp/ Independent long-term memory MCP (uv project)
   desktop/    Electrobun app
     src/bun/        main process: agent adapters (claude, codex, opencode), file operations, file server
     src/mainview/   webview: chat, folder board, viewers
     src/shared/     types shared by both sides
+packages/
+  mcp-toolkit/    Shared tool framework and standalone MCP gateway
+  vulcanus-redact/ Shared redaction model
 PRODUCT.md    who the app is for and what it must do
 DESIGN.md     the visual system (slate, paper and ink; torn-paper clippings)
 ```

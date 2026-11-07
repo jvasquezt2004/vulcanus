@@ -5,8 +5,8 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import BaseModel
 
-from vulcanus.core.assets import Assets
-from vulcanus.core.model import Model
+from vulcanus_redact.assets import Assets
+from vulcanus_redact.model import Model
 from vulcanus.models.gist.features import ngram_features, pool_embeddings
 from vulcanus.models.gist.tokenizer import Tokenizer
 

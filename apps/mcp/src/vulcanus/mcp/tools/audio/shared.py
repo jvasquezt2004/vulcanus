@@ -1,7 +1,7 @@
 from functools import cache, lru_cache
 from pathlib import Path
 
-from vulcanus.mcp.local import report_progress
+from mcp_toolkit import report_progress
 from vulcanus.models.voz.main import Voz
 from vulcanus.models.voz.results import Transcript
 
