@@ -1,0 +1,19 @@
+{
+	// Inherits the devkit's `electrobun/*` path mappings untouched (no `paths` override here).
+	"extends": "../../.hutch/devkit/tsconfig.json",
+	"compilerOptions": {
+		"target": "ES2022",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"types": ["bun"],
+		"skipLibCheck": true,
+		"isolatedModules": true,
+		"moduleDetection": "force",
+		"noEmit": true,
+		"strict": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true
+	},
+	"include": [".", "../shared"]
+}

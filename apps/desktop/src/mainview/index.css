@@ -1,0 +1,337 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/bodoni-moda";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+    /* Display voice: the wordmark and empty-state titles only. Never labels, buttons or data. */
+    --font-display: 'Bodoni Moda Variable', 'Bodoni 72', serif;
+    --color-ember: var(--ember);
+    --color-ember-foreground: var(--ember-foreground);
+    --color-paper: var(--paper);
+    --color-slate: var(--slate);
+    --color-ink: var(--ink);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+    /* Light: a daytime desk. Cool paper, slate panels, black ink. */
+    --paper: oklch(0.975 0.006 245);
+    --ink: oklch(0.2 0.025 255);
+    --slate: oklch(0.5 0.055 248);
+    --slate-deep: oklch(0.36 0.05 250);
+    --ember: oklch(0.7 0.17 52);
+    --ember-foreground: oklch(0.2 0.025 255);
+    --board-line: oklch(0.3 0.05 250 / 0.14);
+    --statue-opacity: 0.62;
+    --statue-filter: none;
+
+    --background: oklch(0.955 0.01 245);
+    --foreground: var(--ink);
+    --card: var(--paper);
+    --card-foreground: var(--ink);
+    --popover: var(--paper);
+    --popover-foreground: var(--ink);
+    --primary: var(--slate-deep);
+    --primary-foreground: oklch(0.98 0.004 245);
+    --secondary: oklch(0.92 0.016 245);
+    --secondary-foreground: var(--ink);
+    --muted: oklch(0.935 0.013 245);
+    --muted-foreground: oklch(0.45 0.03 252);
+    --accent: oklch(0.9 0.025 245);
+    --accent-foreground: var(--ink);
+    --destructive: oklch(0.52 0.2 27);
+    --border: oklch(0.85 0.02 245);
+    --input: oklch(0.82 0.022 245);
+    --ring: oklch(0.52 0.09 250);
+    --chart-1: oklch(0.6 0.06 248);
+    --chart-2: oklch(0.5 0.055 248);
+    --chart-3: oklch(0.4 0.05 250);
+    --chart-4: oklch(0.7 0.17 52);
+    --chart-5: oklch(0.3 0.04 252);
+    --radius: 0.625rem;
+    --sidebar: var(--paper);
+    --sidebar-foreground: var(--ink);
+    --sidebar-primary: var(--slate-deep);
+    --sidebar-primary-foreground: oklch(0.98 0.004 245);
+    --sidebar-accent: oklch(0.9 0.025 245);
+    --sidebar-accent-foreground: var(--ink);
+    --sidebar-border: oklch(0.85 0.02 245);
+    --sidebar-ring: oklch(0.52 0.09 250);
+}
+
+.dark {
+    /* Dark: the same desk after hours. Deep slate ink, marble paper, the statue dimmed. */
+    --paper: oklch(0.33 0.032 250);
+    --ink: oklch(0.95 0.008 245);
+    --slate: oklch(0.42 0.05 248);
+    --slate-deep: oklch(0.34 0.045 250);
+    --ember: oklch(0.74 0.16 55);
+    --ember-foreground: oklch(0.2 0.025 255);
+    --board-line: oklch(0.9 0.01 245 / 0.14);
+    --statue-opacity: 0.5;
+    --statue-filter: brightness(0.62) saturate(0.85);
+
+    --background: oklch(0.21 0.026 252);
+    --foreground: var(--ink);
+    --card: oklch(0.255 0.03 252);
+    --card-foreground: var(--ink);
+    --popover: oklch(0.27 0.03 252);
+    --popover-foreground: var(--ink);
+    --primary: oklch(0.9 0.03 245);
+    --primary-foreground: oklch(0.22 0.03 252);
+    --secondary: oklch(0.3 0.03 252);
+    --secondary-foreground: var(--ink);
+    --muted: oklch(0.28 0.03 252);
+    --muted-foreground: oklch(0.74 0.03 245);
+    --accent: oklch(0.33 0.035 250);
+    --accent-foreground: var(--ink);
+    --destructive: oklch(0.68 0.19 25);
+    --border: oklch(0.38 0.03 250);
+    --input: oklch(0.4 0.03 250);
+    --ring: oklch(0.66 0.09 250);
+    --chart-1: oklch(0.7 0.06 248);
+    --chart-2: oklch(0.6 0.055 248);
+    --chart-3: oklch(0.5 0.05 250);
+    --chart-4: oklch(0.74 0.16 55);
+    --chart-5: oklch(0.8 0.03 245);
+    --sidebar: oklch(0.255 0.03 252);
+    --sidebar-foreground: var(--ink);
+    --sidebar-primary: oklch(0.9 0.03 245);
+    --sidebar-primary-foreground: oklch(0.22 0.03 252);
+    --sidebar-accent: oklch(0.33 0.035 250);
+    --sidebar-accent-foreground: var(--ink);
+    --sidebar-border: oklch(0.38 0.03 250);
+    --sidebar-ring: oklch(0.66 0.09 250);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground;
+    margin: 0;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The statue lives behind everything, at low opacity. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: url("./assets/vulcanus-statue.webp") right center / cover no-repeat;
+    opacity: var(--statue-opacity);
+    filter: var(--statue-filter);
+  }
+  #root {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Browser surfaces that ship with defaults, themed from the palette. */
+  ::selection {
+    background: color-mix(in oklch, var(--slate) 38%, transparent);
+    color: inherit;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 28%, transparent) transparent;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  textarea {
+    caret-color: var(--ember);
+  }
+  input[type="range"] {
+    accent-color: var(--slate-deep);
+  }
+}
+
+@layer components {
+  .font-display {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    letter-spacing: -0.01em;
+  }
+
+  /* Paper clipping: a backing layer with a ragged edge (mask) so content stays crisp. */
+  .paper {
+    background: var(--clip-paper, var(--paper));
+    -webkit-mask-image: var(--paper-mask);
+    mask-image: var(--paper-mask);
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+
+  /* Static paper panels (title label, empty-state card, viewer panel): shadow follows the tear. */
+  .clip {
+    --r: 0deg;
+    position: relative;
+    rotate: var(--r);
+    filter: drop-shadow(0 1px 1.5px oklch(0.2 0.04 255 / 0.28)) drop-shadow(0 6px 10px oklch(0.2 0.04 255 / 0.16));
+  }
+
+  /*
+   * Board clippings. Hover must stay cheap on software-rendered WebKit, so every frame only moves
+   * or fades layers that are already painted: no filter or mask is ever transitioned.
+   */
+  .clip-slot {
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    position: relative;
+    /* Drop back below neighbours only after the card has settled, so overlaps never pop mid-move. */
+    transition: z-index 0s linear 0.3s;
+  }
+  .clip-slot:hover,
+  .clip-slot:focus-within {
+    z-index: 2;
+    transition-delay: 0s;
+  }
+  .clip-card {
+    --r: 0deg;
+    position: relative;
+    rotate: var(--r);
+    transition:
+      translate 0.3s var(--ease-out),
+      rotate 0.3s var(--ease-out),
+      scale 0.3s var(--ease-out);
+  }
+  .clip-slot:hover .clip-card,
+  .clip-slot:focus-within .clip-card {
+    rotate: calc(var(--r) * 0.3);
+    translate: 0 -5px;
+    scale: 1.014;
+  }
+  /* Explorer states. Selection is a plain ring (ember stays reserved for new files). */
+  .clip-slot[data-selected] {
+    outline: 2px solid var(--ring);
+    outline-offset: 8px;
+    border-radius: 6px;
+  }
+  .clip-slot[data-cut] .clip-card {
+    opacity: 0.5;
+  }
+  .clip-slot[data-drop-active] {
+    outline: 2px dashed var(--ring);
+    outline-offset: 10px;
+    border-radius: 6px;
+  }
+  .clip-slot[data-drop-active] .clip-card {
+    translate: 0 -5px;
+    scale: 1.05;
+    rotate: 0deg;
+  }
+  .clip-edge {
+    position: absolute;
+    inset: -8px;
+    filter: drop-shadow(0 1px 1.5px oklch(0.2 0.04 255 / 0.28)) drop-shadow(0 5px 8px oklch(0.2 0.04 255 / 0.16));
+  }
+  .clip-shade {
+    position: absolute;
+    inset: 6px -4px -16px;
+    border-radius: 12px;
+    background: oklch(0.2 0.04 255 / 0.34);
+    filter: blur(14px);
+    opacity: 0;
+    transition: opacity 0.3s var(--ease-out);
+    pointer-events: none;
+  }
+  .clip-slot:hover .clip-shade,
+  .clip-slot:focus-within .clip-shade {
+    opacity: 1;
+  }
+  .clip-fresh {
+    /* backwards, not both: the settled state must not pin translate/scale over the hover lift. */
+    animation: clip-drop 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+}
+
+@keyframes clip-drop {
+  from {
+    opacity: 0;
+    translate: 0 -22px;
+    scale: 1.07;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clip-card,
+  .clip-shade,
+  .clip-slot,
+  .clip-fresh {
+    animation: none;
+    transition: none;
+  }
+  .clip-slot:hover .clip-card,
+  .clip-slot:focus-within .clip-card {
+    translate: none;
+    scale: none;
+  }
+}

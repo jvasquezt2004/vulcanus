@@ -1,0 +1,27 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Secrets and credentials: never commit these
+.env
+.env.*
+!.env.example
+.aws/
+
+# Logs
+*.log
+
+# Hutch / Electrobun: empty marker left next to the app by `hutch electrobun init`
+*.hutch-template.lock
+
+# Impeccable (design skill). Kept: PRODUCT.md, DESIGN.md, .impeccable/design.json, surfaces/ and references/.
+# Ignored: working output the skill regenerates, and per-machine settings.
+.impeccable/mocks/
+.impeccable/build/
+.impeccable/review/
+.impeccable/live/
+.impeccable/config.local.json
+
+# Per-app ignores live in apps/*/.gitignore

@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-06T00:00:00Z",
+  "title": "Design System: Vulcanus Desktop",
+  "extensions": {
+    "colorMeta": {
+      "paper": { "role": "neutral", "displayName": "Cool Paper", "canonical": "oklch(0.975 0.006 245)", "tonalRamp": ["oklch(0.2 0.006 245)","oklch(0.32 0.006 245)","oklch(0.45 0.006 245)","oklch(0.6 0.006 245)","oklch(0.75 0.006 245)","oklch(0.86 0.006 245)","oklch(0.93 0.006 245)","oklch(0.975 0.006 245)"] },
+      "ink": { "role": "neutral", "displayName": "Slate Ink", "canonical": "oklch(0.2 0.025 255)", "tonalRamp": ["oklch(0.15 0.025 255)","oklch(0.2 0.025 255)","oklch(0.3 0.025 255)","oklch(0.4 0.025 255)","oklch(0.5 0.025 255)","oklch(0.65 0.025 255)","oklch(0.8 0.025 255)","oklch(0.95 0.025 255)"] },
+      "slate": { "role": "primary", "displayName": "Foundry Slate", "canonical": "oklch(0.5 0.055 248)", "tonalRamp": ["oklch(0.15 0.055 248)","oklch(0.25 0.055 248)","oklch(0.36 0.055 248)","oklch(0.5 0.055 248)","oklch(0.6 0.055 248)","oklch(0.72 0.055 248)","oklch(0.84 0.055 248)","oklch(0.95 0.055 248)"] },
+      "slate-deep": { "role": "primary", "displayName": "Deep Slate", "canonical": "oklch(0.36 0.05 250)", "tonalRamp": ["oklch(0.15 0.05 250)","oklch(0.25 0.05 250)","oklch(0.36 0.05 250)","oklch(0.46 0.05 250)","oklch(0.58 0.05 250)","oklch(0.7 0.05 250)","oklch(0.83 0.05 250)","oklch(0.95 0.05 250)"] },
+      "ember": { "role": "secondary", "displayName": "Ember Signal", "canonical": "oklch(0.7 0.17 52)", "tonalRamp": ["oklch(0.15 0.17 52)","oklch(0.28 0.17 52)","oklch(0.4 0.17 52)","oklch(0.55 0.17 52)","oklch(0.7 0.17 52)","oklch(0.8 0.17 52)","oklch(0.88 0.17 52)","oklch(0.95 0.17 52)"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display (Bodoni Moda)", "purpose": "Wordmark, board title, empty-state titles only." },
+      "body": { "displayName": "UI (Geist)", "purpose": "All working text." },
+      "label-mono": { "displayName": "Data (Geist Mono)", "purpose": "Paths, sizes, ages, durations, versions, code, NEW stamp." }
+    },
+    "shadows": [
+      { "name": "clip-rest", "value": "drop-shadow(0 1px 1.5px oklch(0.2 0.04 255 / 0.28)) drop-shadow(0 6px 10px oklch(0.2 0.04 255 / 0.16))", "purpose": "Paper clipping at rest; follows the torn mask." },
+      { "name": "clip-lift", "value": "drop-shadow(0 2px 2px oklch(0.2 0.04 255 / 0.3)) drop-shadow(0 12px 18px oklch(0.2 0.04 255 / 0.2))", "purpose": "Hover/focus lift, with rotate to 0 and translate -3px." }
+    ],
+    "motion": [
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "All clipping motion." },
+      { "name": "clip-drop", "value": "0.5s ease-out-expo backwards; from opacity 0, translate 0 -22px, scale 1.07", "purpose": "New file arrival. Disabled under prefers-reduced-motion." },
+      { "name": "clip-hover", "value": "0.18s ease-out-expo", "purpose": "Lift and straighten." }
+    ],
+    "breakpoints": [
+      { "name": "split", "value": "900px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Clipping",
+      "kind": "card",
+      "refersTo": "clipping",
+      "description": "A file pinned to the board as tilted paper with a caption.",
+      "html": "<div class=\"ds-clip\"><div class=\"ds-clip-body\"><p class=\"ds-clip-name\">summary-notes.md</p><p class=\"ds-clip-meta\">41 B · just now</p></div></div>",
+      "css": ".ds-clip{width:208px;background:var(--paper,#f6f8fb);color:var(--ink,#161b24);padding:10px;rotate:-1.4deg;filter:drop-shadow(0 1px 1.5px rgba(20,28,45,.28)) drop-shadow(0 6px 10px rgba(20,28,45,.16));transition:rotate .18s cubic-bezier(.16,1,.3,1),translate .18s cubic-bezier(.16,1,.3,1)}.ds-clip:hover,.ds-clip:focus-within{rotate:0deg;translate:0 -3px}.ds-clip-name{margin:8px 0 0;font:500 13px/1.25 'Geist Variable',system-ui,sans-serif}.ds-clip-meta{margin:2px 0 0;font:12px/1.25 'Geist Mono Variable',ui-monospace,monospace;color:var(--muted-foreground,#4a5568)}"
+    },
+    {
+      "name": "NEW stamp",
+      "kind": "chip",
+      "refersTo": "tag-new",
+      "description": "The one marker for a freshly created file.",
+      "html": "<span class=\"ds-new\">NEW</span>",
+      "css": ".ds-new{display:inline-block;rotate:6deg;background:var(--ember,#e8833a);color:var(--ember-foreground,#161b24);padding:4px 10px;font:700 12px/1 'Geist Mono Variable',ui-monospace,monospace;letter-spacing:.025em}"
+    },
+    {
+      "name": "Title label",
+      "kind": "custom",
+      "refersTo": "label-title",
+      "description": "Slate strip carrying the board title in Bodoni, with a mono breadcrumb.",
+      "html": "<div class=\"ds-label\"><h2>forge-notes</h2><p>/home/dev/forge-notes</p></div>",
+      "css": ".ds-label{display:inline-block;background:var(--slate-deep,#2d4058);color:#fbfcfe;padding:16px 24px;rotate:-.8deg}.ds-label h2{margin:0;font:500 2.4rem/1.05 'Bodoni Moda Variable','Bodoni 72',serif;letter-spacing:-.01em}.ds-label p{margin:6px 0 0;font:11.5px 'Geist Mono Variable',ui-monospace,monospace;color:#e9eef5}"
+    },
+    {
+      "name": "Send Button",
+      "kind": "button",
+      "refersTo": "button-send",
+      "description": "The only ember button; disabled it falls back to a neutral secondary.",
+      "html": "<button class=\"ds-send\" aria-label=\"Send\">&#8593;</button>",
+      "css": ".ds-send{width:28px;height:28px;border:0;border-radius:8px;background:var(--ember,#e8833a);color:var(--ember-foreground,#161b24);cursor:pointer}.ds-send:hover{background:color-mix(in oklch,var(--ember,#e8833a) 85%,transparent)}.ds-send:focus-visible{outline:2px solid var(--ring,#3d6a9e);outline-offset:2px}.ds-send:disabled{background:var(--secondary,#e4e9f0);color:rgba(22,27,36,.5);border:1px solid var(--border,#d4dce6);cursor:default}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Slate-deep action button.",
+      "html": "<button class=\"ds-btn\">Choose folder</button>",
+      "css": ".ds-btn{height:32px;padding:0 10px;border:1px solid transparent;border-radius:10px;background:var(--primary,#2d4058);color:var(--primary-foreground,#f8fafc);font:500 14px 'Geist Variable',system-ui,sans-serif;cursor:pointer}.ds-btn:hover{background:color-mix(in oklch,var(--primary,#2d4058) 80%,transparent)}.ds-btn:active{transform:translateY(1px)}.ds-btn:focus-visible{outline:2px solid var(--ring,#3d6a9e);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Pinned Desk",
+    "overview": "A desk covered in cool paper and slate card, pinned over a pale marble statue of Vulcan that sits low behind everything. The folder the agent works in is the desk: each file is a torn clipping, tilted by hand, and new work drops onto it. The chat is a plain, quiet column beside it. Dark mode is the same desk after hours: deep slate ink, marble paper, the statue dimmed. Ember is the single signal color: new, running, send.",
+    "keyCharacteristics": [
+      "Cool blue-grey neutrals tinted toward hue 245-255.",
+      "Slate for structure, paper for content, ink for text, ember for signals only.",
+      "Depth comes from the paper clippings; controls stay flat and tonal.",
+      "Three type voices, each with a narrow job.",
+      "Motion is one gesture: a clipping drops onto the board."
+    ],
+    "rules": [
+      { "name": "The Scarce Ember Rule", "body": "Ember appears only for new, running, and send.", "section": "colors" },
+      { "name": "The Cool Tint Rule", "body": "Every neutral carries hue 245-255.", "section": "colors" },
+      { "name": "The Display Is Rare Rule", "body": "Bodoni is the wordmark, the board title, and empty-state titles only.", "section": "typography" },
+      { "name": "The Mono Is Data Rule", "body": "Paths, sizes, durations, timestamps, versions and code are Geist Mono.", "section": "typography" },
+      { "name": "The Shadow Follows The Tear Rule", "body": "Shadows on paper are drop-shadow filters on the masked element, never box-shadow rectangles.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do reserve ember for new, running and send.",
+      "Do put a ragged-paper backing on anything that floats over the statue and carries text.",
+      "Do mask only the backing layer; keep text and thumbnails above it.",
+      "Do set paths, sizes, ages and code in Geist Mono; wordmark, board title and empty-state titles in Bodoni.",
+      "Do derive tilt and paper variant from a hash of the item's name.",
+      "Do keep light and dark on the same hues.",
+      "Do honor prefers-reduced-motion for any new board animation."
+    ],
+    "donts": [
+      "Don't use ember for hover, selection, links, decoration, or any second status.",
+      "Don't set Bodoni on buttons, labels, badges, tabs or data.",
+      "Don't apply ragged edges, rotation or drop-shadow stacks to chat messages, inputs, menus or toolbars.",
+      "Don't use box-shadow rectangles on clippings, or tile the board into an aligned grid of equal cards.",
+      "Don't use pure black or white surfaces; tint neutrals to hue 245-255.",
+      "Don't place text directly on the statue without a paper or slate backing.",
+      "Don't hardcode harness or model names in the UI."
+    ]
+  }
+}

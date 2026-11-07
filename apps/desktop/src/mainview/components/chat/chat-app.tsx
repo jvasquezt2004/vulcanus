@@ -1,0 +1,148 @@
+import * as React from "react";
+import { useChat } from "@ai-sdk/react";
+import { FolderOpenIcon } from "lucide-react";
+import { Board } from "@/components/board/board";
+import { CapabilitiesProvider } from "@/lib/capabilities";
+import { Button } from "@/components/ui/button";
+import { EmptyContent } from "@/components/ui/empty";
+import { MessageScrollerProvider } from "@/components/ui/message-scroller";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useDirectory } from "@/hooks/use-directory";
+import { useHarness } from "@/hooks/use-harness";
+import { HarnessTransport, type RunConfig } from "@/lib/harness-transport";
+import { api } from "@/lib/rpc";
+import type { HarnessId } from "../../../shared/harness";
+import { Composer } from "./composer";
+import { ChatHeader } from "./header";
+import { Thread, ThreadEmpty } from "./thread";
+
+const STARTERS = ["Transcribe the audio in this folder", "Summarize what is in this folder", "Redact personal names in the text files"];
+
+export function ChatApp() {
+	const harness = useHarness();
+	const { settings } = harness;
+	const active = harness.harness;
+	const dir = useDirectory(settings.cwd);
+	const [showBoard, setShowBoard] = React.useState(false);
+
+	const [chatId, setChatId] = React.useState(() => crypto.randomUUID());
+	const [draft, setDraft] = React.useState("");
+
+	// The transport outlives renders; it reads the current selection when a turn starts.
+	const config = React.useRef<RunConfig>({ harness: settings.harness, cwd: settings.cwd });
+	config.current = { harness: settings.harness, cwd: settings.cwd, model: harness.model?.id, effort: harness.effort?.id };
+	const transport = React.useMemo(() => new HarnessTransport(() => config.current), []);
+
+	const { messages, sendMessage, status, stop, error } = useChat({ id: chatId, transport });
+	const busy = status === "submitted" || status === "streaming";
+
+	const newChat = React.useCallback(() => {
+		void api.resetChat({ chatId });
+		setChatId(crypto.randomUUID());
+		setDraft("");
+	}, [chatId]);
+
+	// A conversation belongs to one harness and one folder, so changing either starts a new one.
+	const selectModel = (id: HarnessId, modelId: string) => {
+		const switching = id !== settings.harness;
+		harness.selectModel(id, modelId);
+		if (switching) newChat();
+	};
+	const pickFolder = async () => {
+		const { path } = await api.pickFolder({});
+		if (!path || path === settings.cwd) return;
+		harness.setCwd(path);
+		newChat();
+	};
+
+	// When a turn ends, look at the folder once more in case a change slipped past the watcher.
+	const wasBusy = React.useRef(false);
+	React.useEffect(() => {
+		if (wasBusy.current && !busy) dir.refresh();
+		wasBusy.current = busy;
+	}, [busy, dir]);
+
+	const disabledReason = !harness.ready
+		? "Loading…"
+		: !active?.installed
+			? `${active?.name ?? "This harness"} is not installed`
+			: !settings.cwd
+				? "Choose a working folder to start"
+				: undefined;
+
+	const empty = !settings.cwd && harness.ready && active?.installed ? (
+		<ThreadEmpty title="Choose a working folder" description="The agent reads and edits files in the folder you pick.">
+			<EmptyContent>
+				<Button onClick={pickFolder}>
+					<FolderOpenIcon /> Choose folder
+				</Button>
+			</EmptyContent>
+		</ThreadEmpty>
+	) : harness.ready && !active?.installed ? (
+		<ThreadEmpty title={`${active?.name ?? "Harness"} isn't available`} description={active?.error ?? "Install it, then restart the app."} />
+	) : (
+		<ThreadEmpty
+			title="What should we work on?"
+			description={
+				<>
+					Chatting with {active?.name ?? "the agent"}
+					{settings.cwd ? (
+						<>
+							{" "}
+							in <code className="font-mono text-[0.92em] [overflow-wrap:anywhere]">{settings.cwd}</code>
+						</>
+					) : null}
+					. The Vulcanus MCP is attached.
+				</>
+			}
+		>
+			{settings.cwd && (
+				<EmptyContent className="flex-row flex-wrap justify-center gap-2">
+					{STARTERS.map((text) => (
+						<Button key={text} variant="secondary" size="sm" onClick={() => setDraft(text)} disabled={Boolean(disabledReason)}>
+							{text}
+						</Button>
+					))}
+				</EmptyContent>
+			)}
+		</ThreadEmpty>
+	);
+
+	return (
+		<TooltipProvider>
+			<CapabilitiesProvider>
+			<MessageScrollerProvider>
+				<div className="grid h-screen grid-cols-1 min-[900px]:grid-cols-[minmax(380px,2fr)_3fr]">
+					<section className={`flex min-h-0 min-w-0 flex-col overflow-x-clip border-r bg-background ${showBoard ? "max-[899px]:hidden" : ""}`}>
+						<ChatHeader harness={harness} onNewChat={newChat} canReset={messages.length > 0 && !busy} onToggleBoard={() => setShowBoard(true)} freshCount={dir.fresh.size} />
+						<main className="min-h-0 flex-1">
+							<Thread messages={messages} busy={busy} error={status === "error" ? error : undefined} empty={empty} />
+						</main>
+						<Composer
+							harness={harness}
+							value={draft}
+							onChange={setDraft}
+							busy={busy}
+							onStop={stop}
+							onSelectModel={selectModel}
+							hasMessages={messages.length > 0}
+							disabledReason={disabledReason}
+							onSubmit={() => {
+								const text = draft.trim();
+								setDraft("");
+								void sendMessage({ text });
+							}}
+						/>
+					</section>
+					<section className={`relative min-h-0 min-w-0 ${showBoard ? "" : "max-[899px]:hidden"}`}>
+						<Board dir={dir} cwd={settings.cwd} busy={busy} onPickFolder={pickFolder} />
+						<Button variant="secondary" size="sm" className="absolute bottom-4 left-4 z-30 min-[900px]:hidden" onClick={() => setShowBoard(false)}>
+							Back to chat
+						</Button>
+					</section>
+				</div>
+			</MessageScrollerProvider>
+			</CapabilitiesProvider>
+		</TooltipProvider>
+	);
+}

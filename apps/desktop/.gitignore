@@ -1,0 +1,8 @@
+.hutch/
+node_modules/
+build/
+dist/
+artifacts/
+*.tsbuildinfo
+# Per-build temp folders written by Hutch / Electrobun (named after process ids)
+.cottontail-tmp/
