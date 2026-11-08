@@ -1,0 +1,45 @@
+[package]
+name = "vulcanus-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Vulcanus Tauri desktop"
+
+[lib]
+name = "vulcanus_ui"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
+rusqlite = { version = "0.38", features = ["bundled", "backup"] }
+uuid = { version = "1", features = ["v4"] }
+dirs = "6"
+which = "8"
+notify = "8"
+trash = "5"
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+mime_guess = "2"
+percent-encoding = "2"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+futures-util = "0.3"
+tempfile = "3"
+libc = "0.2"
+zip = { version = "9.4", default-features = false, features = ["deflate", "deflate64", "lzma", "bzip2", "zstd", "time"] }
+tar = "0.4"
+flate2 = "1"
+bzip2 = "0.5"
+xz2 = "0.1"
+zstd = "0.13"
+rustix = { version = "1", features = ["fs"] }
+time = "0.3"
+
+[dev-dependencies]

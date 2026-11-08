@@ -6,7 +6,7 @@
 
 web
 
-(Ships as a desktop app: an Electrobun shell hosting a React/Tailwind webview, Linux first. Design language is web, not native.)
+(Ships as a Rust/Tauri desktop app in `apps/vulcanus-ui`, hosting a React/Tailwind interface. Linux first. Design language is web, not native.)
 
 ## Users
 
@@ -48,7 +48,7 @@ The user pinned an aesthetic: a surreal classical-statue collage in the vein of 
 ## Evidence on Hand
 
 - Reference poster supplied by the user (classical bust collage). Copied to `.impeccable/references/statue-collage.png` for future sessions.
-- A Vulcanus statue background is being generated; none exists until it lands in `apps/desktop/src/mainview/assets/`.
+- The Vulcanus statue background is in `apps/vulcanus-ui/src/mainview/assets/`.
 - No logo, testimonials or usage data exist; do not invent any.
 
 ## Product Principles

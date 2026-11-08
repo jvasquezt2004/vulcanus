@@ -1,0 +1,4 @@
+{
+  "origin": "Derived from ../../src/mainview/assets/vulcanus-statue.webp, copied unchanged from the existing desktop app's generated statue. Original generation prompt is retained beside that source asset.",
+  "transformation": "Crop the rightmost 1024x1024 square and resize to 256x256 with ImageMagick."
+}

@@ -87,8 +87,8 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
 </tr>
 </table>
 
-- **See results where they're made.** Images show, audio plays, PDFs are readable, text and code are highlighted, and
-  folders open, all without leaving the window.
+- **See results where they're made.** Images show, audio plays, PDFs are readable, and folders open without leaving
+  the window. Plain-text transcripts wrap naturally across the viewer; source-code previews keep syntax highlighting.
 - **Work like in a file explorer.** Create files with any extension, create folders, rename, cut, copy, paste, move by
   dragging, compress to zip, extract archives. Deleted files go to the system trash, and nothing is ever overwritten.
 - **Honest about the machinery.** The header shows that the MCP is attached and that tool use is auto-approved
@@ -123,7 +123,7 @@ configuration. Tool use is **auto-approved** inside the folder you choose, so pi
 | [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server | Python 3.13, uv |
 | [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model shared by both servers | Python 3.13, uv |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
-| [`apps/desktop`](apps/desktop) | The **desktop app** on top of your agents | [Electrobun](https://electrobun.dev), React, Tailwind, shadcn/ui |
+| [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
 
 ## Install the MCP only
 
@@ -220,62 +220,79 @@ new chat starts. Outside the desktop, configure `memory-mcp --project /absolute/
 without that option the server does not infer the project from its own working directory. See the
 [memory MCP guide](apps/memory-mcp/README.md) for scope overrides and startup context.
 
-## Install the desktop app
+## Run the desktop app
 
-**Platform.** Linux x86_64 is what it is built and tested on (Arch with Hyprland). macOS and Windows are not tested.
+`apps/vulcanus-ui` is the Rust/Tauri 2 desktop app with React chat, folder board,
+viewers, and visual design. It has no Bun backend or sidecar; Bun is only the frontend build tool.
+The Python MCP servers remain separate. Linux x86_64 is the verification target.
 
-**You need**
-
-- At least one agent CLI, installed and signed in: [Claude Code](https://docs.claude.com/en/docs/claude-code),
-  [Codex](https://github.com/openai/codex) (`codex login`) or [OpenCode](https://opencode.ai) (`opencode auth login`).
-  The model dropdown lists whichever are present.
-- [uv](https://docs.astral.sh/uv/getting-started/installation/), so the app can start the MCP.
-- The webview libraries Electrobun uses:
-
-  ```bash
-  sudo pacman -S gtk3 webkit2gtk-4.1 libayatana-appindicator librsvg                    # Arch
-  sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2  # Debian, Ubuntu
-  ```
-
-- Optional, for the features that need them:
-  - `gst-plugins-good` (Arch) or `gstreamer1.0-plugins-good` (Debian): **audio and video playback in the app.**
-    Without it, audio and video cards say "playback unavailable" and offer your system player.
-  - `zip`, `unzip` and `bsdtar` (`libarchive-tools` on Debian): compress and extract in the board.
-
-### Option A: build an installer and install it
+Install [Rust](https://rustup.rs/) (1.90 or newer), [Bun](https://bun.sh/), at least one signed-in
+agent CLI, and `uv`. Install the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/):
 
 ```bash
-# 1. The Hutch CLI, the build tool Electrobun uses (official installer; restart the terminal afterwards)
-curl -fsSL https://hutch.blackboard.sh/hutch/install.sh | sh
+# Arch
+sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg patchelf
+# Debian / Ubuntu
+sudo apt install build-essential libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev librsvg2-dev patchelf
+```
 
-# 2. Install both MCP commands so the installed app can find them on PATH
+Development runs and standalone binaries use the system's GStreamer plugins for playback.
+Install these before running locally or building an AppImage (its codecs are copied from the build system):
+
+```bash
+# Arch
+sudo pacman -S --needed gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav
+# Debian / Ubuntu
+sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
+ZIP and tar-family archives work natively, including LZMA/Deflate64 ZIP entries and GNU sparse TAR files.
+Sparse holes are preserved without allocating the file's full logical size. Extraction remains path-bounded
+and never overwrites existing entries. Extracting 7z/RAR requires `bsdtar` (`libarchive-tools` on Debian).
+
+```bash
+# From the repository root
+uv sync --project apps/mcp
+uv sync --project apps/memory-mcp
+cd apps/vulcanus-ui
+bun install
+bun run dev
+```
+
+Build Linux installers with `bun run build`, or select one format with `bun run build --bundles deb`.
+Outputs are under `src-tauri/target/release/bundle/`. Builds are unsigned; no automatic updater is configured.
+On Arch, point the AppImage bundler at GStreamer's helper directory:
+`GSTREAMER_HELPERS_DIR=/usr/lib/gstreamer-1.0 bun run build`.
+
+The `.deb` and Fedora `.rpm` declare GStreamer codec dependencies; install them using `apt` or `dnf`
+(not just `dpkg -i` or `rpm -i`) so dependencies are installed too:
+
+```bash
+sudo apt install "./src-tauri/target/release/bundle/deb/Vulcanus UI_0.1.0_amd64.deb"
+# Fedora
+sudo dnf install "./src-tauri/target/release/bundle/rpm/Vulcanus UI-0.1.0-1.x86_64.rpm"
+```
+
+Fedora's H.264 dependency uses the [fedora-cisco-openh264 repository](https://fedoraproject.org/wiki/OpenH264),
+enabled by default on Fedora; it must remain available during installation.
+AppImages bundle the build system's media framework and installed codecs rather than installing system plugins.
+Codec availability still depends on that build system and the distribution's codec policies; no format is universally guaranteed.
+
+Packaged apps discover separately installed MCP commands on PATH:
+
+```bash
 uv tool install --with ./packages/vulcanus-redact --with ./packages/mcp-toolkit ./apps/mcp
 uv tool install --with ./packages/vulcanus-redact ./apps/memory-mcp
-
-# 3. Build the app
-cd apps/desktop
-hutch install
-hutch run build
-
-# 4. Install it
-tar xzf artifacts/linux-x64-Vulcanus-Setup.tar.gz
-./installer
 ```
 
-The installer extracts the app to `~/.local/share/` and creates a desktop shortcut. The build is unsigned and has no
-auto-update; to update, build and install again.
+Run those two installation commands from the repository root.
 
-### Option B: run it from the repository
-
-Best while developing. The app discovers MCP projects with a `vulcanus-mcp.json` manifest under `apps/`.
-
-```bash
-curl -fsSL https://hutch.blackboard.sh/hutch/install.sh | sh     # once
-uv sync --project apps/mcp && uv sync --project apps/memory-mcp
-cd apps/desktop
-hutch install
-hutch run dev:hmr          # dev with hot reload (use `hutch run dev` without it)
-```
+**Existing data.** On first launch, the app snapshots the most recently modified legacy profile under
+`$XDG_DATA_HOME/dev.vulcanus.desktop/` (normally `~/.local/share/dev.vulcanus.desktop/`) into its own
+`dev.vulcanus.ui` data directory. Settings, chat transcripts, agent session IDs, and user capability manifests
+are retained. SQLite backup includes uncheckpointed WAL data. Existing Tauri files are never replaced; the
+original profile is left intact. An import marker prevents subsequent re-imports. Malformed optional legacy
+JSON is skipped with a warning. Changes to the legacy profile after import are not synchronized.
 
 ### First run
 
@@ -299,9 +316,8 @@ move to trash. Files go to the system trash, and nothing is ever overwritten.
 |---|---|
 | A capability says **Unavailable** | Install its command on PATH, or install `uv` and point its documented override environment variable at its project directory. Use **Refresh** in Capability settings after installing it. |
 | "Couldn't load models. Retry" for an agent | That agent isn't installed or isn't signed in. Run `claude`, `codex login` or `opencode auth login` once in a terminal, then retry. |
-| Audio or video says "playback unavailable" | WebKitGTK lacks GStreamer's `autoaudiosink`. Install `gst-plugins-good` (see above). |
+| Audio or video says "playback unavailable", or a particular format won't play | Install the GStreamer plugin sets listed above for development/direct binaries, then restart the app. For `.deb`/Fedora `.rpm`, install via `apt`/`dnf` so codec dependencies resolve. For AppImage, rebuild with the needed codecs installed on the build system. |
 | First use of a tool is slow | The model is downloading. It is cached afterwards (Hugging Face cache, `~/.cache/huggingface`). |
-| `hutch: command not found` | Restart the terminal after installing Hutch, or add `~/.hutch/bin` to your PATH. |
 
 ## Develop
 
@@ -318,22 +334,21 @@ cd ../memory-mcp
 uv sync
 uv run pytest
 
-# Desktop
-cd ../desktop
-hutch run typecheck        # both TypeScript configs
-bun test src               # file operations and the file server's path safety
+# Rust desktop
+cd ../vulcanus-ui
+bun run typecheck
+bun run test              # Rust protocol, persistence, filesystem, and streaming boundaries
 ```
 
-**Previewing the UI in a plain browser.** `hutch run hmr` serves the webview on `http://localhost:5173`. Outside
-Electrobun it uses an in-memory mock (`src/mainview/dev/mock-bridge.ts`: fake agents and models, a fake folder with
-audio, PDFs and images, a scripted agent turn, working file operations). The mock is dev-only and is never part of a
-build.
+**Previewing the UI in a plain browser.** From `apps/vulcanus-ui`, `bun run dev:web` serves
+`http://127.0.0.1:5174`. Outside Tauri it uses the explicitly synthetic in-memory preview in
+`src/mainview/dev/mock-bridge.ts`. Production builds exclude that preview.
 
-**Adding shadcn components** (from `apps/desktop`; `@/` points at `src/mainview`):
+**Adding shadcn components** (from `apps/vulcanus-ui`; `@/` points at `src/mainview`):
 
 ```bash
 npx shadcn@latest add card
-rm -f package-lock.json && hutch install     # shadcn installs with npm; re-sync hutch.lock
+bun install
 ```
 
 ## Repository layout
@@ -342,10 +357,10 @@ rm -f package-lock.json && hutch install     # shadcn installs with npm; re-sync
 apps/
   mcp/        Python package `vulcanus`: models and MCP gateway (uv project)
   memory-mcp/ Independent long-term memory MCP (uv project)
-  desktop/    Electrobun app
-    src/bun/        main process: agent adapters (claude, codex, opencode), file operations, file server
-    src/mainview/   webview: chat, folder board, viewers
-    src/shared/     types shared by both sides
+  vulcanus-ui/ Rust/Tauri desktop app
+    src-tauri/      native host, agent adapters, SQLite, filesystem, file server
+    src/mainview/   React chat, folder board, viewers
+    src/shared/     frontend request/event contracts
 packages/
   mcp-toolkit/    Shared tool framework and standalone MCP gateway
   vulcanus-redact/ Shared redaction model

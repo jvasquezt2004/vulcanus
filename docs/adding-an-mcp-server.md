@@ -1,6 +1,13 @@
 # Adding an MCP server
 
-This guide creates an independent Python MCP project that uses the shared [MCP toolkit](../packages/mcp-toolkit/README.md) for tool schemas, search, execution and dynamic loading. The example summarizes numbers using Python's standard library; a real project can add its own machine-learning dependencies and tools.
+Choose how the client should discover your tools:
+
+| Server style | What the client sees | Use this guide |
+|---|---|---|
+| Searchable gateway | `search_tools` and `call_tool`; older protocols can also expose search results dynamically | Sections 1–6: the shared [MCP toolkit](../packages/mcp-toolkit/README.md) |
+| Direct MCP, like memory | Your actual tools immediately, with no search or execution proxy | [Section 7: direct tools without a gateway](#7-direct-tools-without-a-gateway-like-memory) |
+
+Both styles use the same desktop capability manifest. The server implementation—not a manifest flag—decides which tools it exposes. The examples summarize numbers using Python's standard library; a real project can add its own dependencies and tools.
 
 ## 1. Create the project
 
@@ -21,7 +28,7 @@ packages/
   mcp-toolkit/
 ```
 
-The two `__init__.py` files can be empty. Use a different project or package name if appropriate; a Python package name uses underscores instead of hyphens.
+The two `__init__.py` files can be empty. If you rename the project, update the `src/` package directory, imports and `[project.scripts]` entry together; Python package names use underscores instead of hyphens.
 
 ## 2. Declare the shared dependency
 
@@ -48,7 +55,7 @@ requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 ```
 
-Add project-specific libraries to this project's dependencies, not the shared toolkit. The source path is relative to `pyproject.toml`; adjust it if the project lives elsewhere. The editable source makes toolkit changes immediately available to the project during development.
+Add project-specific libraries to this project's dependencies, not the shared toolkit. The source path is relative to `pyproject.toml`; adjust it if the project lives elsewhere. The editable source makes toolkit changes immediately available during development, but does not embed the toolkit in a distributed wheel. Install the shared dependency separately when distributing outside this checkout.
 
 ## 3. Define a tool
 
@@ -90,7 +97,7 @@ class SummarizeValues(Tool[SummarizeArgs, SummarizeResult]):
 
 The toolkit derives MCP schemas from the Pydantic models and validates arguments before calling `run`. Descriptions should say what the tool does and describe its parameters so search can find it.
 
-If a tool needs a model, implement `setup()` to load it on the first call; it runs once per tool instance. `heavy = True` serializes heavy tool calls within the server process. For progress notifications, call `mcp_toolkit.report_progress(done, total, message)` from `run`.
+If a tool needs a model, implement synchronous `setup()` to load it on the first call; successful setup runs once per tool instance, while failed setup can be retried. `setup()` and `run()` execute in a worker thread. `heavy = True` serializes heavy tool calls within the server process. For progress notifications requested by a client, call `mcp_toolkit.report_progress(done, total, message)` from `run`.
 
 ## 4. Register tools and start the server
 
@@ -123,7 +130,7 @@ uv sync --project apps/ml-mcp
 uv run --project apps/ml-mcp ml-mcp
 ```
 
-The server communicates over MCP stdio. An MCP client normally starts it; running it directly waits for a client. Add `--no-embeddings` to use keyword-only search without downloading the embedding model.
+The server communicates over MCP stdio. An MCP client normally starts it; running it directly waits for a client. Keep stdout exclusively for MCP traffic and send diagnostics to stderr. Add `--no-embeddings` to use keyword-only search without downloading the embedding model.
 
 ### Make it a desktop capability
 
@@ -142,7 +149,7 @@ The desktop discovers these manifests under `apps/*` without a server-specific i
 
 During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. Desktop builds include the manifests present at build time, but not the server executables or their dependencies. Install each server separately for a packaged app.
 
-For an already packaged desktop, place a JSON manifest in the `capabilities/` directory beside its `settings.json` in Electrobun's `Utils.paths.userData` directory, and install the command on `PATH`; use **Refresh** in Capability settings. This directory is specific to the app's installation/channel. User manifests take precedence over repository and bundled manifests with the same ID. Only add manifests for commands you trust: enabled capabilities are started by the selected agent.
+For an already packaged desktop, place a JSON manifest in the `capabilities/` directory beside its `settings.json`, and install the command on `PATH`; use **Refresh** in Capability settings. On Linux, the desktop uses `$XDG_DATA_HOME/dev.vulcanus.ui/capabilities/` (normally `~/.local/share/dev.vulcanus.ui/capabilities/`). User manifests take precedence over repository and bundled manifests with the same ID. Only add manifests for commands you trust: enabled capabilities are started by the selected agent.
 
 ## 5. Connect an MCP client
 
@@ -159,7 +166,7 @@ In an MCP client that accepts `mcpServers` configuration, use absolute paths:
 }
 ```
 
-The server initially exposes `search_tools` and `call_tool`. Searching for “summarize numeric data” finds `ml__summarize_values`. With MCP 2026-07-28 and later, call it through `call_tool` regardless of gateway mode. With earlier protocols, direct availability also depends on the gateway mode, the loaded-tool window, and the client's support for tool-list changes; search reports which results are currently direct. To call through the proxy, use:
+The server initially exposes `search_tools` and `call_tool`. Searching for “summarize numeric data” finds `ml__summarize_values`; the `run_server(name="ml", ...)` argument supplies that namespace. With MCP 2026-07-28 and later, call it through `call_tool` regardless of gateway mode. With earlier protocols, direct availability also depends on the gateway mode, the loaded-tool window, and the client's support for tool-list changes; search reports which results are currently direct. Pass this **arguments object to the gateway's `call_tool` tool**, not as a complete MCP request:
 
 ```json
 {
@@ -181,6 +188,8 @@ uv run --project apps/ml-mcp ml-mcp --mode proxy
 When an MCP client starts the server, put `--mode` and `proxy` **after** `ml-mcp` in its `args`. For the standalone gateway, pass the option after `mcp-gateway`. On MCP 2026-07-28 and later, every mode uses the stable proxy interface; changing `--mode` does not enable dynamic exposure.
 
 On earlier protocols, `--max-loaded` limits the dynamically exposed tools, not the conversation history, tool outputs, other MCP servers, or the client's entire context window. It has no effect on the visible list in proxy mode or on MCP 2026-07-28 and later. Client handling of tool-list changes and model context varies, so check the client and measure token use before changing the limit.
+
+None of these gateway modes creates an always-visible direct server or removes `search_tools`/`call_tool`. For that architecture, use section 7 instead.
 
 ## 6. Optional: search several servers through one gateway
 
@@ -211,3 +220,168 @@ uv run --project /absolute/path/to/vulcanus/packages/mcp-toolkit \
 The gateway discovers ordinary MCP tools and hidden tools from toolkit-based servers. Each layer adds its server namespace: the example tool becomes `ml__ml__summarize_values` through this gateway. Configure `memory-mcp` separately if its always-visible tools and protocol are needed; the gateway does not automatically relay downstream instructions or prompts.
 
 The shared toolkit's [README](../packages/mcp-toolkit/README.md) documents gateway modes, tool progress and additional options.
+
+## 7. Direct tools without a gateway, like memory
+
+Use this route when the model should receive every tool definition immediately. It does **not** use `mcp_toolkit.run_server`, require a search call first, or expose an execution-proxy tool. Gateway `--mode` options are unrelated to this choice.
+
+The existing [memory server](../apps/memory-mcp/src/memory_mcp/main.py) implements this with the SDK's lower-level `Server` callbacks, plus its own instructions and prompt. A new, smaller server can use the same SDK's higher-level `MCPServer` API.
+
+### Create an independent project
+
+Create this layout; `__init__.py` can be empty:
+
+```text
+apps/
+  stats-mcp/
+    pyproject.toml
+    vulcanus-mcp.json
+    src/
+      stats_mcp/
+        __init__.py
+        main.py
+```
+
+In `apps/stats-mcp/pyproject.toml`:
+
+```toml
+[project]
+name = "stats-mcp"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "mcp>=2.3.0,<3",
+    "pydantic>=2.14.2",
+]
+
+[project.scripts]
+stats-mcp = "stats_mcp.main:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+```
+
+No `mcp-toolkit`, embedding dependency, or `[tool.uv.sources]` entry is needed for this example. The SDK version matters: in MCP Python SDK v2, use `MCPServer`, not the removed `mcp.server.fastmcp.FastMCP` import from v1 tutorials. See the [SDK migration guide](https://py.sdk.modelcontextprotocol.io/migration/#fastmcp-renamed-to-mcpserver).
+
+### Register and serve ordinary tools
+
+In `apps/stats-mcp/src/stats_mcp/main.py`:
+
+```python
+from statistics import mean
+from typing import Annotated
+
+from mcp.server import MCPServer
+from pydantic import BaseModel, Field
+
+
+server = MCPServer(
+    "stats-mcp",
+    instructions="Use summarize_values to summarize a non-empty list of numbers.",
+)
+
+
+class SummarizeResult(BaseModel):
+    count: int
+    minimum: float
+    maximum: float
+    mean: float
+
+
+@server.tool()
+def summarize_values(
+    values: Annotated[
+        list[float],
+        Field(min_length=1, description="Numeric values to summarize."),
+    ],
+) -> SummarizeResult:
+    """Calculate the count, minimum, maximum, and mean of numeric values."""
+    return SummarizeResult(
+        count=len(values),
+        minimum=min(values),
+        maximum=max(values),
+        mean=mean(values),
+    )
+
+
+def main() -> None:
+    server.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+The SDK derives input/output schemas, validates inputs, and serializes the result. `tools/list` contains `summarize_values` as soon as the client connects. The wire tool name is the function name here, **not** `stats__summarize_values`; a client may add its own display prefix.
+
+`instructions` are sent during connection setup. If the server needs reusable MCP prompts, register them with `@server.prompt()`; memory's [protocol](../apps/memory-mcp/docs/memory-protocol.md) is a reference, not a dependency of a direct server. The client decides how to use instructions and prompts.
+
+From the repository root:
+
+```sh
+uv sync --project apps/stats-mcp
+uv run --project apps/stats-mcp stats-mcp
+```
+
+As with the gateway, the second command waits for an MCP client on stdio. Do not add toolkit flags such as `--no-embeddings` or `--mode proxy`: this server does not parse them.
+
+### Connect it directly
+
+Register a **separate server entry** alongside Vulcanus or other servers in the client's `mcpServers` configuration:
+
+```json
+{
+  "mcpServers": {
+    "stats": {
+      "command": "uv",
+      "args": ["run", "--project", "/absolute/path/to/vulcanus/apps/stats-mcp", "stats-mcp"]
+    }
+  }
+}
+```
+
+The MCP `tools/call` **params object** is:
+
+```json
+{
+  "name": "summarize_values",
+  "arguments": { "values": [3, 6, 9] }
+}
+```
+
+The result has count `3`, minimum `3`, maximum `9` and mean `6`. No `search_tools` or gateway `call_tool` invocation is involved; `tools/call` is the standard MCP protocol method, not an extra tool.
+
+Do not put this server behind `mcp-gateway` if its tools must stay always visible: the outer gateway would expose its own search/proxy interface again. Likewise, connect memory separately to retain its instructions and `memory_protocol` prompt; a gateway does not automatically relay them.
+
+### Make the direct server a desktop capability
+
+In `apps/stats-mcp/vulcanus-mcp.json`:
+
+```json
+{
+  "id": "stats",
+  "name": "Statistics",
+  "description": "Direct numeric summary tools.",
+  "command": "stats-mcp"
+}
+```
+
+Use **Refresh** in Capability settings and keep **Statistics** enabled. The desktop launches this MCP separately for the selected harness; it does not automatically wrap a capability in the search gateway. The same development, packaged-install and user-manifest rules from [section 4](#make-it-a-desktop-capability) apply.
+
+Do not copy memory-specific fields unless your executable implements their contracts:
+
+- `overrideEnv`: optional name of an environment variable containing the Python **project directory**, used instead of the discovered project path. This is not a tool-exposure mode.
+- `projectArgs`: optional argument prefix followed by the selected working directory. For example, `["--project"]` appends `--project /selected/workspace`; only add it if your server accepts that flag. This is separate from uv's own `--project` option.
+- `startupContext: true`: on a new agent session, the desktop separately runs the launch command with `--startup-context`, expects bounded stdout context and a successful exit, then injects it as untrusted past data. It does not make tools direct or relay MCP prompts. Leave it unset for this example.
+
+To distribute this independent example as an installed command, run `uv tool install ./apps/stats-mcp` from the repository root. For a desktop already packaged without its manifest, also install a user capability manifest as described in section 4, then **Refresh**.
+
+### Verify the direct interface
+
+In an MCP client, check that:
+
+1. `tools/list` immediately includes `summarize_values` and does not include `search_tools` or `call_tool`.
+2. Calling `summarize_values` with `{"values": [3, 6, 9]}` returns the summary above.
+3. Calling it with `{"values": []}` returns a tool validation error rather than calling `min`/`max` on an empty list.
+4. The server instructions arrive during connection setup. Merely seeing a capability marked available only confirms launch-command resolution, not a successful MCP handshake or tool call.
