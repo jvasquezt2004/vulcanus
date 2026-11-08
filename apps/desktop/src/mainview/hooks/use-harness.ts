@@ -1,4 +1,6 @@
 import * as React from "react";
+import type { ChatSummary } from "../../shared/chats";
+import { errorMessage } from "../../shared/errors";
 import type { AppSettings, EffortOption, HarnessId, HarnessInfo, ModelInfo } from "../../shared/harness";
 import { DEFAULT_SETTINGS, HARNESS_IDS } from "../../shared/harness";
 import { api } from "@/lib/rpc";
@@ -23,6 +25,8 @@ export interface HarnessState {
 	/** Picks a model, switching harness when it belongs to another one. */
 	selectModel: (harness: HarnessId, modelId: string) => void;
 	setCwd: (cwd: string) => void;
+	/** Switches to a saved chat's harness, folder, model and effort. */
+	restoreChat: (chat: ChatSummary) => void;
 	/** `undefined` lets the harness use its own default effort. */
 	setEffort: (id: string | undefined) => void;
 	refreshModels: (harness: HarnessId) => void;
@@ -58,7 +62,7 @@ export function useHarness(): HarnessState {
 			.listModels({ harness: id, refresh })
 			.then((catalog) => setCatalogs((c) => ({ ...c, [id]: { status: "ready", models: catalog.models } })))
 			.catch((error: unknown) =>
-				setCatalogs((c) => ({ ...c, [id]: { status: "error", models: [], error: error instanceof Error ? error.message : String(error) } })),
+				setCatalogs((c) => ({ ...c, [id]: { status: "error", models: [], error: errorMessage(error) } })),
 			);
 	}, []);
 
@@ -94,6 +98,8 @@ export function useHarness(): HarnessState {
 			// A new model may not offer the previous effort level, so the effort resets with it.
 			persist({ harness, selections: { ...settings.selections, [harness]: { model: modelId } } }),
 		setCwd: (cwd) => persist({ cwd }),
+		restoreChat: ({ harness, cwd, model, effort }) =>
+			persist({ harness, cwd, selections: { ...settings.selections, [harness]: { model, effort } } }),
 		setEffort: (id) => persist({ selections: { ...settings.selections, [active]: { ...selection, effort: id } } }),
 		refreshModels: (id) => load(id, true),
 		refreshCapabilities,

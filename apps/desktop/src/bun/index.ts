@@ -1,9 +1,13 @@
 import { BrowserView, BrowserWindow, Updater, Utils } from "electrobun/main";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FsResult } from "../shared/files";
+import { errorMessage } from "../shared/errors";
 import type { AppRPC } from "../shared/rpc";
+import { ChatStore } from "./db/chat-store";
+import { openDatabase } from "./db/database";
 import { HarnessManager } from "./harness/manager";
-import { discoverMcps } from "./harness/mcp";
+import { discoverMcps } from "./harness/mcp/discover";
 import { Workspace } from "./files/workspace";
 import { disableGtkPortal, probeMedia } from "./linux";
 import { loadSettings, saveSettings } from "./settings";
@@ -30,7 +34,12 @@ async function getMainViewUrl(): Promise<string> {
 	return "views://mainview/index.html";
 }
 
+mkdirSync(Utils.paths.userData, { recursive: true });
+const db = openDatabase(join(Utils.paths.userData, "vulcanus.db"));
+const chats = new ChatStore(db);
+
 const harnesses = new HarnessManager({
+	chats,
 	capabilityEnabled: async () => (await loadSettings()).capabilityEnabled,
 	discover: (cwd) => discoverMcps(cwd, undefined, join(Utils.paths.userData, "capabilities")),
 });
@@ -46,7 +55,7 @@ async function guard<T>(work: () => Promise<T>): Promise<FsResult<T>> {
 	try {
 		return { ok: true, value: await work() };
 	} catch (error) {
-		return { ok: false, error: error instanceof Error ? error.message : String(error) };
+		return { ok: false, error: errorMessage(error) };
 	}
 }
 void loadSettings().then((settings) => workspace.setRoot(settings.cwd));
@@ -66,8 +75,11 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 				harnesses.cancelRun(runId);
 				return { ok: true };
 			},
-			resetChat: ({ chatId }) => {
-				harnesses.resetChat(chatId);
+			listChats: () => chats.list(),
+			loadChat: ({ chatId }) => chats.load(chatId),
+			saveMessages: ({ chatId, messages }) => ({ ok: chats.saveMessages(chatId, messages) }),
+			deleteChat: ({ chatId }) => {
+				chats.delete(chatId);
 				return { ok: true };
 			},
 			mcpStatus: () => harnesses.mcpStatus(),
@@ -143,5 +155,6 @@ new BrowserWindow({
 process.on("exit", () => {
 	harnesses.dispose();
 	workspace.dispose();
+	db.close();
 });
 console.log("Vulcanus desktop started!");

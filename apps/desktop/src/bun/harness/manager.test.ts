@@ -3,17 +3,26 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HARNESS_IDS, type ChatEvent, type HarnessId, type RunRequest } from "../../shared/harness";
+import { ChatStore } from "../db/chat-store";
+import { openDatabase } from "../db/database";
 import { HarnessManager } from "./manager";
-import { memoryStartupContext, type McpLaunch } from "./mcp";
-import type { HarnessAdapter, RunContext } from "./types";
+import type { McpLaunch } from "./mcp/discover";
+import { memoryStartupContext } from "./mcp/startup-context";
+import type { HarnessAdapter, RunContext } from "./adapter";
 
 const launch: McpLaunch = { name: "memory", command: "memory-mcp", args: [] };
 
-function fixture(startup: (launch: McpLaunch, cwd: string, signal: AbortSignal) => Promise<string> = async () => "remembered preference", enabled: Record<string, boolean> = {}) {
+function fixture(
+	startup: (launch: McpLaunch, cwd: string, signal: AbortSignal) => Promise<string> = async () => "remembered preference",
+	enabled: Record<string, boolean> = {},
+	chats = new ChatStore(openDatabase()),
+) {
 	const runs: RunContext[] = [];
 	const projects: (string | undefined)[] = [];
 	const adapter = (id: HarnessId): HarnessAdapter => ({
 		id, name: id,
+		// Mirrors the real adapters: only Codex reads MCP config at session start.
+		restartOnMcpChange: id === "codex",
 		detect: async () => ({ id, name: id, installed: true }),
 		listModels: async () => [],
 		run: async (ctx: RunContext) => {
@@ -36,8 +45,9 @@ function fixture(startup: (launch: McpLaunch, cwd: string, signal: AbortSignal) 
 		},
 		capabilityEnabled: async () => enabled,
 		startupContext: startup,
+		chats,
 	});
-	return { manager, runs, projects };
+	return { manager, runs, projects, chats };
 }
 
 function run(manager: HarnessManager, req: RunRequest): Promise<ChatEvent[]> {
@@ -50,7 +60,7 @@ function run(manager: HarnessManager, req: RunRequest): Promise<ChatEvent[]> {
 	return promise;
 }
 
-function request(harness: HarnessId, cwd: string, chatId = harness): RunRequest {
+function request(harness: HarnessId, cwd: string, chatId: string = harness): RunRequest {
 	return { runId: crypto.randomUUID(), chatId, harness, cwd, prompt: "Original user request" };
 }
 
@@ -74,12 +84,12 @@ describe("memory startup lifecycle", () => {
 			expect(changed.sessionId).toBeUndefined();
 			expect(changed.req.prompt).toContain("remembered preference");
 			for (const ctx of [initial, resumed, changed]) {
-				expect(ctx.mcp[0].args).toEqual(["--project", ctx.req.cwd]);
+				expect(ctx.mcp.enabled[0]!.args).toEqual(["--project", ctx.req.cwd]);
 			}
 		}
 		expect(projects).toEqual(HARNESS_IDS.flatMap(() => [first, first, second]));
-		manager.resetChat("claude");
-		await run(manager, request("claude", second));
+		// A new chat starts a new session, so it gets the startup context again.
+		await run(manager, request("claude", second, "another-chat"));
 		expect(runs.at(-1)?.req.prompt).toContain("remembered preference");
 	});
 
@@ -111,18 +121,18 @@ describe("capability selection", () => {
 		const enabled: Record<string, boolean> = {};
 		const { manager, runs } = fixture(async () => "context", enabled);
 		await run(manager, request("codex", tmpdir()));
-		expect(runs[0].mcp).toHaveLength(1);
+		expect(runs[0]!.mcp.enabled).toHaveLength(1);
 		enabled.memory = false;
 		const events = await run(manager, request("codex", tmpdir()));
-		expect(runs[1].mcp).toEqual([]);
-		expect(runs[1].disabledMcp).toEqual([{ ...launch, args: ["--project", tmpdir()] }]);
+		expect(runs[1]!.mcp.enabled).toEqual([]);
+		expect(runs[1]!.mcp.disabled).toEqual([{ ...launch, args: ["--project", tmpdir()] }]);
 		expect(runs[1].sessionId).toBeUndefined();
 		expect(runs[1].req.prompt).toBe("Original user request");
 		expect(events.some((event) => event.type === "warning" && event.message.includes("startup context"))).toBe(false);
 		expect((await manager.listCapabilities())[0].enabled).toBe(false);
 		enabled.memory = true;
 		await run(manager, request("codex", tmpdir()));
-		expect(runs[2].mcp).toHaveLength(1);
+		expect(runs[2]!.mcp.enabled).toHaveLength(1);
 		expect(runs[2].sessionId).toBeUndefined();
 		expect(runs[2].req.prompt).toContain("context");
 	});
@@ -154,5 +164,43 @@ describe("startup command", () => {
 		const signal = new AbortController().signal;
 		await expect(memoryStartupContext(command("process.exit(1)"), tmpdir(), signal)).rejects.toThrow();
 		await expect(memoryStartupContext(command("process.stdout.write('x'.repeat(70000))"), tmpdir(), signal)).rejects.toThrow();
+	});
+});
+
+describe("chat persistence", () => {
+	test("a restarted app resumes the stored harness session and records each turn", async () => {
+		const db = openDatabase();
+		const cwd = tmpdir();
+		const before = fixture(undefined, {}, new ChatStore(db));
+		await run(before.manager, { ...request("opencode", cwd, "kept"), model: "anthropic/opus", effort: "high" });
+
+		const after = fixture(undefined, {}, new ChatStore(db));
+		await run(after.manager, { ...request("opencode", cwd, "kept"), model: "ollama/qwen" });
+		expect(after.runs[0]!.sessionId).toBe("opencode-session");
+		expect(after.runs[0]!.req.prompt).toBe("Original user request");
+
+		expect(after.chats.list()).toMatchObject([{ id: "kept", harness: "opencode", model: "ollama/qwen" }]);
+		expect(db.query("SELECT model, effort, outcome FROM turns ORDER BY started_at").all()).toEqual([
+			{ model: "anthropic/opus", effort: "high", outcome: "finished" },
+			{ model: "ollama/qwen", effort: null, outcome: "finished" },
+		]);
+	});
+
+	test("a failed turn is recorded with its error", async () => {
+		const db = openDatabase();
+		const failing: HarnessAdapter = {
+			id: "claude", name: "claude",
+			detect: async () => ({ id: "claude", name: "claude", installed: true }),
+			listModels: async () => [],
+			run: async () => { throw new Error("rate limited"); },
+		};
+		const manager = new HarnessManager({
+			adapters: { claude: failing, codex: failing, opencode: failing },
+			discover: async () => [],
+			chats: new ChatStore(db),
+		});
+		const events = await run(manager, request("claude", tmpdir()));
+		expect(events.at(-1)).toEqual({ type: "error", message: "rate limited" });
+		expect(db.query("SELECT outcome, error FROM turns").all()).toEqual([{ outcome: "error", error: "rate limited" }]);
 	});
 });

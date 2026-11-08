@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useChat } from "@ai-sdk/react";
+import type { UIMessage } from "ai";
 import { FolderOpenIcon } from "lucide-react";
 import { Board } from "@/components/board/board";
 import { CapabilitiesProvider } from "@/lib/capabilities";
@@ -11,7 +12,9 @@ import { useDirectory } from "@/hooks/use-directory";
 import { useHarness } from "@/hooks/use-harness";
 import { HarnessTransport, type RunConfig } from "@/lib/harness-transport";
 import { api } from "@/lib/rpc";
+import type { ChatSummary } from "../../../shared/chats";
 import type { HarnessId } from "../../../shared/harness";
+import { ChatHistory } from "./chat-history";
 import { Composer } from "./composer";
 import { ChatHeader } from "./header";
 import { Thread, ThreadEmpty } from "./thread";
@@ -25,7 +28,8 @@ export function ChatApp() {
 	const dir = useDirectory(settings.cwd);
 	const [showBoard, setShowBoard] = React.useState(false);
 
-	const [chatId, setChatId] = React.useState(() => crypto.randomUUID());
+	// The chat on screen. `messages` seeds `useChat` when the id changes (a reopened chat).
+	const [chat, setChat] = React.useState<{ id: string; messages: UIMessage[] }>(() => ({ id: crypto.randomUUID(), messages: [] }));
 	const [draft, setDraft] = React.useState("");
 
 	// The transport outlives renders; it reads the current selection when a turn starts.
@@ -33,14 +37,23 @@ export function ChatApp() {
 	config.current = { harness: settings.harness, cwd: settings.cwd, model: harness.model?.id, effort: harness.effort?.id };
 	const transport = React.useMemo(() => new HarnessTransport(() => config.current), []);
 
-	const { messages, sendMessage, status, stop, error } = useChat({ id: chatId, transport });
+	const { messages, sendMessage, status, stop, error } = useChat({ id: chat.id, messages: chat.messages, transport });
 	const busy = status === "submitted" || status === "streaming";
 
+	// Earlier chats stay saved; a new chat only gets a row once its first turn starts.
 	const newChat = React.useCallback(() => {
-		void api.resetChat({ chatId });
-		setChatId(crypto.randomUUID());
+		setChat({ id: crypto.randomUUID(), messages: [] });
 		setDraft("");
-	}, [chatId]);
+	}, []);
+
+	const openChat = async (summary: ChatSummary) => {
+		if (summary.id === chat.id) return;
+		const saved = await api.loadChat({ chatId: summary.id });
+		if (!saved) throw new Error("This chat no longer exists.");
+		harness.restoreChat(saved.chat);
+		setChat({ id: saved.chat.id, messages: saved.messages as UIMessage[] });
+		setDraft("");
+	};
 
 	// A conversation belongs to one harness and one folder, so changing either starts a new one.
 	const selectModel = (id: HarnessId, modelId: string) => {
@@ -55,12 +68,16 @@ export function ChatApp() {
 		newChat();
 	};
 
-	// When a turn ends, look at the folder once more in case a change slipped past the watcher.
+	// When a turn ends (finished, failed or stopped): save the transcript, and look at the
+	// folder once more in case a change slipped past the watcher.
 	const wasBusy = React.useRef(false);
 	React.useEffect(() => {
-		if (wasBusy.current && !busy) dir.refresh();
+		if (wasBusy.current && !busy) {
+			void api.saveMessages({ chatId: chat.id, messages });
+			dir.refresh();
+		}
 		wasBusy.current = busy;
-	}, [busy, dir]);
+	}, [busy, dir, chat.id, messages]);
 
 	const disabledReason = !harness.ready
 		? "Loading…"
@@ -114,7 +131,14 @@ export function ChatApp() {
 			<MessageScrollerProvider>
 				<div className="grid h-screen grid-cols-1 min-[900px]:grid-cols-[minmax(380px,2fr)_3fr]">
 					<section className={`flex min-h-0 min-w-0 flex-col overflow-x-clip border-r bg-background ${showBoard ? "max-[899px]:hidden" : ""}`}>
-						<ChatHeader harness={harness} onNewChat={newChat} canReset={messages.length > 0 && !busy} onToggleBoard={() => setShowBoard(true)} freshCount={dir.fresh.size} />
+						<ChatHeader
+							harness={harness}
+							onNewChat={newChat}
+							canReset={messages.length > 0 && !busy}
+							onToggleBoard={() => setShowBoard(true)}
+							freshCount={dir.fresh.size}
+							history={<ChatHistory harness={harness} activeId={chat.id} disabled={busy} onOpen={openChat} onDeleted={(id) => id === chat.id && newChat()} />}
+						/>
 						<main className="min-h-0 flex-1">
 							<Thread messages={messages} busy={busy} error={status === "error" ? error : undefined} empty={empty} />
 						</main>

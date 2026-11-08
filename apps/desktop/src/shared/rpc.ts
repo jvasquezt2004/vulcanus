@@ -1,4 +1,5 @@
 import type { RPCSchema } from "electrobun/view";
+import type { ChatMessage, ChatSummary, SavedChat } from "./chats";
 import type { DirListing, FileServerInfo, FsResult } from "./files";
 import type {
 	AppSettings,
@@ -24,8 +25,14 @@ export type AppRPC = {
 			/** Starts a turn. Events arrive as `chatEvent` messages, ending in finish/error. */
 			startRun: { params: RunRequest; response: { ok: true } };
 			cancelRun: { params: { runId: string }; response: { ok: true } };
-			/** Forgets the harness session of a conversation (new chat). */
-			resetChat: { params: { chatId: string }; response: { ok: true } };
+			// ---- saved chats ----
+			/** Every saved chat, most recently active first. */
+			listChats: { params: {}; response: ChatSummary[] };
+			/** A saved chat with its transcript; `null` if it was deleted. */
+			loadChat: { params: { chatId: string }; response: SavedChat | null };
+			/** Replaces a chat's transcript, after a turn ends. `ok: false` if the chat was never recorded. */
+			saveMessages: { params: { chatId: string; messages: ChatMessage[] }; response: { ok: boolean } };
+			deleteChat: { params: { chatId: string }; response: { ok: true } };
 			/** Whether all enabled discovered MCP servers can be launched. */
 			mcpStatus: { params: {}; response: { available: boolean; reason?: string } };
 			/** Lists a folder of the working folder (`path` is relative; "" is the root). */

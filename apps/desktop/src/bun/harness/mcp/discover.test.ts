@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { discoverMcps } from "./mcp";
+import { discoverMcps } from "./discover";
 
 test("discovers newly added project manifests without caching and scopes launches", async () => {
 	const root = mkdtempSync(join(tmpdir(), "capabilities-"));

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { errorMessage } from "../../../shared/errors";
 import { Settings2Icon } from "lucide-react";
 import type { Capability } from "../../../shared/harness";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,7 @@ export function CapabilitySettings({ onChange }: { onChange: () => void }) {
 			setEnabled(settings.capabilityEnabled ?? {});
 			onChange();
 		}).catch((cause: unknown) => {
-			if (active) setError(`Could not load capabilities: ${cause instanceof Error ? cause.message : String(cause)}`);
+			if (active) setError(`Could not load capabilities: ${errorMessage(cause)}`);
 		}).finally(() => {
 			if (active) setLoading(false);
 		});
@@ -45,7 +46,7 @@ export function CapabilitySettings({ onChange }: { onChange: () => void }) {
 			setCapabilities((items) => items.map((item) => item.id === capability.id ? { ...item, enabled: value } : item));
 			onChange();
 		} catch (cause) {
-			setError(`Could not save ${capability.name}: ${cause instanceof Error ? cause.message : String(cause)}. Try again.`);
+			setError(`Could not save ${capability.name}: ${errorMessage(cause)}. Try again.`);
 		} finally {
 			setSaving(false);
 		}

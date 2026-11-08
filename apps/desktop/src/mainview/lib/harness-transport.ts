@@ -1,4 +1,5 @@
 import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
+import { errorMessage } from "../../shared/errors";
 import type { ChatEvent, HarnessId } from "../../shared/harness";
 import { api, onChatEvent } from "./rpc";
 
@@ -15,6 +16,7 @@ export interface RunConfig {
  */
 export class ChunkMapper {
 	private started = false;
+	private warnings = 0;
 	private open: { kind: "text" | "reasoning"; id: string } | null = null;
 
 	push(event: ChatEvent): UIMessageChunk[] {
@@ -47,14 +49,17 @@ export class ChunkMapper {
 					out.push({ type: "tool-output-available", toolCallId: event.id, output: event.output, dynamic: true });
 				}
 				break;
-			case "warning":
+			case "warning": {
+				// Each warning is its own text part; a shared id would merge them.
+				const id = `warning:${this.warnings++}`;
 				this.closeOpen(out);
 				out.push(
-					{ type: "text-start", id: "memory-warning" },
-					{ type: "text-delta", id: "memory-warning", delta: `Warning: ${event.message}\n\n` },
-					{ type: "text-end", id: "memory-warning" },
+					{ type: "text-start", id },
+					{ type: "text-delta", id, delta: `Warning: ${event.message}\n\n` },
+					{ type: "text-end", id },
 				);
 				break;
+			}
 			case "finish":
 				this.closeOpen(out);
 				out.push({ type: "finish-step" }, { type: "finish" });
@@ -131,7 +136,7 @@ export class HarnessTransport implements ChatTransport<UIMessage> {
 				};
 
 				api.startRun({ runId, chatId, cwd, prompt, ...run }).catch((error: unknown) =>
-					dispatch({ type: "error", message: error instanceof Error ? error.message : String(error) }),
+					dispatch({ type: "error", message: errorMessage(error) }),
 				);
 			},
 			cancel: () => {

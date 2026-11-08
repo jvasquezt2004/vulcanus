@@ -1,4 +1,5 @@
 import * as React from "react";
+import { errorMessage } from "../../shared/errors";
 import type { FsResult } from "../../shared/files";
 import type { DirectoryState } from "@/hooks/use-directory";
 import type { Toaster } from "@/hooks/use-toasts";
@@ -28,7 +29,7 @@ export function useFileOps(dir: DirectoryState, toast: Toaster) {
 				if (text) toast.info(text);
 				return result.value;
 			} catch (error) {
-				onError(error instanceof Error ? error.message : String(error));
+				onError(errorMessage(error));
 				return null;
 			}
 		}

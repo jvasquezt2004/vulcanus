@@ -1,4 +1,5 @@
 import * as React from "react";
+import { errorMessage } from "../../shared/errors";
 import type { DirListing } from "../../shared/files";
 import { api, onDirChanged } from "@/lib/rpc";
 
@@ -66,7 +67,7 @@ export function useDirectory(cwd: string | null): DirectoryState {
 			setError(undefined);
 		} catch (e) {
 			if (current.current.path !== target) return;
-			setError(e instanceof Error ? e.message : String(e));
+			setError(errorMessage(e));
 		} finally {
 			setLoading(false);
 		}

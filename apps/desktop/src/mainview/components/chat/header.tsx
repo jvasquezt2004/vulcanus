@@ -15,6 +15,7 @@ export function ChatHeader({
 	canReset,
 	onToggleBoard,
 	freshCount,
+	history,
 }: {
 	harness: HarnessState;
 	onNewChat: () => void;
@@ -22,6 +23,8 @@ export function ChatHeader({
 	onToggleBoard: () => void;
 	/** New files on the board, signalled on the narrow layout where the board is hidden. */
 	freshCount: number;
+	/** The chat history control. */
+	history: React.ReactNode;
 }) {
 	const { mcp } = harness;
 
@@ -52,6 +55,7 @@ export function ChatHeader({
 						<TooltipContent>The agent runs commands and edits files in the chosen folder without asking.</TooltipContent>
 					</Tooltip>
 					<CapabilitySettings onChange={harness.refreshCapabilities} />
+					{history}
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<Button variant="ghost" size="icon-sm" onClick={onNewChat} disabled={!canReset} aria-label="New chat" className={`${onSlate} disabled:text-white/50`}>

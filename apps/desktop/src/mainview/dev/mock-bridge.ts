@@ -5,7 +5,8 @@
  * Never bundled into production builds.
  */
 import type { DirEntry, DirListing } from "../../shared/files";
-import type { AppSettings, ModelInfo } from "../../shared/harness";
+import type { ChatMessage, ChatSummary } from "../../shared/chats";
+import type { AppSettings, ModelInfo, RunRequest } from "../../shared/harness";
 import statueUrl from "../assets/vulcanus-statue.webp";
 import { getMockUrl, registerMockUrl } from "@/lib/files";
 import { nameProblem, splitName, uniqueName } from "../../bun/files/names";
@@ -13,6 +14,9 @@ import { emit } from "@/lib/rpc";
 
 const ROOT = "/home/dev/forge-notes";
 let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {}, capabilityEnabled: {} };
+
+/** Saved chats, as the Bun process' SQLite store would keep them (lost on reload). */
+const chats = new Map<string, { chat: ChatSummary; messages: ChatMessage[] }>();
 
 const efforts = (...ids: string[]) => ids.map((id) => ({ id, label: id === "xhigh" ? "Extra high" : id[0]!.toUpperCase() + id.slice(1) }));
 const MODELS: Record<string, ModelInfo[]> = {
@@ -239,9 +243,22 @@ export function createMockApi() {
 		watchDir: async () => ({ ok: true as const }),
 		openPath: async ({ path }: { path: string }) => (console.info("[mock] openPath", path), { ok: true }),
 		pickFolder: async () => ({ path: ROOT }),
-		resetChat: async () => ({ ok: true as const }),
+		listChats: async () => [...chats.values()].map(({ chat }) => chat).sort((a, b) => b.updatedAt - a.updatedAt),
+		loadChat: async ({ chatId }: { chatId: string }) => chats.get(chatId) ?? null,
+		saveMessages: async ({ chatId, messages }: { chatId: string; messages: ChatMessage[] }) => {
+			const saved = chats.get(chatId);
+			if (saved) saved.messages = messages;
+			return { ok: Boolean(saved) };
+		},
+		deleteChat: async ({ chatId }: { chatId: string }) => (chats.delete(chatId), { ok: true as const }),
 		cancelRun: async () => ({ ok: true as const }),
-		startRun: async ({ runId }: { runId: string }) => {
+		startRun: async ({ runId, chatId, harness, cwd, prompt, model, effort }: RunRequest) => {
+			const now = Date.now();
+			const existing = chats.get(chatId);
+			chats.set(chatId, {
+				chat: { id: chatId, title: existing?.chat.title ?? (prompt.split("\n")[0] || "Untitled chat"), harness, cwd, model, effort, createdAt: existing?.chat.createdAt ?? now, updatedAt: now },
+				messages: existing?.messages ?? [],
+			});
 			void (async () => {
 				const send = (event: Parameters<typeof emit.chatEvent>[1]) => emit.chatEvent(runId, event);
 				send({ type: "session", sessionId: "mock-session" });
