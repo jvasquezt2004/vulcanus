@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
     collections::HashSet,
+    io::Write,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -21,7 +23,6 @@ pub(super) struct Manifest {
     pub project_args: Option<Vec<String>>,
     pub startup_context: Option<bool>,
 }
-// Field order is deliberately the existing JS launch order: fingerprints survive upgrades.
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Launch {
     pub name: String,
@@ -41,9 +42,6 @@ pub(super) struct Selection {
     pub disabled: Vec<Launch>,
 }
 impl Selection {
-    pub fn fingerprint(&self) -> String {
-        serde_json::to_string(self).expect("MCP launch is serializable")
-    }
     pub fn claude(&self) -> Value {
         let mut servers = Map::new();
         for l in &self.enabled {
@@ -81,18 +79,24 @@ impl Selection {
         json!({"mcp":servers})
     }
 }
-pub(super) fn select(servers: &[Server], cwd: &str) -> Selection {
-    let mut selection = Selection::default();
-    for server in servers {
-        if server.enabled {
-            if let Some(launch) = &server.launch {
-                selection.enabled.push(launch.clone());
-                continue;
-            }
-        }
-        selection
-            .disabled
-            .push(server.launch.clone().unwrap_or_else(|| {
+#[derive(Serialize)]
+pub(super) struct RoutingPlan {
+    selection: Selection,
+    downstream: Vec<Launch>,
+    router: Option<Launch>,
+}
+pub(super) struct Prepared {
+    pub selection: Selection,
+    pub router_config: Option<Arc<tempfile::NamedTempFile>>,
+}
+impl RoutingPlan {
+    pub fn new(servers: &[Server], cwd: &str, router: Option<Launch>) -> Result<Self, String> {
+        let mut selection = Selection::default();
+        let mut downstream = Vec::new();
+        let mut names = HashSet::new();
+        for server in servers {
+            names.insert(server.manifest.id.clone());
+            let launch = server.launch.clone().unwrap_or_else(|| {
                 let mut args = server.manifest.project_args.clone().unwrap_or_default();
                 if server.manifest.project_args.is_some() {
                     args.push(cwd.into());
@@ -102,9 +106,141 @@ pub(super) fn select(servers: &[Server], cwd: &str) -> Selection {
                     command: server.manifest.command.clone(),
                     args,
                 }
-            }));
+            });
+            names.insert(launch.name.clone());
+            if server.enabled && server.launch.is_some() {
+                if server.manifest.id == "memory" {
+                    selection.enabled.push(launch);
+                    continue;
+                }
+                downstream.push(launch.clone());
+            }
+            // Disable original names even when routed, overriding inherited direct servers.
+            selection.disabled.push(launch);
+        }
+        let router = if downstream.is_empty() {
+            None
+        } else {
+            let mut router = router.ok_or_else(|| {
+                "MCP routing requires mcp-gateway. Install the mcp-toolkit package on your login PATH, or install uv to run packages/mcp-toolkit from a checkout.".to_string()
+            })?;
+            let base = router.name.clone();
+            let mut suffix = 2;
+            while names.contains(&router.name) {
+                router.name = format!("{base}-{suffix}");
+                suffix += 1;
+            }
+            Some(router)
+        };
+        selection.enabled.sort_by(|a, b| a.name.cmp(&b.name));
+        selection.disabled.sort_by(|a, b| a.name.cmp(&b.name));
+        downstream.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(Self {
+            selection,
+            downstream,
+            router,
+        })
     }
-    selection
+    pub fn fingerprint(&self) -> String {
+        // Include logical gateway options, never its per-process temporary config path.
+        serde_json::to_string(&(self, "proxy")).expect("MCP routing plan is serializable")
+    }
+    pub fn prepare(&self) -> Result<Prepared, String> {
+        let mut selection = Selection {
+            enabled: self.selection.enabled.clone(),
+            disabled: self.selection.disabled.clone(),
+        };
+        let Some(router) = &self.router else {
+            return Ok(Prepared {
+                selection,
+                router_config: None,
+            });
+        };
+        let temp_dir = std::fs::canonicalize(std::env::temp_dir())
+            .map_err(|e| format!("Cannot locate the MCP router temporary directory: {e}"))?;
+        let mut config = tempfile::Builder::new()
+            .prefix("vulcanus-mcp-router-")
+            .suffix(".json")
+            .tempfile_in(temp_dir)
+            .map_err(|e| format!("Cannot create a private MCP router config: {e}"))?;
+        let mut servers = Map::new();
+        for launch in &self.downstream {
+            servers.insert(
+                launch.name.clone(),
+                json!({"command":launch.command,"args":launch.args}),
+            );
+        }
+        serde_json::to_writer(config.as_file_mut(), &json!({"mcpServers":servers}))
+            .map_err(|e| format!("Cannot write the MCP router config: {e}"))?;
+        config
+            .as_file_mut()
+            .flush()
+            .map_err(|e| format!("Cannot flush the MCP router config: {e}"))?;
+        let mut router = router.clone();
+        router.args.extend([
+            "--mode".into(),
+            "proxy".into(),
+            "--config".into(),
+            config.path().to_string_lossy().into_owned(),
+        ]);
+        selection.enabled.push(router);
+        Ok(Prepared {
+            selection,
+            router_config: Some(Arc::new(config)),
+        })
+    }
+}
+pub(super) async fn routing(
+    env: &Environment,
+    servers: &[Server],
+    cwd: &str,
+) -> Result<RoutingPlan, String> {
+    if !servers
+        .iter()
+        .any(|s| s.enabled && s.launch.is_some() && s.manifest.id != "memory")
+    {
+        return RoutingPlan::new(servers, cwd, None);
+    }
+    for start in [
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        std::env::current_dir().ok(),
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_owned)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let Some(project) = find_apps(&start)
+            .and_then(|apps| apps.parent().map(|root| root.join("packages/mcp-toolkit")))
+            .filter(|project| project.join("pyproject.toml").is_file())
+        else {
+            continue;
+        };
+        let Some(uv) = env.which("uv").await else {
+            continue;
+        };
+        return RoutingPlan::new(
+            servers,
+            cwd,
+            Some(Launch {
+                name: "vulcanus-router".into(),
+                command: uv.to_string_lossy().into_owned(),
+                args: vec![
+                    "run".into(),
+                    "--project".into(),
+                    project.to_string_lossy().into_owned(),
+                    "mcp-gateway".into(),
+                ],
+            }),
+        );
+    }
+    let router = env.which("mcp-gateway").await.map(|command| Launch {
+        name: "vulcanus-router".into(),
+        command: command.to_string_lossy().into_owned(),
+        args: Vec::new(),
+    });
+    RoutingPlan::new(servers, cwd, router)
 }
 fn find_apps(start: &Path) -> Option<PathBuf> {
     start
@@ -314,20 +450,58 @@ pub(super) fn untrusted_context(context: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn server(id: &str, enabled: bool, available: bool) -> Server {
+        Server {
+            manifest: Manifest {
+                id: id.into(),
+                name: id.into(),
+                description: String::new(),
+                command: id.into(),
+                override_env: None,
+                project_args: None,
+                startup_context: None,
+            },
+            launch: available.then(|| Launch {
+                name: id.into(),
+                command: format!("/commands/{id}"),
+                args: vec!["--workspace".into(), "/work".into()],
+            }),
+            reason: None,
+            enabled,
+        }
+    }
+    fn router() -> Launch {
+        Launch {
+            name: "vulcanus-router".into(),
+            command: "/commands/mcp-gateway".into(),
+            args: vec![],
+        }
+    }
     #[test]
-    fn fingerprints_match_preexisting_javascript_order() {
-        let selection = Selection {
-            enabled: vec![Launch {
-                name: "memory".into(),
-                command: "/bin/memory".into(),
-                args: vec!["--project".into(), "/work".into()],
-            }],
-            disabled: vec![],
-        };
-        assert_eq!(
-            selection.fingerprint(),
-            r#"{"enabled":[{"name":"memory","command":"/bin/memory","args":["--project","/work"]}],"disabled":[]}"#
-        );
+    fn routing_keeps_memory_direct_and_excludes_disabled_tools() {
+        let servers = [
+            server("memory", true, true),
+            server("vulcanus", true, true),
+            server("stats", true, true),
+            server("disabled", false, true),
+            server("missing", true, false),
+        ];
+        let plan = RoutingPlan::new(&servers, "/work", Some(router())).unwrap();
+        let prepared = plan.prepare().unwrap();
+        let outer = prepared.selection.claude();
+        let names: HashSet<_> = outer["mcpServers"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(names, HashSet::from(["memory", "vulcanus-router"]));
+        let config: Value = serde_json::from_reader(
+            std::fs::File::open(prepared.router_config.as_ref().unwrap().path()).unwrap()
+        ).unwrap();
+        let routed: HashSet<_> = config["mcpServers"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(routed, HashSet::from(["vulcanus", "stats"]));
+        assert_eq!(config["mcpServers"]["stats"]["args"], json!(["--workspace", "/work"]));
+        for name in ["vulcanus", "stats", "disabled", "missing"] {
+            assert_eq!(prepared.selection.codex()["mcp_servers"][name]["enabled"], false);
+            assert_eq!(prepared.selection.opencode()["mcp"][name]["enabled"], false);
+        }
+        assert_eq!(prepared.selection.codex()["mcp_servers"]["memory"]["enabled"], true);
     }
     #[test]
     fn disabled_and_unavailable_capabilities_stay_independent() {
@@ -340,7 +514,7 @@ mod tests {
             project_args: Some(vec!["--project".into()]),
             startup_context: Some(true),
         };
-        let selection = select(
+        let prepared = RoutingPlan::new(
             &[Server {
                 manifest,
                 launch: None,
@@ -348,7 +522,13 @@ mod tests {
                 enabled: false,
             }],
             "/work",
-        );
+            None,
+        )
+        .unwrap()
+        .prepare()
+        .unwrap();
+        assert!(prepared.router_config.is_none());
+        let selection = prepared.selection;
         assert!(selection.enabled.is_empty());
         assert_eq!(
             selection.codex()["mcp_servers"]["missing"]["enabled"],
@@ -359,6 +539,123 @@ mod tests {
             json!(["missing", "--project", "/work"])
         );
         assert_eq!(selection.claude(), json!({"mcpServers":{}}));
+    }
+    #[test]
+    fn memory_policy_never_requires_a_router() {
+        for (enabled, available) in [(true, true), (false, true), (true, false), (false, false)] {
+            let prepared = RoutingPlan::new(&[server("memory", enabled, available)], "/work", None)
+                .unwrap()
+                .prepare()
+                .unwrap();
+            assert!(prepared.router_config.is_none());
+            assert_eq!(
+                prepared.selection.claude()["mcpServers"].get("memory").is_some(),
+                enabled && available
+            );
+            assert_eq!(
+                prepared.selection.codex()["mcp_servers"]["memory"]["enabled"],
+                enabled && available
+            );
+            assert_eq!(
+                prepared.selection.opencode()["mcp"]["memory"]["enabled"],
+                enabled && available
+            );
+        }
+        let empty = RoutingPlan::new(&[], "/work", None).unwrap().prepare().unwrap();
+        assert!(empty.router_config.is_none());
+        assert!(empty.selection.enabled.is_empty());
+        assert!(empty.selection.disabled.is_empty());
+    }
+    #[test]
+    fn routed_capabilities_require_a_gateway() {
+        assert!(RoutingPlan::new(&[server("stats", true, true)], "/work", None).is_err());
+    }
+    #[test]
+    fn routing_fingerprint_tracks_logical_configuration_not_tempfiles() {
+        let servers = [
+            server("memory", true, true),
+            server("stats", true, true),
+            server("disabled", false, true),
+        ];
+        let plan = RoutingPlan::new(&servers, "/work", Some(router())).unwrap();
+        let fingerprint = plan.fingerprint();
+        let first = plan.prepare().unwrap();
+        let fresh_plan = RoutingPlan::new(&servers, "/work", Some(router())).unwrap();
+        let second = fresh_plan.prepare().unwrap();
+        assert_ne!(
+            first.router_config.as_ref().unwrap().path(),
+            second.router_config.as_ref().unwrap().path()
+        );
+        assert_eq!(fresh_plan.fingerprint(), fingerprint);
+        let mut reordered = servers.clone();
+        reordered.reverse();
+        assert_eq!(
+            RoutingPlan::new(&reordered, "/work", Some(router())).unwrap().fingerprint(),
+            fingerprint
+        );
+        for index in 0..servers.len() {
+            let mut changed = servers.clone();
+            changed[index].launch.as_mut().unwrap().command.push_str("-changed");
+            assert_ne!(
+                RoutingPlan::new(&changed, "/work", Some(router())).unwrap().fingerprint(),
+                fingerprint
+            );
+            let mut changed = servers.clone();
+            changed[index].launch.as_mut().unwrap().args.push("--changed".into());
+            assert_ne!(
+                RoutingPlan::new(&changed, "/work", Some(router())).unwrap().fingerprint(),
+                fingerprint
+            );
+            let mut changed = servers.clone();
+            changed[index].enabled = !changed[index].enabled;
+            assert_ne!(
+                RoutingPlan::new(&changed, "/work", Some(router())).unwrap().fingerprint(),
+                fingerprint
+            );
+        }
+        let mut changed = router();
+        changed.command.push_str("-changed");
+        assert_ne!(
+            RoutingPlan::new(&servers, "/work", Some(changed)).unwrap().fingerprint(),
+            fingerprint
+        );
+        let mut changed = router();
+        changed.args.push("--limit".into());
+        changed.args.push("5".into());
+        assert_ne!(
+            RoutingPlan::new(&servers, "/work", Some(changed)).unwrap().fingerprint(),
+            fingerprint
+        );
+    }
+    #[test]
+    fn router_collision_and_config_lifetime_preserve_user_capabilities() {
+        let servers = [
+            server("memory", true, true),
+            server("vulcanus-router", true, true),
+            server("vulcanus-router-2", false, false),
+        ];
+        let prepared = RoutingPlan::new(&servers, "/work", Some(router()))
+            .unwrap()
+            .prepare()
+            .unwrap();
+        let outer = prepared.selection.claude();
+        assert!(outer["mcpServers"].get("vulcanus-router-3").is_some());
+        assert_eq!(prepared.selection.codex()["mcp_servers"]["vulcanus-router"]["enabled"], false);
+        let guard = prepared.router_config.as_ref().unwrap().clone();
+        let path = guard.path().to_owned();
+        assert!(path.is_absolute());
+        let config: Value = serde_json::from_reader(std::fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!(config["mcpServers"]["vulcanus-router"]["command"], "/commands/vulcanus-router");
+        assert!(config["mcpServers"].get("vulcanus-router-2").is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        drop(prepared);
+        assert!(path.is_file());
+        drop(guard);
+        assert!(!path.exists());
     }
     #[test]
     fn manifest_precedence_and_validation_are_stable() {

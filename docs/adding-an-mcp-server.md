@@ -1,13 +1,13 @@
 # Adding an MCP server
 
-Choose how the client should discover your tools:
+Choose the native interface your server exposes when registered directly in an external MCP client:
 
 | Server style | What the client sees | Use this guide |
 |---|---|---|
 | Searchable gateway | `search_tools` and `call_tool`; older protocols can also expose search results dynamically | Sections 1–6: the shared [MCP toolkit](../packages/mcp-toolkit/README.md) |
 | Direct MCP, like memory | Your actual tools immediately, with no search or execution proxy | [Section 7: direct tools without a gateway](#7-direct-tools-without-a-gateway-like-memory) |
 
-Both styles use the same desktop capability manifest. The server implementation—not a manifest flag—decides which tools it exposes. The examples summarize numbers using Python's standard library; a real project can add its own dependencies and tools.
+Both styles use the same desktop capability manifest, with no router flag or extra infrastructure capability. The server implementation decides its native interface when manually registered in an external client. The desktop instead routes all enabled, available capabilities except ID `memory` through a shared search gateway. The examples summarize numbers using Python's standard library; a real project can add its own dependencies and tools.
 
 ## 1. Create the project
 
@@ -145,9 +145,11 @@ Add `apps/ml-mcp/vulcanus-mcp.json`:
 }
 ```
 
-The desktop discovers these manifests under `apps/*` without a server-specific integration. The ID must be unique and stable: it is used for the saved on/off preference and the harness server name. The name and description appear in **Capabilities**. New capabilities are enabled by default. The switch affects the next agent turn, not a turn already running.
+The desktop discovers these manifests under `apps/*` without a server-specific integration. The ID must be unique and stable: it is used for the saved on/off preference and the downstream gateway namespace, not an individual outer harness server key (except direct `memory`). The name and description appear in **Capabilities**. New capabilities are enabled by default. The switch affects the next agent turn, not a turn already running.
 
-During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. Desktop builds include the manifests present at build time, but not the server executables or their dependencies. Install each server separately for a packaged app.
+The desktop connects enabled, available non-memory servers behind one internal `mcp-gateway --mode proxy`. The model searches with the request using `search_tools`, receives relevant schemas, then invokes `call_tool`. Servers still start to discover their catalogs; this does not automatically preselect servers from each prompt or defer their startup. Disabled capabilities are excluded. Enabled ID `memory` stays direct with its seven tools, instructions, `memory_protocol` prompt and existing startup context. Codex restarts only when logical capability configuration changes, not on every turn or temporary config filename change. Generated private gateway configs live outside the workspace.
+
+During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. It resolves the shared gateway with `uv run --project <repo>/packages/mcp-toolkit mcp-gateway` in a checkout; `uv sync --project packages/mcp-toolkit` prepares that project. Desktop builds include the manifests present at build time, but not executables or dependencies. Install each server separately for a packaged app, and run `uv tool install ./packages/mcp-toolkit` from the repository root to put `mcp-gateway` on the login `PATH`. Installing the toolkit only through another server's `--with` dependency does not guarantee its console scripts are linked.
 
 For an already packaged desktop, place a JSON manifest in the `capabilities/` directory beside its `settings.json`, and install the command on `PATH`; use **Refresh** in Capability settings. On Linux, the desktop uses `$XDG_DATA_HOME/dev.vulcanus.ui/capabilities/` (normally `~/.local/share/dev.vulcanus.ui/capabilities/`). User manifests take precedence over repository and bundled manifests with the same ID. Only add manifests for commands you trust: enabled capabilities are started by the selected agent.
 
@@ -223,7 +225,7 @@ The shared toolkit's [README](../packages/mcp-toolkit/README.md) documents gatew
 
 ## 7. Direct tools without a gateway, like memory
 
-Use this route when the model should receive every tool definition immediately. It does **not** use `mcp_toolkit.run_server`, require a search call first, or expose an execution-proxy tool. Gateway `--mode` options are unrelated to this choice.
+Use this route when an external client should receive every tool definition immediately. It does **not** use `mcp_toolkit.run_server`, require a search call first, or expose an execution-proxy tool. Gateway `--mode` options are unrelated to this server implementation. Desktop registration is different: only capability ID `memory` bypasses the shared gateway.
 
 The existing [memory server](../apps/memory-mcp/src/memory_mcp/main.py) implements this with the SDK's lower-level `Server` callbacks, plus its own instructions and prompt. A new, smaller server can use the same SDK's higher-level `MCPServer` API.
 
@@ -352,9 +354,9 @@ The MCP `tools/call` **params object** is:
 
 The result has count `3`, minimum `3`, maximum `9` and mean `6`. No `search_tools` or gateway `call_tool` invocation is involved; `tools/call` is the standard MCP protocol method, not an extra tool.
 
-Do not put this server behind `mcp-gateway` if its tools must stay always visible: the outer gateway would expose its own search/proxy interface again. Likewise, connect memory separately to retain its instructions and `memory_protocol` prompt; a gateway does not automatically relay them.
+When manually registering servers in an external client, do not put this server behind `mcp-gateway` if its tools must stay always visible: the outer gateway would expose its own search/proxy interface again. Likewise, connect memory separately to retain its instructions and `memory_protocol` prompt; a gateway does not automatically relay them. The desktop handles the memory bypass automatically when memory is enabled.
 
-### Make the direct server a desktop capability
+### Make the SDK server a desktop capability
 
 In `apps/stats-mcp/vulcanus-mcp.json`:
 
@@ -362,12 +364,12 @@ In `apps/stats-mcp/vulcanus-mcp.json`:
 {
   "id": "stats",
   "name": "Statistics",
-  "description": "Direct numeric summary tools.",
+  "description": "Numeric summary tools.",
   "command": "stats-mcp"
 }
 ```
 
-Use **Refresh** in Capability settings and keep **Statistics** enabled. The desktop launches this MCP separately for the selected harness; it does not automatically wrap a capability in the search gateway. The same development, packaged-install and user-manifest rules from [section 4](#make-it-a-desktop-capability) apply.
+Use **Refresh** in Capability settings and keep **Statistics** enabled. The desktop automatically wraps this non-memory capability in the shared search gateway: the harness sees `search_tools` and `call_tool`, and search finds `stats__summarize_values`. Its native direct interface remains unchanged when manually registered in an external client. The same manifest schema, development, packaged-install and user-manifest rules from [section 4](#make-it-a-desktop-capability) apply.
 
 Do not copy memory-specific fields unless your executable implements their contracts:
 
@@ -379,7 +381,7 @@ To distribute this independent example as an installed command, run `uv tool ins
 
 ### Verify the direct interface
 
-In an MCP client, check that:
+In an external MCP client with the direct configuration above (not the desktop gateway), check that:
 
 1. `tools/list` immediately includes `summarize_values` and does not include `search_tools` or `call_tool`.
 2. Calling `summarize_values` with `{"values": [3, 6, 9]}` returns the summary above.

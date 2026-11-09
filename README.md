@@ -110,12 +110,20 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
  └───────────┬───────────────────────────────────────────▲──────────────┘
              │ spawns, per message                       │ files appear,
              ▼                                           │ play / read / open
-   claude  ·  codex  ·  opencode  ──── MCP (stdio) ──►  Vulcanus MCP (local models)
-   (your installed CLIs, your logins)                  └►  Memory MCP (long-term memory)
+   claude  ·  codex  ·  opencode  ──── MCP (stdio) ──►  mcp-gateway ──► enabled non-memory MCPs
+   (your installed CLIs, your logins)                  └►  Memory MCP (direct)
 ```
 
-Enabled, available capabilities are handed to each agent **for that run only**. Nothing is written to your own Claude, Codex or OpenCode
-configuration. Tool use is **auto-approved** inside the folder you choose, so pick folders accordingly.
+Enabled, available non-memory capabilities are routed through one internal `mcp-gateway --mode proxy`.
+The model calls `search_tools` with the request, receives matching tool schemas, then executes through `call_tool`.
+Downstream processes still start for catalog discovery: this is not automatic prompt-based preselection or lazy server startup.
+Enabled memory (capability ID `memory`) stays direct, preserving its seven tools, instructions, `memory_protocol` prompt,
+and existing startup context. Disabled capabilities are not connected, including memory when disabled.
+
+This configuration is supplied **for that run only**; nothing is written to your own Claude, Codex or OpenCode
+configuration. Generated downstream configs are private temporary files outside the workspace.
+Codex restarts when the logical capability configuration changes, not each turn or because a new temporary filename is generated.
+Tool use is **auto-approved** inside the folder you choose, so pick folders accordingly.
 
 | In this repository | What it is | Stack |
 |---|---|---|
@@ -252,6 +260,7 @@ and never overwrites existing entries. Extracting 7z/RAR requires `bsdtar` (`lib
 
 ```bash
 # From the repository root
+uv sync --project packages/mcp-toolkit
 uv sync --project apps/mcp
 uv sync --project apps/memory-mcp
 cd apps/vulcanus-ui
@@ -281,11 +290,15 @@ Codec availability still depends on that build system and the distribution's cod
 Packaged apps discover separately installed MCP commands on PATH:
 
 ```bash
+uv tool install ./packages/mcp-toolkit
 uv tool install --with ./packages/vulcanus-redact --with ./packages/mcp-toolkit ./apps/mcp
 uv tool install --with ./packages/vulcanus-redact ./apps/memory-mcp
 ```
 
-Run those two installation commands from the repository root.
+Run these three installation commands from the repository root. The separate toolkit installation puts
+`mcp-gateway` on the login `PATH`: installing it only as a dependency with `--with` does not guarantee its
+console script is linked. In a checkout, the desktop instead runs
+`uv run --project <repo>/packages/mcp-toolkit mcp-gateway`. No router capability manifest or extra flag is needed.
 
 **Existing data.** On first launch, the app snapshots the most recently modified legacy profile under
 `$XDG_DATA_HOME/dev.vulcanus.desktop/` (normally `~/.local/share/dev.vulcanus.desktop/`) into its own

@@ -326,6 +326,9 @@ pub(super) struct Rpc {
     closed: watch::Sender<Option<String>>,
     stop: CancellationToken,
     pub threads: Mutex<std::collections::HashSet<String>>,
+    // Codex may restart an MCP while a thread is idle. Keep its config until
+    // the app-server's process group has actually stopped, not just the turn.
+    pub router_configs: Mutex<Vec<Arc<tempfile::NamedTempFile>>>,
 }
 impl Rpc {
     pub async fn spawn(mut command: Command) -> Result<Arc<Self>, String> {
@@ -347,6 +350,7 @@ impl Rpc {
             closed,
             stop: CancellationToken::new(),
             threads: Mutex::new(Default::default()),
+            router_configs: Mutex::new(Vec::new()),
         });
         let actor = rpc.clone();
         tokio::spawn(async move {
@@ -375,6 +379,7 @@ impl Rpc {
                 }=>result.unwrap_or_else(|e|e),
             };
             child.cleanup().await;
+            actor.router_configs.lock().unwrap().clear();
             let detail = stderr.await.unwrap_or_default();
             let reason = if detail.is_empty() { reason } else { detail };
             actor.closed.send_replace(Some(reason.clone()));

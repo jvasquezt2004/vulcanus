@@ -71,6 +71,31 @@ For MCP 2026-07-28 and later, all modes use a stable discovery list of `search_t
 
 A gateway does not automatically relay downstream server instructions or prompts. Connect the memory MCP directly when its always-visible tools and memory protocol are needed.
 
+## Desktop integration
+
+Vulcanus Desktop automatically places enabled, available non-memory capabilities behind one internal
+`mcp-gateway --mode proxy`. The model uses `search_tools` with the request to retrieve relevant schemas,
+then `call_tool` to execute. Downstream processes still start for catalog discovery; this is model-driven
+discovery, not automatic prompt preselection or lazy server startup. Disabled capabilities are excluded.
+Enabled capability ID `memory` remains directly connected with its seven tools, instructions,
+`memory_protocol` prompt and existing startup context. Ordinary SDK servers are wrapped by the desktop
+too, even though they remain direct when manually registered in an external client.
+
+Capability manifests keep their existing schema; no router manifest or flag is needed. Generated gateway
+configs are private temporary files outside the workspace. Codex restarts only when logical capability
+configuration changes, not each turn or when a temporary filename changes.
+
+In a checkout, the desktop resolves the gateway as
+`uv run --project <repo>/packages/mcp-toolkit mcp-gateway`; prepare it with
+`uv sync --project packages/mcp-toolkit` from the repository root. For a packaged desktop, also run
+`uv tool install ./packages/mcp-toolkit` so `mcp-gateway` is on the login `PATH`.
+Installing it only as another server's `--with` dependency does not guarantee its console script is linked.
+
+For comparison, [LiteLLM's tool-search documentation](https://docs.litellm.ai/docs/mcp_tool_search)
+describes the same model-driven search/execute distinction, while its
+[semantic filter](https://docs.litellm.ai/docs/mcp_semantic_filter) selects tools at the request layer.
+The desktop reuses this toolkit; it does not require LiteLLM or an external indexing service.
+
 ## Develop
 
 ```sh

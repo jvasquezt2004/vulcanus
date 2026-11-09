@@ -127,7 +127,7 @@ impl HarnessManager {
     }
     pub async fn mcp_status(&self) -> Result<Value, String> {
         let servers = self.capabilities(None).await?;
-        let missing: Vec<_> = servers
+        let mut missing: Vec<_> = servers
             .iter()
             .filter(|s| s.enabled && s.launch.is_none())
             .map(|s| {
@@ -138,6 +138,9 @@ impl HarnessManager {
                 )
             })
             .collect();
+        if let Err(error) = mcp::routing(&self.env, &servers, "").await {
+            missing.push(format!("Router: {error}"));
+        }
         Ok(if missing.is_empty() {
             json!({"available":true})
         } else {
@@ -202,7 +205,7 @@ impl HarnessManager {
             let mut session=self.store.begin_turn(&req)?;started=true;
             let servers=self.capabilities(Some(&cwd)).await?;
             if cancel.is_cancelled() {return Ok(());}
-            let selection=mcp::select(&servers,&cwd);let fingerprint=selection.fingerprint();
+            let routing=mcp::routing(&self.env,&servers,&cwd).await?;let fingerprint=routing.fingerprint();
             let harness=text(&req,"harness").to_owned();
             if harness=="codex" && !text(&session,"sessionId").is_empty() && text(&session,"mcpFingerprint")!=fingerprint {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
@@ -226,9 +229,15 @@ impl HarnessManager {
             if cancel.is_cancelled() {return Ok(());}
             let session_id=optional(&session,"sessionId");
             match harness.as_str() {
-                "claude"=>self.run_claude(&req,session_id.as_deref(),&selection,&cancel,&sink).await,
-                "codex"=>self.run_codex(&req,session_id.as_deref(),&selection,&cancel,&sink).await,
-                "opencode"=>self.run_opencode(&req,session_id.as_deref(),&selection,&cancel,&sink).await,
+                "claude"=>{
+                    let prepared=routing.prepare()?;
+                    self.run_claude(&req,session_id.as_deref(),&prepared.selection,&cancel,&sink).await
+                },
+                "codex"=>self.run_codex(&req,session_id.as_deref(),&routing,&cancel,&sink).await,
+                "opencode"=>{
+                    let prepared=routing.prepare()?;
+                    self.run_opencode(&req,session_id.as_deref(),&prepared.selection,&cancel,&sink).await
+                },
                 _=>unreachable!(),
             }
         }.await;
@@ -508,33 +517,39 @@ impl HarnessManager {
         &self,
         req: &Value,
         session: Option<&str>,
-        mcp: &mcp::Selection,
+        routing: &mcp::RoutingPlan,
         cancel: &CancellationToken,
         sink: &EventSink,
     ) -> Result<(), String> {
         let rpc = self.connect_codex(cancel).await?;
-        let mut settings = json!({"cwd":req["cwd"],"approvalPolicy":"never","sandbox":"danger-full-access","config":mcp.codex()});
-        if let Some(model) = optional(req, "model").filter(|s| !s.is_empty()) {
-            settings["model"] = json!(model);
-        }
-        let thread = if let Some(id) = session {
-            let known = rpc.threads.lock().unwrap().contains(id);
-            if !known {
-                let mut params = settings.clone();
-                params["threadId"] = json!(id);
-                // Match Codex's reconnect policy: persisted threads remain usable even if resume declines.
-                tokio::select! {biased;_=cancel.cancelled()=>return Ok(()),_=rpc.request("thread/resume",params)=>()};
-                rpc.threads.lock().unwrap().insert(id.into());
-            }
-            id.to_owned()
+        let known = session.is_some_and(|id| rpc.threads.lock().unwrap().contains(id));
+        let thread = if known {
+            session.unwrap().to_owned()
         } else {
-            let response = tokio::select! {biased;_=cancel.cancelled()=>return Ok(()),r=rpc.request("thread/start",settings)=>r?};
-            let id = optional(&response["thread"], "id")
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "Codex did not return a thread id".to_string())?;
-            rpc.threads.lock().unwrap().insert(id.clone());
-            sink.event(json!({"type":"session","sessionId":id}));
-            id
+            let prepared = routing.prepare()?;
+            if let Some(config) = &prepared.router_config {
+                // Retain before sending: cancellation or a rejected/uncertain reply
+                // does not establish that Codex has discarded the launch settings.
+                rpc.router_configs.lock().unwrap().push(config.clone());
+            }
+            let mut settings = json!({"cwd":req["cwd"],"approvalPolicy":"never","sandbox":"danger-full-access","config":prepared.selection.codex()});
+            if let Some(model) = optional(req, "model").filter(|s| !s.is_empty()) {
+                settings["model"] = json!(model);
+            }
+            if let Some(id) = session {
+                settings["threadId"] = json!(id);
+                tokio::select! {biased;_=cancel.cancelled()=>return Ok(()),result=rpc.request("thread/resume",settings)=>{result?;}};
+                rpc.threads.lock().unwrap().insert(id.into());
+                id.to_owned()
+            } else {
+                let response = tokio::select! {biased;_=cancel.cancelled()=>return Ok(()),r=rpc.request("thread/start",settings)=>r?};
+                let id = optional(&response["thread"], "id")
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "Codex did not return a thread id".to_string())?;
+                rpc.threads.lock().unwrap().insert(id.clone());
+                sink.event(json!({"type":"session","sessionId":id}));
+                id
+            }
         };
         if cancel.is_cancelled() {
             return Ok(());
