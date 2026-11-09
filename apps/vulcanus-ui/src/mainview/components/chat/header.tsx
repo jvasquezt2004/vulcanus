@@ -1,5 +1,5 @@
 import * as React from "react";
-import { LayoutPanelLeftIcon, PlugZapIcon, ShieldAlertIcon, SquarePenIcon } from "lucide-react";
+import { BoxIcon, LayoutPanelLeftIcon, PlugZapIcon, ShieldAlertIcon, SquarePenIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -26,7 +26,17 @@ export function ChatHeader({
 	/** The chat history control. */
 	history: React.ReactNode;
 }) {
-	const { mcp } = harness;
+	const { mcp, sandbox } = harness;
+	const sandboxLabel = !sandbox ? "Sandbox…" : sandbox.preparing ? "Preparing sandbox…" : !sandbox.supported ? "Not sandboxed" : sandbox.ready ? "Sandbox" : "Sandbox not ready";
+	const sandboxHint = !sandbox
+		? "Checking the Linux sandbox…"
+		: sandbox.preparing
+			? "Preparing Python, NumPy and pandas in the background. Agents can start once it is ready."
+			: !sandbox.supported
+			? "Native containment is Linux-only; agents on this platform run unconfined."
+			: sandbox.ready
+				? "Agents run in the Linux sandbox with Python, NumPy and pandas."
+				: `${sandbox.reason ?? "The sandbox is not ready."} Open Capability settings to prepare it; agents cannot start until then.`;
 
 	return (
 		<header className="relative px-5 py-3 text-white">
@@ -43,7 +53,16 @@ export function ChatHeader({
 								{mcp?.available ? "MCP" : "MCP incomplete"}
 							</Badge>
 						</TooltipTrigger>
-						<TooltipContent>{mcp?.available ? "Capability configuration is ready for agent turns." : (mcp?.reason ?? "Checking…")}</TooltipContent>
+						<TooltipContent>{mcp?.available ? "Enabled MCP commands and routing are configured. Check sandbox readiness in Capability settings." : (mcp?.reason ?? "Checking…")}</TooltipContent>
+					</Tooltip>
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Badge variant="outline" className="gap-1 border-white/35 bg-white/10 text-white">
+								<BoxIcon />
+								{sandboxLabel}
+							</Badge>
+						</TooltipTrigger>
+						<TooltipContent>{sandboxHint}</TooltipContent>
 					</Tooltip>
 					<Tooltip>
 						<TooltipTrigger asChild>
@@ -54,7 +73,7 @@ export function ChatHeader({
 						</TooltipTrigger>
 						<TooltipContent>The agent runs commands and edits files in the chosen folder without asking.</TooltipContent>
 					</Tooltip>
-					<CapabilitySettings onChange={harness.refreshCapabilities} />
+					<CapabilitySettings onChange={harness.refreshCapabilities} onRuntimeReady={harness.refreshRuntime} onSandboxStatus={harness.setSandbox} sandbox={harness.sandbox} />
 					{history}
 					<Tooltip>
 						<TooltipTrigger asChild>

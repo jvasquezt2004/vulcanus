@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { ChatSummary } from "../../shared/chats";
 import { errorMessage } from "../../shared/errors";
-import type { AppSettings, EffortOption, HarnessId, HarnessInfo, ModelInfo } from "../../shared/harness";
+import type { AppSettings, EffortOption, HarnessId, HarnessInfo, ModelInfo, SandboxStatus } from "../../shared/harness";
 import { DEFAULT_SETTINGS, HARNESS_IDS } from "../../shared/harness";
 import { api } from "@/lib/rpc";
 
@@ -16,6 +16,9 @@ export interface HarnessState {
 	settings: AppSettings;
 	harnesses: HarnessInfo[];
 	mcp: { available: boolean; reason?: string } | null;
+	/** Latest known sandbox readiness; `null` until the first check finishes. */
+	sandbox: SandboxStatus | null;
+	setSandbox: (status: SandboxStatus) => void;
 	/** Live models per harness, each asked of the harness itself. */
 	catalogs: Record<HarnessId, Catalog>;
 	/** The active harness' selected model and effort. */
@@ -31,6 +34,7 @@ export interface HarnessState {
 	setEffort: (id: string | undefined) => void;
 	refreshModels: (harness: HarnessId) => void;
 	refreshCapabilities: () => void;
+	refreshRuntime: () => Promise<void>;
 }
 
 const idle = (): Catalog => ({ status: "loading", models: [] });
@@ -45,6 +49,7 @@ export function useHarness(): HarnessState {
 	const [ready, setReady] = React.useState(false);
 	const [harnesses, setHarnesses] = React.useState<HarnessInfo[]>([]);
 	const [mcp, setMcp] = React.useState<HarnessState["mcp"]>(null);
+	const [sandbox, setSandbox] = React.useState<SandboxStatus | null>(null);
 	const [catalogs, setCatalogs] = React.useState(emptyCatalogs);
 
 	const persist = React.useCallback((patch: Partial<AppSettings>) => {
@@ -58,7 +63,7 @@ export function useHarness(): HarnessState {
 
 	const load = React.useCallback((id: HarnessId, refresh: boolean) => {
 		setCatalogs((c) => ({ ...c, [id]: { status: "loading", models: c[id].models } }));
-		api
+		return api
 			.listModels({ harness: id, refresh })
 			.then((catalog) => setCatalogs((c) => ({ ...c, [id]: { status: "ready", models: catalog.models } })))
 			.catch((error: unknown) =>
@@ -66,7 +71,36 @@ export function useHarness(): HarnessState {
 			);
 	}, []);
 
+	const refreshRuntime = React.useCallback(async () => {
+		const [found, status] = await Promise.all([api.listHarnesses({}), api.mcpStatus({})]);
+		setHarnesses(found);
+		setMcp(status);
+		await Promise.all(found.map((h) => {
+			if (h.installed) return load(h.id, true);
+			setCatalogs((c) => ({ ...c, [h.id]: { status: "error", models: [], error: h.error } }));
+			return Promise.resolve();
+		}));
+	}, [load]);
+
+	// The host prepares the sandbox at launch; follow it, then reload harnesses and models.
+	const preparing = sandbox?.preparing === true;
 	React.useEffect(() => {
+		if (!preparing) return;
+		let active = true;
+		const timer = window.setInterval(() => {
+			void api.sandboxStatus({}).then(async (status) => {
+				if (!active || status.preparing) return;
+				window.clearInterval(timer);
+				setSandbox(status);
+				if (status.supported && status.ready) await refreshRuntime().catch(() => undefined);
+			}).catch(() => undefined);
+		}, 1500);
+		return () => { active = false; window.clearInterval(timer); };
+	}, [preparing, refreshRuntime]);
+
+	React.useEffect(() => {
+		// Independent of discovery: the probe can take a moment and must not delay the chat.
+		void api.sandboxStatus({}).then(setSandbox).catch(() => setSandbox(null));
 		void Promise.all([api.getSettings({}), api.listHarnesses({}), api.mcpStatus({})]).then(([saved, found, status]) => {
 			setSettings(saved);
 			setHarnesses(found);
@@ -90,6 +124,8 @@ export function useHarness(): HarnessState {
 		settings,
 		harnesses,
 		mcp,
+		sandbox,
+		setSandbox,
 		catalogs,
 		harness: harnesses.find((h) => h.id === active),
 		model,
@@ -103,5 +139,6 @@ export function useHarness(): HarnessState {
 		setEffort: (id) => persist({ selections: { ...settings.selections, [active]: { ...selection, effort: id } } }),
 		refreshModels: (id) => load(id, true),
 		refreshCapabilities,
+		refreshRuntime,
 	};
 }

@@ -1,0 +1,49 @@
+# Local-checkout recipe: run makepkg -si from this directory, not from a copy.
+# No upstream license has been selected; this is not a redistribution grant.
+pkgname=vulcanus-ui
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Desktop workshop for AI harnesses with mandatory Linux sandboxing'
+arch=('x86_64' 'aarch64')
+depends=(
+  'bubblewrap' 'passt' 'util-linux' 'bash'
+  'glibc' 'gcc-libs' 'glib2' 'gtk3' 'webkit2gtk-4.1' 'openssl' 'librsvg'
+  'gstreamer' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad' 'gst-libav'
+  'xdg-utils'
+)
+makedepends=('rust' 'cargo' 'bun' 'pkgconf' 'tar')
+optdepends=('libarchive: extracting 7z and RAR archives')
+# Preserve the checksum-pinned uv executable byte-for-byte.
+options=('!strip' '!debug')
+
+# Build the current working tree, including local changes. Dependencies and the
+# checksum-pinned uv resource are fetched by the normal Bun/Tauri build path.
+_ui="$(realpath "$startdir/..")"
+
+build() {
+  cd "$_ui"
+  export CARGO_TARGET_DIR="$_ui/src-tauri/target"
+  bun install --frozen-lockfile
+  bun run build --no-bundle
+}
+
+package() {
+  install -Dm755 "$_ui/src-tauri/target/release/vulcanus-ui" "$pkgdir/usr/bin/vulcanus-ui"
+  # Tauri resolves Linux resources using the configured productName.
+  install -d "$pkgdir/usr/lib/Vulcanus UI"
+  cp -a "$_ui/src-tauri/mcp-capabilities" "$pkgdir/usr/lib/Vulcanus UI/"
+  cp -a "$_ui/src-tauri/sandbox-runtime" "$pkgdir/usr/lib/Vulcanus UI/"
+  install -Dm644 "$_ui/src-tauri/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/dev.vulcanus.ui.png"
+  install -Dm644 "$_ui/../../README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -d "$pkgdir/usr/share/applications"
+  cat > "$pkgdir/usr/share/applications/dev.vulcanus.ui.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Vulcanus UI
+Comment=Desktop workshop for AI harnesses
+Exec=vulcanus-ui
+Icon=dev.vulcanus.ui
+Terminal=false
+Categories=Development;Utility;
+DESKTOP
+}

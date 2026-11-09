@@ -49,6 +49,9 @@
     "linux": {
       "deb": {
         "depends": [
+          "bubblewrap",
+          "passt",
+          "util-linux",
           "gstreamer1.0-plugins-base",
           "gstreamer1.0-plugins-good",
           "gstreamer1.0-plugins-bad",
@@ -57,6 +60,9 @@
       },
       "rpm": {
         "depends": [
+          "bubblewrap",
+          "passt",
+          "util-linux",
           "gstreamer1-plugins-base",
           "gstreamer1-plugins-good",
           "gstreamer1-plugins-bad-free",
@@ -69,7 +75,8 @@
       }
     },
     "resources": {
-      "mcp-capabilities/": "mcp-capabilities/"
+      "mcp-capabilities/": "mcp-capabilities/",
+      "sandbox-runtime/": "sandbox-runtime/"
     }
   }
 }

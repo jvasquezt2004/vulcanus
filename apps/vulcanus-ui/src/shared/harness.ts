@@ -80,6 +80,17 @@ export interface Capability {
 	enabled: boolean;
 }
 
+export interface SandboxStatus {
+	supported: boolean;
+	ready: boolean;
+	/** The host is provisioning the runtime (at launch or on request); poll until it clears. */
+	preparing?: boolean;
+	reason?: string;
+	python?: { version: string; numpy: string; pandas: string };
+	profileRoot?: string;
+	loginCommands?: Partial<Record<HarnessId, string>>;
+}
+
 export interface AppSettings {
 	harness: HarnessId;
 	/** Working directory the harnesses operate in; null until a folder is picked. */

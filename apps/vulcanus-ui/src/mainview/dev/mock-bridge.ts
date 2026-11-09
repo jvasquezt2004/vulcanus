@@ -6,7 +6,7 @@
  */
 import type { DirEntry, DirListing } from "../../shared/files";
 import type { ChatMessage, ChatSummary } from "../../shared/chats";
-import type { AppSettings, ModelInfo, RunRequest } from "../../shared/harness";
+import type { AppSettings, ModelInfo, RunRequest, SandboxStatus } from "../../shared/harness";
 import statueUrl from "../assets/vulcanus-statue.webp";
 import { getMockUrl, registerMockUrl } from "@/lib/files";
 import { nameProblem, splitName, uniqueName } from "./names";
@@ -155,6 +155,27 @@ function clone(from: string, to: string) {
 const isDir = (p: string) => p === "" || fs.get(p)?.entry.kind === "folder";
 
 export function createMockApi() {
+	// Browser-only UI fixtures: ?sandbox=ready|missing-helpers|error|unsupported.
+	// Default starts unprepared; the explicit action simulates a download, never runs one.
+	const sandboxFixture = new URLSearchParams(window.location.search).get("sandbox");
+	let sandboxReady = sandboxFixture === "ready";
+	let prepareAttempts = 0;
+	let prepareAbort: AbortController | undefined;
+	const sandboxStatus = (): SandboxStatus => {
+		if (sandboxFixture === "unsupported") return { supported: false, ready: false, reason: "Browser preview fixture: unsupported operating system." };
+		return {
+			supported: true,
+			ready: sandboxReady,
+			reason: sandboxFixture === "missing-helpers" ? "Browser preview fixture: pasta was not found. Install the distribution’s passt package, then refresh status." : sandboxReady ? "Browser preview fixture only. No native sandbox is running." : "Browser preview fixture: the private Python environment has not been prepared.",
+			python: sandboxReady ? { version: "3.13.17", numpy: "2.5.4", pandas: "3.1.1" } : undefined,
+			profileRoot: "/home/dev/.local/share/vulcanus/sandbox/profiles",
+			loginCommands: {
+				claude: "vulcanus-ui sandbox claude auth login",
+				codex: "vulcanus-ui sandbox codex login --device-auth",
+				opencode: "vulcanus-ui sandbox opencode auth login",
+			},
+		};
+	};
 	return {
 		fsCreateFolder: async ({ parent, name }: { parent: string; name: string }) => {
 			const bad = nameProblem(name);
@@ -224,6 +245,31 @@ export function createMockApi() {
 		capabilities: async () => ({ media: true }),
 		getSettings: async () => settings,
 		saveSettings: async (patch: Partial<AppSettings>) => (settings = { ...settings, ...patch }),
+		sandboxStatus: async () => {
+			await sleep(250);
+			return sandboxStatus();
+		},
+		cancelSandboxPrepare: async () => {
+			const running = prepareAbort !== undefined;
+			prepareAbort?.abort();
+			return running;
+		},
+		prepareSandbox: async () => {
+			const abort = new AbortController();
+			prepareAbort = abort;
+			try {
+				await new Promise<void>((resolve, reject) => {
+					const timer = setTimeout(resolve, 2400);
+					abort.signal.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("Sandbox preparation cancelled")); });
+				});
+			} finally {
+				prepareAbort = undefined;
+			}
+			prepareAttempts++;
+			if (sandboxFixture === "error" && prepareAttempts === 1) throw new Error("Browser preview fixture: package download interrupted.");
+			if (sandboxFixture !== "missing-helpers" && sandboxFixture !== "unsupported") sandboxReady = true;
+			return sandboxStatus();
+		},
 		listCapabilities: async () => [
 			{ id: "vulcanus", name: "Vulcanus", description: "Work with local audio, video, images, and text.", available: true, enabled: settings.capabilityEnabled.vulcanus !== false },
 			{ id: "memory", name: "Memory", description: "Remember information across conversations.", available: true, enabled: settings.capabilityEnabled.memory !== false },

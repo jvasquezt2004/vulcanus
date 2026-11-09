@@ -2,7 +2,7 @@ mod mappers;
 mod mcp;
 mod process;
 
-use crate::{settings::Settings, store::Store};
+use crate::{sandbox::Sandbox, settings::Settings, store::Store};
 use mappers::{optional, text, ClaudeMapper, CodexMapper, OpenCodeMapper};
 use process::{capture, Environment, Rpc};
 use serde_json::{json, Value};
@@ -41,24 +41,140 @@ pub struct HarnessManager {
     settings: Arc<Settings>,
     resource_dir: PathBuf,
     env: Environment,
+    sandbox: Sandbox,
     runs: Mutex<HashMap<String, CancellationToken>>,
+    preparing: Mutex<Option<CancellationToken>>,
     models: AsyncMutex<HashMap<String, ModelCache>>,
-    codex: AsyncMutex<Option<Arc<Rpc>>>,
+    codex: AsyncMutex<HashMap<String, Arc<Rpc>>>,
     claude_flags: OnceCell<ClaudeFlags>,
     shutdown: CancellationToken,
 }
 impl HarnessManager {
     pub fn new(store: Arc<Store>, settings: Arc<Settings>, resource_dir: PathBuf) -> Self {
+        let sandbox = Sandbox::new(settings.data_dir().to_owned(), resource_dir.clone());
+        let env = Environment::new(resource_dir.clone());
         Self {
             store,
             settings,
             resource_dir,
-            env: Environment::default(),
+            env,
+            sandbox,
             runs: Mutex::new(HashMap::new()),
+            preparing: Mutex::new(None),
             models: AsyncMutex::new(HashMap::new()),
-            codex: AsyncMutex::new(None),
+            codex: AsyncMutex::new(HashMap::new()),
             claude_flags: OnceCell::new(),
             shutdown: CancellationToken::new(),
+        }
+    }
+    pub async fn sandbox_status(&self) -> Result<Value, String> {
+        // Do not probe a half-built venv; the answer is simply "in progress".
+        if cfg!(target_os = "linux") && self.preparing.lock().unwrap().is_some() {
+            return Ok(json!({"supported":true,"ready":false,"preparing":true,"reason":"Preparing the private Python runtime…"}));
+        }
+        self.sandbox.status(self.env.path().await).await
+    }
+    pub async fn prepare_sandbox(&self) -> Result<Value, String> {
+        if !self.runs.lock().unwrap().is_empty() {
+            return Err("Stop running turns before preparing the sandbox.".into());
+        }
+        let cancel = self.claim_prepare()?;
+        self.finish_prepare(cancel, true).await
+    }
+    fn claim_prepare(&self) -> Result<CancellationToken, String> {
+        let mut slot = self.preparing.lock().unwrap();
+        if slot.is_some() {
+            return Err("Sandbox preparation is already running.".into());
+        }
+        let cancel = self.shutdown.child_token();
+        *slot = Some(cancel.clone());
+        Ok(cancel)
+    }
+    /// `replace_servers`: stop persistent harness servers that may hold the runtime being replaced.
+    /// Startup preparation has none yet, and must not disturb the first model discovery.
+    async fn finish_prepare(&self, cancel: CancellationToken, replace_servers: bool) -> Result<Value, String> {
+        let result = self.prepare_sandbox_inner(&cancel, replace_servers).await;
+        *self.preparing.lock().unwrap() = None;
+        result
+    }
+    /// Starts preparing the Linux sandbox in the background at launch. Idempotent: an
+    /// already-prepared runtime is only re-verified. Failures stay visible through
+    /// `sandbox_status` (and are not retried automatically).
+    pub fn autoprepare_sandbox(self: &Arc<Self>) {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        // Claimed synchronously so the first status request already reports "preparing".
+        let Ok(cancel) = self.claim_prepare() else { return };
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = this.finish_prepare(cancel, false).await {
+                eprintln!("Sandbox preparation at startup: {error}");
+            }
+        });
+    }
+    async fn prepare_sandbox_inner(&self, cancel: &CancellationToken, replace_servers: bool) -> Result<Value, String> {
+        if replace_servers {
+            // Persistent Codex app-servers hold the runtime that preparation replaces.
+            let servers: Vec<_> = self.codex.lock().await.drain().map(|(_, server)| server).collect();
+            for server in servers {
+                server.shutdown().await;
+            }
+            self.models.lock().await.clear();
+        }
+        let status = self.sandbox.prepare(self.env.path().await, cancel).await;
+        // Discovery during preparation may have cached results from the old runtime.
+        self.models.lock().await.clear();
+        status
+    }
+    /// Returns whether a preparation was running.
+    pub fn cancel_sandbox_prepare(&self) -> bool {
+        match self.preparing.lock().unwrap().as_ref() {
+            Some(token) => { token.cancel(); true }
+            None => false,
+        }
+    }
+    fn working_folder(&self) -> Result<Option<String>, String> {
+        self.settings.load()?["cwd"].as_str()
+            .map(|path| std::fs::canonicalize(path)
+                .map(|path| path.to_string_lossy().into_owned())
+                .map_err(|e| format!("Working folder unavailable: {e}")))
+            .transpose()
+    }
+    async fn runtime_paths(&self, cwd: Option<&str>) -> Result<Vec<PathBuf>, String> {
+        let servers = self.capabilities(cwd).await?;
+        let mut paths = mcp::runtime_paths(
+            servers.iter().filter(|s| s.enabled).filter_map(|s| s.launch.as_ref()),
+        );
+        if let Ok(routing) = mcp::routing(&self.env, &servers, cwd.unwrap_or("")).await {
+            paths.extend(routing.runtime_paths());
+        }
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+    async fn confine(
+        &self,
+        command: tokio::process::Command,
+        harness: &str,
+        cwd: Option<&str>,
+    ) -> Result<tokio::process::Command, String> {
+        let paths = self.runtime_paths(cwd).await?;
+        self.confine_with_paths(command, harness, cwd, &paths).await
+    }
+    async fn confine_with_paths(
+        &self,
+        command: tokio::process::Command,
+        harness: &str,
+        cwd: Option<&str>,
+        paths: &[PathBuf],
+    ) -> Result<tokio::process::Command, String> {
+        #[cfg(target_os = "linux")]
+        return self.sandbox.wrap(command, harness, cwd.map(std::path::Path::new), paths).await;
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (harness, cwd, paths);
+            Ok(command)
         }
     }
     pub async fn list_harnesses(&self) -> Result<Value, String> {
@@ -76,6 +192,17 @@ impl HarnessManager {
         let mut command = self.env.command(bin).await;
         command.arg("--version");
         let mut out = json!({"id":id,"name":name,"installed":true});
+        let command = match self.working_folder() {
+            Ok(cwd) => self.confine(command, id, cwd.as_deref()).await,
+            Err(error) => Err(error),
+        };
+        let command = match command {
+            Ok(command) => command,
+            Err(error) => {
+                out["error"] = json!(error);
+                return out;
+            }
+        };
         if let Ok(result) = capture(command, 10, &self.shutdown, None).await {
             if let Some(version) = version(&result.stdout) {
                 out["version"] = json!(version);
@@ -183,7 +310,7 @@ impl HarnessManager {
             token.cancel();
         }
         if let Ok(server) = self.codex.try_lock() {
-            if let Some(server) = server.as_ref() {
+            for server in server.values() {
                 server.kill();
             }
         }
@@ -199,14 +326,26 @@ impl HarnessManager {
         };
         let mut started = false;
         let result=async {
-            let cwd=text(&req,"cwd").to_owned();
-            if !std::path::Path::new(&cwd).is_dir() {return Err(format!("Working folder not found: {cwd}"));}
+            let cwd = std::fs::canonicalize(text(&req,"cwd"))
+                .map_err(|e| format!("Working folder unavailable: {e}"))?;
+            if !cwd.is_dir() {return Err(format!("Working folder is not a directory: {}", cwd.display()));}
+            let cwd = cwd.to_string_lossy().into_owned();
+            req["cwd"] = json!(cwd);
             if cancel.is_cancelled() {return Ok(());}
             let mut session=self.store.begin_turn(&req)?;started=true;
             let servers=self.capabilities(Some(&cwd)).await?;
             if cancel.is_cancelled() {return Ok(());}
-            let routing=mcp::routing(&self.env,&servers,&cwd).await?;let fingerprint=routing.fingerprint();
+            let routing=mcp::routing(&self.env,&servers,&cwd).await?;
+            let paths = routing.runtime_paths();
+            let fingerprint = if cfg!(target_os = "linux") {
+                format!("linux-sandbox-v1:{}", routing.fingerprint())
+            } else { routing.fingerprint() };
             let harness=text(&req,"harness").to_owned();
+            if cfg!(target_os = "linux") && !text(&session,"sessionId").is_empty()
+                && !text(&session,"mcpFingerprint").starts_with("linux-sandbox-v1:") {
+                session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
+                sink.event(json!({"type":"warning","message":"Starting a private sandbox session; the previous host session is not imported."}));
+            }
             if harness=="codex" && !text(&session,"sessionId").is_empty() && text(&session,"mcpFingerprint")!=fingerprint {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
                 sink.event(json!({"type":"warning","message":"MCP capabilities changed; starting a new Codex session."}));
@@ -214,10 +353,14 @@ impl HarnessManager {
             self.store.update_session(&chat_id,&json!({"mcpFingerprint":fingerprint}))?;
             if text(&session,"sessionId").is_empty() {
                 let mut prompt=text(&req,"prompt").to_owned();
+                prompt.push_str(&self.sandbox.agent_notice());
                 for server in &servers {
                     if server.manifest.startup_context!=Some(true) || !server.enabled {continue;}
                     let Some(launch)=&server.launch else {sink.event(json!({"type":"warning","message":format!("{} startup context is unavailable; continuing without it.",server.manifest.name)}));continue;};
-                    match mcp::startup(&self.env,launch,&cwd,&cancel).await {
+                    let mut command = self.env.command(&launch.command).await;
+                    command.args(&launch.args).arg("--startup-context").current_dir(&cwd);
+                    let command = self.confine_with_paths(command, &harness, Some(&cwd), &paths).await?;
+                    match mcp::startup(command,&cancel).await {
                         Ok(context) if !context.trim().is_empty()=>prompt.push_str(&mcp::untrusted_context(&context)),
                         Ok(_)=>(),
                         Err(_) if cancel.is_cancelled()=>break,
@@ -230,13 +373,13 @@ impl HarnessManager {
             let session_id=optional(&session,"sessionId");
             match harness.as_str() {
                 "claude"=>{
-                    let prepared=routing.prepare()?;
-                    self.run_claude(&req,session_id.as_deref(),&prepared.selection,&cancel,&sink).await
+                    let prepared=routing.prepare(&self.sandbox.config_dir()?)?;
+                    self.run_claude(&req,session_id.as_deref(),&prepared.selection,&paths,&cancel,&sink).await
                 },
-                "codex"=>self.run_codex(&req,session_id.as_deref(),&routing,&cancel,&sink).await,
+                "codex"=>self.run_codex(&req,session_id.as_deref(),&routing,&paths,&cancel,&sink).await,
                 "opencode"=>{
-                    let prepared=routing.prepare()?;
-                    self.run_opencode(&req,session_id.as_deref(),&prepared.selection,&cancel,&sink).await
+                    let prepared=routing.prepare(&self.sandbox.config_dir()?)?;
+                    self.run_opencode(&req,session_id.as_deref(),&prepared.selection,&paths,&cancel,&sink).await
                 },
                 _=>unreachable!(),
             }
@@ -265,16 +408,12 @@ impl HarnessManager {
     async fn claude_models(&self) -> Result<Vec<Value>, String> {
         let bin = self.env.require("claude").await?;
         let mut command = self.env.command(bin).await;
-        command
-            .args([
-                "-p",
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-            ])
-            .stdin(std::process::Stdio::piped())
+        command.args([
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        ]);
+        let cwd = self.working_folder()?;
+        let mut command = self.confine(command, "claude", cwd.as_deref()).await?;
+        command.stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null());
         let mut child = process::spawn_group(&mut command)?;
@@ -309,6 +448,9 @@ impl HarnessManager {
                 help.args(["-p", "--help"]);
                 let mut thinking = self.env.command(&bin).await;
                 thinking.args(["-p", "--thinking-display", "__probe__", "x"]);
+                let cwd = self.working_folder()?;
+                let help = self.confine(help, "claude", cwd.as_deref()).await?;
+                let thinking = self.confine(thinking, "claude", cwd.as_deref()).await?;
                 let (help, thinking) = tokio::join!(
                     capture(help, 10, cancel, None),
                     capture(thinking, 10, cancel, None)
@@ -337,6 +479,7 @@ impl HarnessManager {
         req: &Value,
         session: Option<&str>,
         mcp: &mcp::Selection,
+        paths: &[PathBuf],
         cancel: &CancellationToken,
         sink: &EventSink,
     ) -> Result<(), String> {
@@ -375,6 +518,7 @@ impl HarnessManager {
         }
         let input=json!({"type":"user","message":{"role":"user","content":[{"type":"text","text":req["prompt"]}]}}).to_string()+"\n";
         let mut mapper = ClaudeMapper::default();
+        let command = self.confine_with_paths(command, "claude", Some(text(req, "cwd")), paths).await?;
         process::stream(command, input, cancel, |v| mapper.map(v), &|e| {
             sink.event(e)
         })
@@ -386,6 +530,9 @@ impl HarnessManager {
         list.args(["api", "model.list"]);
         let mut default = self.env.command(&bin).await;
         default.args(["api", "model.default"]);
+        let cwd = self.working_folder()?;
+        let list = self.confine(list, "opencode", cwd.as_deref()).await?;
+        let default = self.confine(default, "opencode", cwd.as_deref()).await?;
         let (list, default) = tokio::join!(
             capture(list, 30, &self.shutdown, None),
             capture(default, 15, &self.shutdown, None)
@@ -425,6 +572,7 @@ impl HarnessManager {
         req: &Value,
         session: Option<&str>,
         mcp: &mcp::Selection,
+        paths: &[PathBuf],
         cancel: &CancellationToken,
         sink: &EventSink,
     ) -> Result<(), String> {
@@ -452,6 +600,7 @@ impl HarnessManager {
             command.args(["-s", session]);
         }
         let mut mapper = OpenCodeMapper::default();
+        let command = self.confine_with_paths(command, "opencode", Some(text(req, "cwd")), paths).await?;
         process::stream(
             command,
             text(req, "prompt").into(),
@@ -461,9 +610,11 @@ impl HarnessManager {
         )
         .await
     }
-    async fn connect_codex(&self, cancel: &CancellationToken) -> Result<Arc<Rpc>, String> {
+    async fn connect_codex(&self, cancel: &CancellationToken, cwd: Option<&str>, paths: &[PathBuf]) -> Result<Arc<Rpc>, String> {
+        let workspace = cwd.map(std::fs::canonicalize).transpose().map_err(|e| e.to_string())?;
+        let key = serde_json::to_string(&(workspace, &paths)).map_err(|e| e.to_string())?;
         let mut slot = tokio::select! {biased;_=cancel.cancelled()=>return Err("Cancelled".into()),slot=self.codex.lock()=>slot};
-        if let Some(server) = slot.as_ref() {
+        if let Some(server) = slot.get(&key) {
             if !server.is_closed() {
                 return Ok(server.clone());
             }
@@ -474,6 +625,7 @@ impl HarnessManager {
         let bin = self.env.require("codex").await?;
         let mut command = self.env.command(bin).await;
         command.arg("app-server");
+        let command = self.confine_with_paths(command, "codex", cwd, &paths).await?;
         let rpc = Rpc::spawn(command).await?;
         let mut startup = RpcStartupGuard {
             rpc: rpc.clone(),
@@ -488,12 +640,15 @@ impl HarnessManager {
             rpc.shutdown().await;
             return Err(error);
         }
-        *slot = Some(rpc.clone());
+        slot.retain(|_, server| !server.is_closed());
+        slot.insert(key, rpc.clone());
         startup.armed = false;
         Ok(rpc)
     }
     async fn codex_models(&self) -> Result<Vec<Value>, String> {
-        let rpc = self.connect_codex(&self.shutdown).await?;
+        let cwd = self.working_folder()?;
+        let paths = self.runtime_paths(cwd.as_deref()).await?;
+        let rpc = self.connect_codex(&self.shutdown, cwd.as_deref(), &paths).await?;
         let mut models = vec![];
         let mut cursor = None::<String>;
         loop {
@@ -518,15 +673,16 @@ impl HarnessManager {
         req: &Value,
         session: Option<&str>,
         routing: &mcp::RoutingPlan,
+        paths: &[PathBuf],
         cancel: &CancellationToken,
         sink: &EventSink,
     ) -> Result<(), String> {
-        let rpc = self.connect_codex(cancel).await?;
+        let rpc = self.connect_codex(cancel, Some(text(req, "cwd")), paths).await?;
         let known = session.is_some_and(|id| rpc.threads.lock().unwrap().contains(id));
         let thread = if known {
             session.unwrap().to_owned()
         } else {
-            let prepared = routing.prepare()?;
+            let prepared = routing.prepare(&self.sandbox.config_dir()?)?;
             if let Some(config) = &prepared.router_config {
                 // Retain before sending: cancellation or a rejected/uncertain reply
                 // does not establish that Codex has discarded the launch settings.
@@ -644,6 +800,75 @@ fn version(stdout: &str) -> Option<String> {
         .next()
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
+}
+
+/// Headless access to the same private runtime used by the desktop, including login commands.
+pub async fn sandbox_cli(
+    data_dir: PathBuf,
+    resource_dir: PathBuf,
+    arguments: Vec<std::ffi::OsString>,
+) -> Result<i32, String> {
+    const USAGE: &str = "Usage: vulcanus-ui sandbox [--cwd PATH] <prepare|status|claude|codex|opencode|python> [ARGS...]";
+    let mut arguments = arguments.into_iter();
+    let mut action = arguments.next().ok_or(USAGE)?;
+    if action == "--help" || action == "help" {
+        println!("{USAGE}");
+        return Ok(0);
+    }
+    let cwd = if action == "--cwd" {
+        let cwd = arguments.next().ok_or("--cwd requires a directory")?;
+        action = arguments.next().ok_or(USAGE)?;
+        Some(PathBuf::from(cwd))
+    } else {
+        Settings::new(&data_dir).load()?["cwd"].as_str().map(PathBuf::from)
+    };
+    let action = action.to_str().ok_or("Sandbox command must be valid UTF-8")?;
+    let env = Environment::new(resource_dir.clone());
+    let sandbox = Sandbox::new(data_dir, resource_dir);
+    let cancel = CancellationToken::new();
+    let signal = cancel.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            signal.cancel();
+        }
+    });
+    if matches!(action, "prepare" | "status") {
+        if arguments.next().is_some() {
+            return Err(format!("{action} does not accept extra arguments"));
+        }
+        let status = if action == "prepare" {
+            sandbox.prepare(env.path().await, &cancel).await?
+        } else {
+            sandbox.status(env.path().await).await?
+        };
+        println!("{}", serde_json::to_string_pretty(&status).map_err(|e| e.to_string())?);
+        return Ok(if status["ready"] == true { 0 } else { 1 });
+    }
+    if !cfg!(target_os = "linux") {
+        return Err("The sandbox CLI is Linux-only; refusing to run this command unconfined.".into());
+    }
+    let mut command = if action == "python" {
+        env.command("python").await
+    } else {
+        harness_name(action)?;
+        env.command(env.require(action).await?).await
+    };
+    command.args(arguments);
+    if let Some(cwd) = &cwd {
+        command.current_dir(cwd);
+    }
+    let mut command = sandbox.wrap(command, action, cwd.as_deref(), &[]).await?;
+    command.stdin(std::process::Stdio::inherit())
+        .stdout(std::process::Stdio::inherit())
+        .stderr(std::process::Stdio::inherit());
+    let mut child = process::spawn_group(&mut command)?;
+    let result = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Ok(130),
+        result = child.0.wait() => result.map(|status| status.code().unwrap_or(1)).map_err(|e| e.to_string()),
+    };
+    child.cleanup().await;
+    result
 }
 #[derive(Default)]
 struct EventState {

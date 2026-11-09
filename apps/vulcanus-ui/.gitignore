@@ -4,3 +4,7 @@ src-tauri/target/
 src-tauri/gen/
 src-tauri/mcp-capabilities/
 src-tauri/capability-inputs.json
+src-tauri/sandbox-runtime/
+packaging/pkg/
+packaging/src/
+packaging/*.pkg.tar.*

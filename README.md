@@ -69,8 +69,8 @@ Seventeen model tools and a memory, with more to come. Every model and its limit
 ## The desktop app: a workshop around your agents
 
 The MCP works fine on its own. The desktop app adds the part that's hard to do in a terminal: **seeing the work**.
-It doesn't replace your agents. It sits on top of the Claude Code, Codex and OpenCode CLIs you already have installed,
-with your accounts, and attaches enabled capabilities to agent turns.
+It doesn't replace your agents. It uses the Claude Code, Codex and OpenCode CLIs you already have installed,
+with separate private logins on Linux, and attaches enabled capabilities to agent turns.
 
 <table>
 <tr>
@@ -111,7 +111,7 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
              │ spawns, per message                       │ files appear,
              ▼                                           │ play / read / open
    claude  ·  codex  ·  opencode  ──── MCP (stdio) ──►  mcp-gateway ──► enabled non-memory MCPs
-   (your installed CLIs, your logins)                  └►  Memory MCP (direct)
+   (installed CLIs; private Linux logins)               └►  Memory MCP (direct)
 ```
 
 Enabled, available non-memory capabilities are routed through one internal `mcp-gateway --mode proxy`.
@@ -120,8 +120,8 @@ Downstream processes still start for catalog discovery: this is not automatic pr
 Enabled memory (capability ID `memory`) stays direct, preserving its seven tools, instructions, `memory_protocol` prompt,
 and existing startup context. Disabled capabilities are not connected, including memory when disabled.
 
-This configuration is supplied **for that run only**; nothing is written to your own Claude, Codex or OpenCode
-configuration. Generated downstream configs are private temporary files outside the workspace.
+This configuration is supplied **for that run only**; nothing is written to your host Claude, Codex or OpenCode
+configuration. Generated downstream configs are private temporary files outside the workspace and read-only to agents.
 Codex restarts when the logical capability configuration changes, not each turn or because a new temporary filename is generated.
 Tool use is **auto-approved** inside the folder you choose, so pick folders accordingly.
 
@@ -232,16 +232,19 @@ without that option the server does not infer the project from its own working d
 
 `apps/vulcanus-ui` is the Rust/Tauri 2 desktop app with React chat, folder board,
 viewers, and visual design. It has no Bun backend or sidecar; Bun is only the frontend build tool.
-The Python MCP servers remain separate. Linux x86_64 is the verification target.
+The Python MCP servers remain separate. Linux x86_64 is the verification target; the bundled sandbox runtime also
+supports Linux aarch64. This feature provides no macOS or Windows containment.
 
-Install [Rust](https://rustup.rs/) (1.90 or newer), [Bun](https://bun.sh/), at least one signed-in
-agent CLI, and `uv`. Install the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/):
+Install [Rust](https://rustup.rs/) (1.90 or newer), [Bun](https://bun.sh/), and at least one
+agent CLI. Desktop preparation bundles its own pinned `uv`; it does not install it globally.
+The separate MCP-only/development commands above still require `uv` on your host.
+Install the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/):
 
 ```bash
 # Arch
-sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg patchelf
+sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg patchelf bubblewrap passt util-linux
 # Debian / Ubuntu
-sudo apt install build-essential libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev librsvg2-dev patchelf
+sudo apt install build-essential libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev librsvg2-dev patchelf bubblewrap passt util-linux
 ```
 
 Development runs and standalone binaries use the system's GStreamer plugins for playback.
@@ -273,8 +276,8 @@ Outputs are under `src-tauri/target/release/bundle/`. Builds are unsigned; no au
 On Arch, point the AppImage bundler at GStreamer's helper directory:
 `GSTREAMER_HELPERS_DIR=/usr/lib/gstreamer-1.0 bun run build`.
 
-The `.deb` and Fedora `.rpm` declare GStreamer codec dependencies; install them using `apt` or `dnf`
-(not just `dpkg -i` or `rpm -i`) so dependencies are installed too:
+The `.deb` and Fedora `.rpm` require distro `bubblewrap`, `passt` (supplies `pasta`), and `util-linux` (supplies `setpriv`), plus
+existing GStreamer codec dependencies. Install with `apt` or `dnf` (not just `dpkg -i` or `rpm -i`) so dependencies resolve:
 
 ```bash
 sudo apt install "./src-tauri/target/release/bundle/deb/Vulcanus UI_0.1.0_amd64.deb"
@@ -282,10 +285,52 @@ sudo apt install "./src-tauri/target/release/bundle/deb/Vulcanus UI_0.1.0_amd64.
 sudo dnf install "./src-tauri/target/release/bundle/rpm/Vulcanus UI-0.1.0-1.x86_64.rpm"
 ```
 
+On Arch, build a **native pacman package** from the checkout instead of installing a `.deb`:
+
+```bash
+# From apps/vulcanus-ui; builds the current working tree
+cd packaging
+makepkg -si
+```
+
+The local `packaging/PKGBUILD` declares `bubblewrap`, `passt`, `util-linux`, the GUI libraries and codecs as runtime dependencies.
+It requires Bun/Rust build packages and network access for build dependencies. It is not an AUR publication;
+the repository has not selected a redistribution license.
+
+Inspect the generated packages' dependency metadata before distributing them:
+
+```bash
+dpkg-deb -f "src-tauri/target/release/bundle/deb/Vulcanus UI_0.1.0_amd64.deb" Depends
+rpm -qp --requires "src-tauri/target/release/bundle/rpm/Vulcanus UI-0.1.0-1.x86_64.rpm"
+pacman -Qip packaging/vulcanus-ui-0.1.0-1-*.pkg.tar.zst
+```
+
 Fedora's H.264 dependency uses the [fedora-cisco-openh264 repository](https://fedoraproject.org/wiki/OpenH264),
 enabled by default on Fedora; it must remain available during installation.
 AppImages bundle the build system's media framework and installed codecs rather than installing system plugins.
 Codec availability still depends on that build system and the distribution's codec policies; no format is universally guaranteed.
+
+**AppImage does not install host sandbox helpers.** Before launching it, install `bubblewrap`, `passt` and `util-linux` using
+your distro's package manager (`sudo pacman -S bubblewrap passt util-linux`, `sudo apt install bubblewrap passt util-linux`, or
+`sudo dnf install bubblewrap passt util-linux`). A compatible kernel and distro policy must permit the required unprivileged
+namespaces, and Linux TUN support must provide the `/dev/net/tun` character device.
+These host requirements apply to every Linux package format. TUN is exposed only to trusted networking setup,
+not the agent's `/dev`. Missing helpers/TUN or denied namespace setup block Linux agent execution;
+there is no unsandboxed fallback.
+Do not disable AppArmor/SELinux/kernel protections, add SUID bits, or install a privileged daemon to work around a failure.
+
+`bun run prepare` (also used by development and production builds) packages **uv 0.13.7** at
+`sandbox-runtime/uv`, selecting only the Linux target architecture. Non-Linux builds download no Linux runtime.
+The official [immutable release](https://github.com/astral-sh/uv/releases/tag/0.13.7) archives are checked against
+these committed SHA256 pins **before extraction**; the extracted executable is independently checked on every preparation:
+
+| Official release archive | SHA256 |
+|---|---|
+| [`uv-x86_64-unknown-linux-musl.tar.gz`](https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-unknown-linux-musl.tar.gz.sha256) | `287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9` |
+| [`uv-aarch64-unknown-linux-musl.tar.gz`](https://github.com/astral-sh/uv/releases/download/0.13.7/uv-aarch64-unknown-linux-musl.tar.gz.sha256) | `2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45` |
+
+Checksum provenance is the official release's checksum assets and matching GitHub release API digests, not a mutable
+installer script. The resource includes uv's MIT license and a manifest recording its version, URL and hashes.
 
 Packaged apps discover separately installed MCP commands on PATH:
 
@@ -306,14 +351,67 @@ console script is linked. In a checkout, the desktop instead runs
 are retained. SQLite backup includes uncheckpointed WAL data. Existing Tauri files are never replaced; the
 original profile is left intact. An import marker prevents subsequent re-imports. Malformed optional legacy
 JSON is skipped with a warning. Changes to the legacy profile after import are not synchronized.
+On Linux, the next turn starts a new private harness session rather than resuming an imported host session.
+The visible transcript and original host history remain intact.
+
+### Linux harness sandbox
+
+On Linux, sandboxing is **mandatory** for the whole harness, including persistent Codex app-server/model discovery,
+the MCP router and its descendants, and independently executed startup-context commands.
+[Bubblewrap](https://github.com/containers/bubblewrap) provides the namespace/filesystem boundary;
+distro [pasta](https://passt.top/builds/latest/web/passt.1.html) supplies internet access through a private network namespace.
+`setpriv` from `util-linux` clears the trusted networking helper's setup capabilities before the inner workload sandbox starts.
+This is not a VM, a domain allowlist or an outbound-data filter: an agent can send data it can read to internet services.
+
+Agents receive the selected workspace read/write at its original absolute path, private per-harness HOME/state/cache,
+and explicit read-only application/tool/runtime grants—not your whole HOME or host authentication.
+Host Docker, SSH-agent, D-Bus and display sockets are not granted. Host-capable Unix sockets and datagram socketpairs
+are denied; connected stream/seqpacket pairs remain available for asyncio and Rust subprocesses.
+Keep application/runtime storage outside the writable workspace; overlapping grants are rejected.
+The trusted desktop itself remains outside this agent boundary.
+
+On launch the app prepares the sandbox in the background (the header shows "Preparing sandbox…"). It provisions
+application-owned **Python 3.13.17, NumPy 2.5.4 and pandas 3.1.1** with the bundled uv, not global Python/pip.
+The first launch downloads roughly 100 MB from python-build-standalone and PyPI (hash-checked against the committed lock);
+later launches only re-verify the runtime. The download can be cancelled in **Capability settings**, which also
+offers a manual retry if preparation failed or was cancelled. It is not retried automatically. It does not install OS packages or change host
+security policy. Missing helpers, unsupported hosts or failed isolation are shown there and prevent Linux agent launches.
+Private profiles live under the app data directory at `sandbox/profiles/{claude,codex,opencode,python}`; managed Python
+lives at `sandbox/runtime`. Profiles persist across runs, but no host login or credential files are copied.
+The memory MCP uses a separate sandbox-owned database shared across these harness profiles; the host memory database is untouched.
+
+Sign in separately through the same sandbox boundary (the installed binary must be on PATH):
+
+Usage: `vulcanus-ui sandbox [--cwd PATH] <prepare|status|claude|codex|opencode|python> [args...]`.
+
+```bash
+# Optional terminal setup/status instead of the settings dialog
+vulcanus-ui sandbox prepare
+vulcanus-ui sandbox status
+# Each harness uses its own private profile
+vulcanus-ui sandbox claude auth login
+vulcanus-ui sandbox codex login --device-auth
+vulcanus-ui sandbox opencode auth login
+vulcanus-ui sandbox --cwd /absolute/path/to/workspace python -c 'import numpy, pandas; print(numpy.__version__, pandas.__version__)'
+```
+
+For a checkout use `src-tauri/target/debug/vulcanus-ui` after building; for AppImage use its executable in place of
+`vulcanus-ui`. Refresh capability/model discovery after logging in. Existing host CLI logins remain separate.
+Capability settings supplies copyable commands using the actual executable path, including development builds.
+For Claude, open the displayed URL in your browser and paste the returned code into the terminal if prompted.
+For Codex, enable device-code login in account/workspace security settings if required.
+For OpenCode, choose an API-key, device-code or manual authorization-code method; host browser callbacks are not forwarded.
+On macOS/Windows, this Linux sandbox is unavailable; existing execution behavior is not a security sandbox.
 
 ### First run
 
-1. **Choose folder** in the board's toolbar. This is where the agent works and what the board shows.
-2. Pick a model in the dropdown under the message box. It is sectioned by agent; choosing a model from a different
+1. On Linux, wait for the header's **Sandbox** badge (the runtime prepares itself at launch), then sign in with the
+   sandbox CLI commands above, which **Capability settings** shows ready to copy.
+2. **Choose folder** in the board's toolbar. This is where the agent works and what the board shows.
+3. Pick a model in the dropdown under the message box. It is sectioned by agent; choosing a model from a different
    agent starts a new chat.
-3. Ask for something. Files the agent creates drop onto the board, marked NEW.
-4. Open **Capability settings** in the chat header to enable or disable discovered capabilities. Changes apply on the
+4. Ask for something. Files the agent creates drop onto the board, marked NEW.
+5. Use **Capability settings** in the chat header to enable or disable discovered capabilities. Changes apply on the
    next turn; changing them starts a new Codex session without the previous conversation context.
 
 The switches control capabilities discovered by the desktop, not arbitrary MCP servers configured in each harness.
@@ -327,10 +425,11 @@ move to trash. Files go to the system trash, and nothing is ever overwritten.
 
 | You see | Cause and fix |
 |---|---|
-| A capability says **Unavailable** | Install its command on PATH, or install `uv` and point its documented override environment variable at its project directory. Use **Refresh** in Capability settings after installing it. |
-| "Couldn't load models. Retry" for an agent | That agent isn't installed or isn't signed in. Run `claude`, `codex login` or `opencode auth login` once in a terminal, then retry. |
+| A capability says **Unavailable** | Install its command on PATH or point its documented override environment variable at its project directory; desktop Linux builds bundle uv. Check sandbox readiness and use **Refresh** in Capability settings. |
+| "Couldn't load models. Retry" for an agent | Check sandbox readiness in Capability settings on Linux, then sign in with `vulcanus-ui sandbox claude`, `vulcanus-ui sandbox codex login` or `vulcanus-ui sandbox opencode auth login` and retry. Host logins are not imported. |
 | Audio or video says "playback unavailable", or a particular format won't play | Install the GStreamer plugin sets listed above for development/direct binaries, then restart the app. For `.deb`/Fedora `.rpm`, install via `apt`/`dnf` so codec dependencies resolve. For AppImage, rebuild with the needed codecs installed on the build system. |
-| First use of a tool is slow | The model is downloading. It is cached afterwards (Hugging Face cache, `~/.cache/huggingface`). |
+| First use of a tool is slow | The model is downloading and is cached afterwards. Linux desktop runs use private sandbox caches rather than your host Hugging Face login/cache. |
+| Linux sandbox is not ready | Install distro `bubblewrap`, `passt` and `util-linux`, ensure Linux TUN is present at `/dev/net/tun`, then prepare the runtime in Capability settings. If namespaces are denied, use a supported host policy; never disable kernel/LSM protections or retry unconfined. |
 
 ## Develop
 

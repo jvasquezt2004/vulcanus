@@ -145,7 +145,7 @@ impl RoutingPlan {
         // Include logical gateway options, never its per-process temporary config path.
         serde_json::to_string(&(self, "proxy")).expect("MCP routing plan is serializable")
     }
-    pub fn prepare(&self) -> Result<Prepared, String> {
+    pub fn prepare(&self, config_dir: &Path) -> Result<Prepared, String> {
         let mut selection = Selection {
             enabled: self.selection.enabled.clone(),
             disabled: self.selection.disabled.clone(),
@@ -156,8 +156,10 @@ impl RoutingPlan {
                 router_config: None,
             });
         };
-        let temp_dir = std::fs::canonicalize(std::env::temp_dir())
-            .map_err(|e| format!("Cannot locate the MCP router temporary directory: {e}"))?;
+        std::fs::create_dir_all(config_dir)
+            .map_err(|e| format!("Cannot create the MCP router config directory: {e}"))?;
+        let temp_dir = std::fs::canonicalize(config_dir)
+            .map_err(|e| format!("Cannot locate the MCP router config directory: {e}"))?;
         let mut config = tempfile::Builder::new()
             .prefix("vulcanus-mcp-router-")
             .suffix(".json")
@@ -189,6 +191,34 @@ impl RoutingPlan {
             router_config: Some(Arc::new(config)),
         })
     }
+    pub fn runtime_paths(&self) -> Vec<PathBuf> {
+        runtime_paths(
+            self.selection.enabled.iter().chain(self.downstream.iter()).chain(self.router.iter()),
+        )
+    }
+}
+
+/// Explicit source/runtime grants; working folders are granted separately by the sandbox.
+pub(super) fn runtime_paths<'a>(launches: impl Iterator<Item = &'a Launch>) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for launch in launches {
+        paths.push(PathBuf::from(&launch.command));
+        if launch.args.first().is_some_and(|arg| arg == "run") {
+            if let Some(project) = launch.args.windows(2).find(|args| args[0] == "--project") {
+                let project = PathBuf::from(&project[1]);
+                if let Some(packages) = find_apps(&project)
+                    .and_then(|apps| apps.parent().map(|root| root.join("packages")))
+                    .filter(|path| path.is_dir())
+                {
+                    paths.push(packages);
+                }
+                paths.push(project);
+            }
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    paths
 }
 pub(super) async fn routing(
     env: &Environment,
@@ -220,18 +250,18 @@ pub(super) async fn routing(
         let Some(uv) = env.which("uv").await else {
             continue;
         };
+        let mut args = vec!["run".into()];
+        if cfg!(target_os = "linux") {
+            args.push("--no-sync".into());
+        }
+        args.extend(["--project".into(), project.to_string_lossy().into_owned(), "mcp-gateway".into()]);
         return RoutingPlan::new(
             servers,
             cwd,
             Some(Launch {
                 name: "vulcanus-router".into(),
                 command: uv.to_string_lossy().into_owned(),
-                args: vec![
-                    "run".into(),
-                    "--project".into(),
-                    project.to_string_lossy().into_owned(),
-                    "mcp-gateway".into(),
-                ],
+                args,
             }),
         );
     }
@@ -380,6 +410,9 @@ pub(super) async fn discover(
                 } else {
                     vec![]
                 };
+                if uv.is_some() && cfg!(target_os = "linux") {
+                    args.insert(1, "--no-sync".into());
+                }
                 if let (Some(cwd), Some(project_args)) = (cwd, manifest.project_args.as_ref()) {
                     args.extend(project_args.clone());
                     args.push(cwd.into());
@@ -424,19 +457,12 @@ pub(super) fn capabilities(servers: &[Server]) -> Value {
     }).collect())
 }
 pub(super) async fn startup(
-    env: &Environment,
-    launch: &Launch,
-    cwd: &str,
+    command: tokio::process::Command,
     cancel: &CancellationToken,
 ) -> Result<String, String> {
     if cancel.is_cancelled() {
         return Err("Cancelled".into());
     }
-    let mut command = env.command(&launch.command).await;
-    command
-        .args(&launch.args)
-        .arg("--startup-context")
-        .current_dir(cwd);
     let result = capture(command, 5, cancel, Some(64 * 1024)).await?;
     if result.code != Some(0) {
         return Err("Startup failed".into());
@@ -487,7 +513,7 @@ mod tests {
             server("missing", true, false),
         ];
         let plan = RoutingPlan::new(&servers, "/work", Some(router())).unwrap();
-        let prepared = plan.prepare().unwrap();
+        let prepared = plan.prepare(&std::env::temp_dir()).unwrap();
         let outer = prepared.selection.claude();
         let names: HashSet<_> = outer["mcpServers"].as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(names, HashSet::from(["memory", "vulcanus-router"]));
@@ -525,7 +551,7 @@ mod tests {
             None,
         )
         .unwrap()
-        .prepare()
+        .prepare(&std::env::temp_dir())
         .unwrap();
         assert!(prepared.router_config.is_none());
         let selection = prepared.selection;
@@ -545,7 +571,7 @@ mod tests {
         for (enabled, available) in [(true, true), (false, true), (true, false), (false, false)] {
             let prepared = RoutingPlan::new(&[server("memory", enabled, available)], "/work", None)
                 .unwrap()
-                .prepare()
+                .prepare(&std::env::temp_dir())
                 .unwrap();
             assert!(prepared.router_config.is_none());
             assert_eq!(
@@ -561,7 +587,7 @@ mod tests {
                 enabled && available
             );
         }
-        let empty = RoutingPlan::new(&[], "/work", None).unwrap().prepare().unwrap();
+        let empty = RoutingPlan::new(&[], "/work", None).unwrap().prepare(&std::env::temp_dir()).unwrap();
         assert!(empty.router_config.is_none());
         assert!(empty.selection.enabled.is_empty());
         assert!(empty.selection.disabled.is_empty());
@@ -579,9 +605,9 @@ mod tests {
         ];
         let plan = RoutingPlan::new(&servers, "/work", Some(router())).unwrap();
         let fingerprint = plan.fingerprint();
-        let first = plan.prepare().unwrap();
+        let first = plan.prepare(&std::env::temp_dir()).unwrap();
         let fresh_plan = RoutingPlan::new(&servers, "/work", Some(router())).unwrap();
-        let second = fresh_plan.prepare().unwrap();
+        let second = fresh_plan.prepare(&std::env::temp_dir()).unwrap();
         assert_ne!(
             first.router_config.as_ref().unwrap().path(),
             second.router_config.as_ref().unwrap().path()
@@ -636,7 +662,7 @@ mod tests {
         ];
         let prepared = RoutingPlan::new(&servers, "/work", Some(router()))
             .unwrap()
-            .prepare()
+            .prepare(&std::env::temp_dir())
             .unwrap();
         let outer = prepared.selection.claude();
         assert!(outer["mcpServers"].get("vulcanus-router-3").is_some());

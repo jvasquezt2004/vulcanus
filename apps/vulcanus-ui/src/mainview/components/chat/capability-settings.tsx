@@ -1,17 +1,19 @@
 import * as React from "react";
 import { errorMessage } from "../../../shared/errors";
 import { Settings2Icon } from "lucide-react";
-import type { Capability } from "../../../shared/harness";
+import type { Capability, SandboxStatus } from "../../../shared/harness";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { SandboxRuntime } from "./sandbox-runtime";
 import { api } from "@/lib/rpc";
 
-export function CapabilitySettings({ onChange }: { onChange: () => void }) {
+export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, sandbox }: { onChange: () => void; onRuntimeReady: () => Promise<void>; onSandboxStatus: (status: SandboxStatus) => void; sandbox: SandboxStatus | null }) {
 	const [open, setOpen] = React.useState(false);
 	const [loading, setLoading] = React.useState(false);
 	const [saving, setSaving] = React.useState(false);
+	const [runtimeBusy, setRuntimeBusy] = React.useState(false);
 	const [capabilities, setCapabilities] = React.useState<Capability[]>([]);
 	const [enabled, setEnabled] = React.useState<Record<string, boolean>>({});
 	const [error, setError] = React.useState<string>();
@@ -53,7 +55,7 @@ export function CapabilitySettings({ onChange }: { onChange: () => void }) {
 	};
 
 	return (
-		<Dialog open={open} onOpenChange={(next) => { if (!saving) setOpen(next); }}>
+		<Dialog open={open} onOpenChange={(next) => { if (!saving && !runtimeBusy) setOpen(next); }}>
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<DialogTrigger asChild>
@@ -62,12 +64,17 @@ export function CapabilitySettings({ onChange }: { onChange: () => void }) {
 				</TooltipTrigger>
 				<TooltipContent>Capability settings</TooltipContent>
 			</Tooltip>
-			<DialogContent className="flex max-h-[min(80vh,42rem)] flex-col">
+			<DialogContent className="flex max-h-[min(80vh,42rem)] flex-col sm:max-w-xl">
 				<DialogHeader>
 					<DialogTitle>Capabilities</DialogTitle>
 					<DialogDescription>Changes apply on the next turn, not during a running turn. With Codex, changing capabilities starts a new session without the previous conversation context.</DialogDescription>
 				</DialogHeader>
 				<div className="min-h-0 overflow-y-auto">
+					{open && <SandboxRuntime external={sandbox} onBusyChange={setRuntimeBusy} onStatus={onSandboxStatus} onReady={async () => {
+						setRevision((value) => value + 1);
+						await onRuntimeReady();
+					}} />}
+					<h2 className="pt-5 text-sm font-medium">MCP capabilities</h2>
 					{loading ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading capabilities…</p> : (
 						<>
 							{error && <p role="alert" className="py-2 text-sm text-destructive">{error}</p>}
@@ -80,7 +87,7 @@ export function CapabilitySettings({ onChange }: { onChange: () => void }) {
 				</div>
 				<div className="flex items-center justify-between gap-3 border-t pt-3">
 					<span role="status" className="text-sm text-muted-foreground">{saving ? "Saving…" : ""}</span>
-					<Button variant="outline" size="sm" disabled={loading || saving} onClick={() => setRevision((value) => value + 1)}>Refresh</Button>
+					<Button variant="outline" size="sm" disabled={loading || saving} onClick={() => setRevision((value) => value + 1)}>Refresh capabilities</Button>
 				</div>
 			</DialogContent>
 		</Dialog>

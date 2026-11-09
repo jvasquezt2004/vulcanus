@@ -19,8 +19,15 @@ use tokio_util::sync::CancellationToken;
 #[derive(Default)]
 pub(super) struct Environment {
     path: OnceCell<String>,
+    resource_dir: Option<PathBuf>,
 }
 impl Environment {
+    pub fn new(resource_dir: PathBuf) -> Self {
+        Self {
+            path: OnceCell::new(),
+            resource_dir: Some(resource_dir),
+        }
+    }
     pub async fn path(&self) -> &str {
         self.path
             .get_or_init(|| async {
@@ -30,12 +37,15 @@ impl Environment {
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| "/bin/sh".into());
                 let mut cmd = Command::new(shell);
+                if let Some(home) = dirs::home_dir() {
+                    cmd.current_dir(home);
+                }
                 cmd.args(["-ilc", "printf \"__VPATH__%s__VEND__\" \"$PATH\""])
                     .stdin(Stdio::null())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null());
                 let Ok(mut child) = spawn_group(&mut cmd) else {
-                    return fallback;
+                    return resolve_version_manager_shims(&fallback).await;
                 };
                 let mut stdout = child.0.stdout.take().unwrap();
                 let mut bytes = vec![];
@@ -46,7 +56,7 @@ impl Environment {
                 .await;
                 child.cleanup().await;
                 if !matches!(result, Ok(Ok(_))) {
-                    return fallback;
+                    return resolve_version_manager_shims(&fallback).await;
                 }
                 let out = String::from_utf8_lossy(&bytes);
                 let Some(path) = out
@@ -54,10 +64,10 @@ impl Environment {
                     .and_then(|(_, s)| s.split_once("__VEND__"))
                     .map(|(p, _)| p)
                 else {
-                    return fallback;
+                    return resolve_version_manager_shims(&fallback).await;
                 };
                 if path.is_empty() {
-                    return fallback;
+                    return resolve_version_manager_shims(&fallback).await;
                 }
                 let mut parts = vec![];
                 for p in path
@@ -69,11 +79,19 @@ impl Environment {
                         parts.push(p);
                     }
                 }
-                parts.join(":")
+                resolve_version_manager_shims(&parts.join(":")).await
             })
             .await
     }
     pub async fn which(&self, bin: &str) -> Option<PathBuf> {
+        if bin == "uv" {
+            if let Some(resource) = &self.resource_dir {
+                let bundled = resource.join("sandbox-runtime/uv");
+                if bundled.is_file() {
+                    return Some(bundled);
+                }
+            }
+        }
         which::which_in(
             bin,
             Some(self.path().await),
@@ -91,6 +109,34 @@ impl Environment {
             .await
             .ok_or_else(|| format!("`{bin}` was not found on PATH"))
     }
+}
+
+/// Resolve dispatch shims while host tool-manager configuration is available;
+/// the actual harness never needs that configuration or host HOME in its sandbox.
+async fn resolve_version_manager_shims(path: &str) -> String {
+    let mut directories = Vec::new();
+    for bin in ["claude", "codex", "opencode", "node", "bun", "uv"] {
+        let Ok(shim) = which::which_in(bin, Some(path), "/") else { continue; };
+        let Ok(manager) = std::fs::canonicalize(&shim) else { continue; };
+        if manager.file_name() != Some(std::ffi::OsStr::new("mise")) { continue; }
+        let mut command = Command::new(manager);
+        if let Some(home) = dirs::home_dir() {
+            command.current_dir(home);
+        }
+        command.args(["which", bin]).env("PATH", path);
+        let Ok(result) = capture(command, 5, &CancellationToken::new(), Some(16 * 1024)).await else { continue; };
+        if result.code != Some(0) { continue; }
+        let program = PathBuf::from(result.stdout.trim());
+        if !program.is_absolute() || !program.is_file() { continue; }
+        if let Some(parent) = program.parent() {
+            let directory = parent.to_string_lossy().into_owned();
+            if !directories.contains(&directory) { directories.push(directory); }
+        }
+    }
+    for directory in path.split(':').filter(|directory| !directory.is_empty()) {
+        if !directories.iter().any(|known| known == directory) { directories.push(directory.to_owned()); }
+    }
+    directories.join(":")
 }
 
 /// Every owned process gets its own group, so stopping the CLI also stops MCP children.

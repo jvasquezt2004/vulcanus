@@ -1,6 +1,7 @@
 mod harness;
 mod settings;
 mod store;
+mod sandbox;
 mod workspace;
 
 use serde_json::{json, Value};
@@ -31,6 +32,9 @@ impl Desktop {
         match method {
             "listHarnesses" => self.harnesses.list_harnesses().await,
             "listCapabilities" => self.harnesses.list_capabilities().await,
+            "sandboxStatus" => self.harnesses.sandbox_status().await,
+            "prepareSandbox" => self.harnesses.prepare_sandbox().await,
+            "cancelSandboxPrepare" => Ok(json!(self.harnesses.cancel_sandbox_prepare())),
             "listModels" => {
                 self.harnesses
                     .list_models(
@@ -165,6 +169,26 @@ async fn desktop_request(
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "sandbox") {
+        let result = (|| -> Result<i32, String> {
+            let data_dir = dirs::data_dir().ok_or("No application data directory")?
+                .join(&context.config().identifier);
+            let resource_dir = tauri::utils::platform::resource_dir(context.package_info(), &tauri::Env::default())
+                .map_err(|e| e.to_string())?;
+            tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|e| e.to_string())?
+                .block_on(harness::sandbox_cli(data_dir, resource_dir, std::env::args_os().skip(2).collect()))
+        })();
+        let code = match result {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("Sandbox: {error}");
+                1
+            }
+        };
+        std::process::exit(code);
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -193,6 +217,7 @@ pub fn run() {
                 settings.clone(),
                 app.path().resource_dir()?,
             ));
+            harnesses.autoprepare_sandbox();
             app.manage(Desktop {
                 settings,
                 chats,
@@ -203,7 +228,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![desktop_request])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Cannot start Vulcanus UI");
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
