@@ -58,7 +58,8 @@ class Gateway:
         self.rebuild()
 
     def instructions(self) -> str:
-        return "Most tools are hidden. Call search_tools first with the user's request; it returns the other tools you need."
+        return ("Most tools are hidden. Before writing code or a script for a task, call search_tools with the user's request: a tool may already do it. "
+                "Run what it finds, and write your own code only when nothing fits.")
 
     def unavailable_direct(self, name: str) -> types.CallToolResult:
         return text_result(f"Tool {name!r} is not in your tool list. Use {CALL} with its exact name and arguments.", error=True)

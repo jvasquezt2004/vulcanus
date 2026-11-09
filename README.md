@@ -25,13 +25,14 @@ desktop app where you can watch the work take shape.
 |---|---|
 | "Transcribe these interviews and tell me who said what" | `transcribe_audio`, `get_word_timestamps`, `identify_speakers` |
 | "What language is this recording? Are the ums and ahs worth cutting?" | `detect_language`, `find_filler_sounds` |
+| "This call was recorded in a coffee shop. Make it sound like a studio" | `enhance_speech` |
 | "Cut the best moments out of this talk" | `create_video_clips` |
 | "Take the names, phone numbers and addresses out before I share this" | `redact_personal_data`, `restore_personal_data` |
 | "Find the duplicates in this photo dump, keep the best, crop it for a banner" | `find_duplicate_photos`, `analyze_photo`, `suggest_photo_crop`, `check_image_safety` |
 | "Flag the abusive messages, and tell me what each channel is about" | `detect_toxic_content`, `classify_topics`, `summarize_channel_topics` |
 | "Remember how I like my reports, and what we decided last week" | `memory_remember`, `memory_recall`, and five more: long-term memory shared by every project |
 
-Seventeen model tools and a memory, with more to come. Every model and its limits is listed in
+Eighteen model tools and a memory, with more to come. Every model and its limits is listed in
 [apps/mcp/docs](apps/mcp/docs/README.md).
 
 ## Why a forge and not a pile of tools
@@ -117,6 +118,8 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
 Enabled, available non-memory capabilities are routed through one internal `mcp-gateway --mode proxy`.
 The model calls `search_tools` with the request, receives matching tool schemas, then executes through `call_tool`.
 Downstream processes still start for catalog discovery: this is not automatic prompt-based preselection or lazy server startup.
+To keep agents from scripting what a tool already does, a new session's first prompt also carries a short note from the app
+(not shown in the chat) telling the agent to call `search_tools` before writing code; it is added only when the router is active.
 Enabled memory (capability ID `memory`) stays direct, preserving its seven tools, instructions, `memory_protocol` prompt,
 and existing startup context. Disabled capabilities are not connected, including memory when disabled.
 

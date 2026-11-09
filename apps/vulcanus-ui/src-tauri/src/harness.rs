@@ -353,6 +353,9 @@ impl HarnessManager {
             self.store.update_session(&chat_id,&json!({"mcpFingerprint":fingerprint}))?;
             if text(&session,"sessionId").is_empty() {
                 let mut prompt=text(&req,"prompt").to_owned();
+                if routing.has_router() {
+                    prompt.push_str(mcp::TOOL_FIRST_NOTICE);
+                }
                 prompt.push_str(&self.sandbox.agent_notice());
                 for server in &servers {
                     if server.manifest.startup_context!=Some(true) || !server.enabled {continue;}

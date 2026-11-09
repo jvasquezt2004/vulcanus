@@ -26,7 +26,7 @@ const HOME: &str = "/home/sandbox";
 /// Shown to agents on a new session so they do not try to extend the runtime.
 pub(super) fn agent_notice() -> String {
     format!(
-        "\n\n[Environment note from the app, not the user] You are running in a Linux sandbox. `python` is CPython {PYTHON} with only NumPy {NUMPY} and pandas {PANDAS} (plus python-dateutil and six). \
+        "\n\n[Environment note from the app, not the user] You are running in a Linux sandbox. When no ready-made tool fits and you do need code, `python` is CPython {PYTHON} with only NumPy {NUMPY} and pandas {PANDAS} (plus python-dateutil and six). \
          That interpreter is read-only and has no pip, so extra Python packages cannot be installed into it. \
          Only the working folder, your private home and /tmp are writable; the rest of the host filesystem is not available."
     )

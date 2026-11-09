@@ -1,7 +1,7 @@
 # Vulcanus MCP
 
 An MCP server that gives a coding agent a toolbox of **small models that run on your machine**: speech to text,
-language and speaker detection, personal-data redaction, photo analysis and more. Long-term memory is provided by
+speech cleanup, language and speaker detection, personal-data redaction, photo analysis and more. Long-term memory is provided by
 the separate [memory MCP](../memory-mcp/README.md).
 
 Nothing is sent to a cloud service. Model files are downloaded once from Hugging Face and cached.
@@ -17,11 +17,11 @@ The server starts with **2 tools** visible, so it doesn't flood the agent's cont
 | `search_tools` | Describe what you want; it returns matching model tools |
 | `call_tool` | Run a found tool; required with MCP 2026-07-28 and later |
 
-Behind `search_tools` are 17 model tools:
+Behind `search_tools` are 18 model tools:
 
 | Area | Tools |
 |---|---|
-| Audio and video | `transcribe_audio`, `get_word_timestamps`, `detect_language`, `identify_speakers`, `find_filler_sounds`, `create_video_clips` |
+| Audio and video | `transcribe_audio`, `get_word_timestamps`, `detect_language`, `identify_speakers`, `find_filler_sounds`, `enhance_speech`, `create_video_clips` |
 | Text | `detect_text_language`, `detect_toxic_content`, `redact_personal_data`, `restore_personal_data`, `suggest_emoji`, `classify_topics`, `summarize_channel_topics` |
 | Images | `analyze_photo`, `find_duplicate_photos`, `suggest_photo_crop`, `check_image_safety` |
 

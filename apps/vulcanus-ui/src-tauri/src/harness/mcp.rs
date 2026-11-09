@@ -89,7 +89,17 @@ pub(super) struct Prepared {
     pub selection: Selection,
     pub router_config: Option<Arc<tempfile::NamedTempFile>>,
 }
+/// Added to a new session's first prompt when tools are served through the router. Models lean toward writing a
+/// script for anything that looks like a task, so the order of preference is stated outright.
+pub(super) const TOOL_FIRST_NOTICE: &str = "\n\n[Tool note from the app, not the user] Before writing code or a script for this request, \
+call the `search_tools` tool with what the user asked for: it finds ready-made local tools (audio, video, image and text models, among others), \
+which you run with `call_tool`. Write your own code only when search_tools finds nothing that fits.";
+
 impl RoutingPlan {
+    /// Whether the agent will have `search_tools`, so the notice above is true.
+    pub fn has_router(&self) -> bool {
+        self.router.is_some()
+    }
     pub fn new(servers: &[Server], cwd: &str, router: Option<Launch>) -> Result<Self, String> {
         let mut selection = Selection::default();
         let mut downstream = Vec::new();
@@ -502,6 +512,17 @@ mod tests {
             command: "/commands/mcp-gateway".into(),
             args: vec![],
         }
+    }
+    #[test]
+    fn the_tool_first_note_applies_only_when_the_agent_has_search_tools() {
+        let routed = RoutingPlan::new(&[server("vulcanus", true, true)], "/work", Some(router())).unwrap();
+        assert!(routed.has_router());
+        // Memory stays direct and has its own protocol: with nothing behind the router there is no search_tools to point at.
+        let memory_only = RoutingPlan::new(&[server("memory", true, true)], "/work", Some(router())).unwrap();
+        assert!(!memory_only.has_router());
+        assert!(!RoutingPlan::new(&[], "/work", None).unwrap().has_router());
+        assert!(TOOL_FIRST_NOTICE.contains("`search_tools`") && TOOL_FIRST_NOTICE.contains("`call_tool`"));
+        assert!(TOOL_FIRST_NOTICE.find("Before writing code").unwrap() < TOOL_FIRST_NOTICE.find("only when search_tools finds nothing").unwrap());
     }
     #[test]
     fn routing_keeps_memory_direct_and_excludes_disabled_tools() {

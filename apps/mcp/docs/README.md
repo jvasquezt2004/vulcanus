@@ -20,6 +20,7 @@ Results are [pydantic](https://docs.pydantic.dev) models: use the fields directl
 | [Who](models/who.md) | who spoke when | `diarize(audio)` | 99 MB |
 | [Align](models/align.md) | move word times onto the real audio | `refine(words, audio, language=)` | 1 MB |
 | [Uhm](models/uhm.md) | find "uh", "um", "hmm" | `detect(audio)` | 45 MB |
+| [Clear](models/clear.md) | clean up speech: noise, echo and loudness | `enhance(audio)` | 24 MB |
 | [Tongue](models/tongue.md) | which language is this text | `detect(text)` | 2 MB |
 | [Toxic](models/toxic.md) | hate and abuse triage, 23 languages | `classify(text)` | 100 MB |
 | [Toxic (English)](models/toxic-en.md) | the same, English only | `classify(text)` | 33 MB |
@@ -58,3 +59,4 @@ Most models are Desert Ant Labs' (source-available license: free below 100,000 m
 with attribution; see <https://license.desertant.com/>). These Python pipelines are ports of their SDK logic, checked against
 the fixtures in its test suite and, for Who and Eye, against the official JavaScript SDK on the same inputs. Voz is the
 exception: it runs NVIDIA's Parakeet TDT 0.6B v3 (CC BY 4.0), which is what Desert Ant's Voz is built on.
+Clear is DeepFilterNet 3 (MIT) fine-tuned by Desert Ant Labs; its port also carries the SDK's loudness mastering.

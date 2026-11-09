@@ -10,7 +10,7 @@ def main(argv: list[str] | None = None):
         name="vulcanus",
         tools=LOCAL_TOOLS,
         argv=argv,
-        instructions="Models that run on this machine: audio and video (transcription, word times, speakers, fillers, language, clips), text (language, toxicity, personal data, topics, emoji) and images (photo analysis, crops, duplicates, safety)",
+        instructions="Models that run on this machine: audio and video (transcription, word times, speakers, fillers, language, speech cleanup, clips), text (language, toxicity, personal data, topics, emoji) and images (photo analysis, crops, duplicates, safety)",
     )
 
 
