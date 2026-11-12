@@ -31,9 +31,14 @@ Reference scripts and assets relative to `SKILL.md`. Copy the complete skill fol
 
 ## Using and adding skills
 
-1. Add a skill folder here.
-2. Open **Capabilities and skills** from the chat header and click **Refresh** to inspect it. New skills are enabled by default; use their switches to disable them.
-3. Ask for a relevant task. The harness chooses which skill to use and reads its instructions and resources when needed.
+Open **Capabilities and skills** from the chat header, then use the **Skills** section:
+
+- **View** shows the skill's instructions, original `SKILL.md`, bundled file list, and source folder.
+- **Create skill** lets you enter a name, a description of when to use it, and Markdown instructions. Vulcanus generates `SKILL.md` and saves it in its own data folder.
+- **Import folder** opens a native folder picker. Choose the individual folder containing `SKILL.md`; Vulcanus validates and copies the complete folder, including scripts, references, and assets. It does not move or modify the original. Symlinks and invalid skills are rejected. Existing names, including bundled skills, are never overwritten through this flow.
+- Use the switches to enable or disable skills. New skills are enabled by default. Ask for a relevant task; the harness chooses which skill to use and reads its instructions and resources when needed.
+
+You can also add a skill folder directly here or to a discovery folder listed in settings, then click **Refresh**. Creating and importing are local operations; they do not install anything into your normal harness configuration. Completed imports become visible all at once, so agent turns cannot discover partially copied skills.
 
 Discovery also runs before every turn, so adding, editing, removing, or disabling a skill does not require restarting the development app. It affects the next turn; an active turn retains its original snapshot. Editing an enabled skill's bundled files also counts as a change. Changing available skills starts a fresh harness session; the UI retains the chat transcript, but earlier conversation context is not passed to the new session. Disabling a skill cannot erase instructions already read or outputs already created.
 

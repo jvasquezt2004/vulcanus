@@ -590,7 +590,7 @@ fn remove_entry(path: &Path) -> Result<(), String> {
         fs::remove_file(path).map_err(error)
     }
 }
-fn rename_no_replace(source: &Path, destination: &Path) -> io::Result<()> {
+pub(crate) fn rename_no_replace(source: &Path, destination: &Path) -> io::Result<()> {
     #[cfg(any(
         target_os = "linux",
         target_os = "android",

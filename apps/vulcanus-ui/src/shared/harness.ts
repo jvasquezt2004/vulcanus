@@ -91,6 +91,20 @@ export interface SkillCatalog {
 	skills: Skill[];
 }
 
+export interface SkillDetail {
+	skill: Skill;
+	/** Original SKILL.md, including its metadata. */
+	content: string;
+	/** Bundled file paths relative to the skill folder. */
+	files: string[];
+}
+
+export interface NewSkill {
+	name: string;
+	description: string;
+	instructions: string;
+}
+
 export interface SandboxStatus {
 	supported: boolean;
 	ready: boolean;

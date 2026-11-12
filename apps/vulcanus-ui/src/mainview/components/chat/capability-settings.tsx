@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SandboxRuntime } from "./sandbox-runtime";
+import { SkillLibrary } from "./skill-library";
 import { api } from "@/lib/rpc";
 
 export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, sandbox }: { onChange: () => void; onRuntimeReady: () => Promise<void>; onSandboxStatus: (status: SandboxStatus) => void; sandbox: SandboxStatus | null }) {
@@ -14,6 +15,7 @@ export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, 
 	const [loading, setLoading] = React.useState(false);
 	const [saving, setSaving] = React.useState(false);
 	const [runtimeBusy, setRuntimeBusy] = React.useState(false);
+	const [skillBusy, setSkillBusy] = React.useState(false);
 	const [capabilities, setCapabilities] = React.useState<Capability[]>([]);
 	const [enabled, setEnabled] = React.useState<Record<string, boolean>>({});
 	const [skillCatalog, setSkillCatalog] = React.useState<SkillCatalog>({ roots: [], skills: [] });
@@ -65,7 +67,7 @@ export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, 
 	};
 
 	return (
-		<Dialog open={open} onOpenChange={(next) => { if (!saving && !runtimeBusy) setOpen(next); }}>
+		<Dialog open={open} onOpenChange={(next) => { if (!saving && !runtimeBusy && !skillBusy) setOpen(next); }}>
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<DialogTrigger asChild>
@@ -90,36 +92,22 @@ export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, 
 							{error && <p role="alert" className="py-2 text-sm text-destructive">{error}</p>}
 							{capabilities.length === 0 && !error && <p className="py-4 text-sm text-muted-foreground">No capabilities found.</p>}
 							<div className="divide-y divide-border">
-								{capabilities.map((capability) => <CapabilityRow key={capability.id} capability={capability} saving={saving} onChange={(value) => void save(capability, value)} />)}
+								{capabilities.map((capability) => <CapabilityRow key={capability.id} capability={capability} saving={saving || skillBusy} onChange={(value) => void save(capability, value)} />)}
 							</div>
 						</>
 					)}
-					<h2 className="pt-5 text-sm font-medium">Skills</h2>
-					<p className="pt-1 text-sm text-muted-foreground">Enabled skills are available for the agent to use automatically, only through Vulcanus.</p>
-					{loading ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading skills…</p> : (
-						<>
-							{skillCatalog.skills.length === 0 && !error && <p className="py-4 text-sm text-muted-foreground">No skills yet. Add a folder containing SKILL.md to a skills folder below, then refresh.</p>}
-							<div className="divide-y divide-border">
-								{skillCatalog.skills.map((skill) => <CapabilityRow key={skill.id} capability={skill} saving={saving} path={skill.path} onChange={(value) => void save(skill, value, "skill")} />)}
-							</div>
-							{skillCatalog.roots.length > 0 && <details className="py-3 text-sm text-muted-foreground">
-								<summary className="cursor-pointer">Skills folders</summary>
-								<p className="pt-2">Add skills to one of these folders. Earlier folders take precedence when names match.</p>
-								<ul className="list-disc space-y-2 py-2 pl-5">{skillCatalog.roots.map((root) => <li key={root}><code className="break-all text-xs">{root}</code></li>)}</ul>
-							</details>}
-						</>
-					)}
+					<SkillLibrary catalog={skillCatalog} loading={loading} disabled={saving || runtimeBusy} onToggle={(skill, value) => void save(skill, value, "skill")} onRefresh={() => setRevision((value) => value + 1)} onBusyChange={setSkillBusy} />
 				</div>
 				<div className="flex items-center justify-between gap-3 border-t pt-3">
 					<span role="status" className="text-sm text-muted-foreground">{saving ? "Saving…" : ""}</span>
-					<Button variant="outline" size="sm" disabled={loading || saving || runtimeBusy} onClick={() => setRevision((value) => value + 1)}>Refresh</Button>
+					<Button variant="outline" size="sm" disabled={loading || saving || runtimeBusy || skillBusy} onClick={() => setRevision((value) => value + 1)}>Refresh</Button>
 				</div>
 			</DialogContent>
 		</Dialog>
 	);
 }
 
-function CapabilityRow({ capability, saving, path, onChange }: { capability: Capability; saving: boolean; path?: string; onChange: (value: boolean) => void }) {
+function CapabilityRow({ capability, saving, onChange }: { capability: Capability; saving: boolean; onChange: (value: boolean) => void }) {
 	const id = React.useId();
 	return (
 		<div className="flex items-start justify-between gap-4 py-4">
@@ -127,7 +115,6 @@ function CapabilityRow({ capability, saving, path, onChange }: { capability: Cap
 				<label htmlFor={id} className="text-sm font-medium">{capability.name}</label>
 				<p id={`${id}-description`} className="text-sm text-muted-foreground">{capability.description}</p>
 				{!capability.available && <p id={`${id}-reason`} className="text-sm text-muted-foreground">Unavailable{capability.reason ? `: ${capability.reason}` : "."}</p>}
-				{!capability.available && path && <p className="break-all font-mono text-xs text-muted-foreground">{path}</p>}
 			</div>
 			<Switch id={id} checked={capability.enabled} disabled={!capability.available || saving} aria-describedby={`${id}-description${!capability.available ? ` ${id}-reason` : ""}`} onCheckedChange={onChange} />
 		</div>

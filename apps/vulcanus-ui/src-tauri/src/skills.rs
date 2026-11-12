@@ -24,7 +24,7 @@ pub struct Skill {
     reason: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Metadata {
     name: String,
     description: String,
@@ -88,6 +88,116 @@ impl Skills {
             "roots": self.roots,
             "skills": packages.into_iter().map(|p| p.skill).collect::<Vec<_>>()
         }))
+    }
+
+    pub fn read(&self, id: &str, settings: &Value) -> Result<Value, String> {
+        let package = self
+            .discover(settings)?
+            .into_iter()
+            .find(|p| p.skill.id == id)
+            .ok_or("Skill not found. Refresh the skills list and try again.")?;
+        // Inspect invalid metadata too, but never follow symlinks or accept a
+        // caller-supplied filesystem path for this read.
+        let mut files = BTreeMap::new();
+        collect_files(
+            &package.skill.path,
+            &package.skill.path,
+            &mut files,
+            &mut 0,
+            0,
+        )?;
+        let document = files
+            .get(Path::new("SKILL.md"))
+            .ok_or("This skill has no SKILL.md to view.")?;
+        if document.content.len() > 1024 * 1024 {
+            return Err("SKILL.md is too large to display (maximum 1 MiB). Open the source folder to read it.".into());
+        }
+        let content =
+            std::str::from_utf8(&document.content).map_err(|_| "SKILL.md must be UTF-8")?;
+        Ok(
+            serde_json::json!({"skill": package.skill, "content":content, "files":files.keys().collect::<Vec<_>>()}),
+        )
+    }
+
+    pub fn create(
+        &self,
+        name: &str,
+        description: &str,
+        instructions: &str,
+    ) -> Result<String, String> {
+        if instructions.trim().is_empty() {
+            return Err("Add instructions describing what this skill should do.".into());
+        }
+        if instructions.len() > 1024 * 1024 {
+            return Err("Skill instructions must be at most 1 MiB.".into());
+        }
+        let yaml = serde_yaml_ng::to_string(&Metadata {
+            name: name.trim().to_owned(),
+            description: description.trim().to_owned(),
+        })
+        .map_err(|e| e.to_string())?;
+        let content = format!("---\n{yaml}---\n\n{}\n", instructions.trim());
+        let metadata = metadata(content.as_bytes())?;
+        let files = BTreeMap::from([(
+            PathBuf::from("SKILL.md"),
+            SkillFile {
+                content: content.into_bytes(),
+                executable: false,
+            },
+        )]);
+        self.install(&metadata.name, &files)?;
+        Ok(metadata.name)
+    }
+
+    pub fn import(&self, source: &Path) -> Result<String, String> {
+        let id = source
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("Choose a skill folder containing SKILL.md.")?;
+        if !valid_name(id) {
+            return Err("The skill folder needs a lowercase name with letters, digits, and single hyphens (up to 64 characters).".into());
+        }
+        let mut files = BTreeMap::new();
+        collect_files(source, source, &mut files, &mut 0, 0)?;
+        let document = files.get(Path::new("SKILL.md")).ok_or("Choose the individual skill folder containing SKILL.md, rather than its parent folder.")?;
+        let metadata = metadata(&document.content)?;
+        if metadata.name != id {
+            return Err("SKILL.md name must match its folder name.".into());
+        }
+        self.install(id, &files)?;
+        Ok(id.to_owned())
+    }
+
+    fn install(&self, id: &str, files: &BTreeMap<PathBuf, SkillFile>) -> Result<(), String> {
+        if self
+            .discover(&Value::Null)?
+            .iter()
+            .any(|p| p.skill.id == id)
+        {
+            return Err(format!("A skill named ‘{id}’ already exists. Choose a different name; existing skills are never overwritten."));
+        }
+        let root = self
+            .roots
+            .first()
+            .ok_or("No user skills folder configured")?;
+        fs::create_dir_all(root).map_err(|e| format!("Cannot create the skills folder: {e}"))?;
+        // Hidden staging folders are ignored by discovery. Publish the complete
+        // skill atomically so a concurrent turn can never read a partial import.
+        let staging = tempfile::Builder::new()
+            .prefix(".skill-import-")
+            .tempdir_in(root)
+            .map_err(|e| e.to_string())?;
+        write_files(staging.path(), files)?;
+        crate::workspace::rename_no_replace(staging.path(), &root.join(id)).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                format!(
+                    "A skill named ‘{id}’ already exists. Existing skills are never overwritten."
+                )
+            } else {
+                format!("Could not add the skill: {e}")
+            }
+        })?;
+        Ok(())
     }
 
     fn discover(&self, settings: &Value) -> Result<Vec<Package>, String> {
@@ -189,20 +299,7 @@ impl Skills {
         let mut entries = vec![];
         for package in packages {
             let destination = directory.path().join(&package.skill.id);
-            for (path, file) in package.files {
-                let target = destination.join(path);
-                fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
-                fs::write(&target, file.content).map_err(|e| e.to_string())?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(
-                        target,
-                        fs::Permissions::from_mode(if file.executable { 0o755 } else { 0o644 }),
-                    )
-                    .map_err(|e| e.to_string())?;
-                }
-            }
+            write_files(&destination, &package.files)?;
             #[cfg(not(target_os = "linux"))]
             entries.push((package.skill.name, package.skill.description));
         }
@@ -215,6 +312,25 @@ impl Skills {
         snapshots.insert(fingerprint, Arc::downgrade(&snapshot));
         Ok(snapshot)
     }
+}
+
+fn write_files(destination: &Path, files: &BTreeMap<PathBuf, SkillFile>) -> Result<(), String> {
+    for (path, file) in files {
+        let target = destination.join(path);
+        fs::create_dir_all(target.parent().ok_or("Missing skill parent folder")?)
+            .map_err(|e| e.to_string())?;
+        fs::write(&target, &file.content).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                target,
+                fs::Permissions::from_mode(if file.executable { 0o755 } else { 0o644 }),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 fn valid_name(name: &str) -> bool {
@@ -447,6 +563,144 @@ mod tests {
         ] {
             assert!(metadata(text.as_bytes()).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn created_skills_persist_with_safe_metadata_and_can_be_read_and_mounted() {
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("user-skills");
+        let skills = catalog(vec![user.clone()]);
+        let description = "Use when asked for notes: preserve quotes.\n---\nname: unwanted";
+        let instructions = "# Workflow\n\nRead the notes, then save a report.\n";
+        assert_eq!(
+            skills
+                .create("meeting-notes", description, instructions)
+                .unwrap(),
+            "meeting-notes"
+        );
+        // Reopening the catalog proves persistence beyond this instance.
+        let reopened = catalog(vec![user.clone()]);
+        let listed = reopened.list(&Value::Null).unwrap();
+        assert_eq!(listed["skills"][0]["enabled"], true);
+        assert_eq!(listed["skills"][0]["available"], true);
+        let detail = reopened.read("meeting-notes", &Value::Null).unwrap();
+        assert_eq!(detail["skill"]["description"], description);
+        assert_eq!(detail["files"], json!(["SKILL.md"]));
+        assert!(detail["content"]
+            .as_str()
+            .unwrap()
+            .contains(instructions.trim()));
+        let parsed = metadata(detail["content"].as_str().unwrap().as_bytes()).unwrap();
+        assert_eq!(parsed.name, "meeting-notes");
+        assert_eq!(parsed.description, description);
+        let snapshot = reopened
+            .snapshot(&temp.path().join("snapshots"), &Value::Null)
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(snapshot.path().join("meeting-notes/SKILL.md")).unwrap(),
+            detail["content"].as_str().unwrap()
+        );
+        let original = fs::read(user.join("meeting-notes/SKILL.md")).unwrap();
+        assert!(reopened
+            .create("meeting-notes", "Replacement", "Replace it")
+            .unwrap_err()
+            .contains("already exists"));
+        assert_eq!(
+            fs::read(user.join("meeting-notes/SKILL.md")).unwrap(),
+            original
+        );
+        assert!(reopened
+            .create("../escape", "Invalid", "Instructions")
+            .is_err());
+        assert!(reopened.create("empty", "", "Instructions").is_err());
+        assert!(reopened.create("empty", "Description", "  ").is_err());
+        assert!(reopened
+            .read("../escape", &Value::Null)
+            .unwrap_err()
+            .contains("not found"));
+        assert_eq!(fs::read_dir(&user).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn imports_complete_folders_without_overwriting_sources_or_bundled_skills() {
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("user-skills");
+        let bundled = temp.path().join("bundled");
+        let incoming = temp.path().join("incoming");
+        let source = write_skill(&incoming, "interviews", "Use for interviews.");
+        fs::create_dir(source.join("references")).unwrap();
+        fs::write(source.join("references/outline.md"), "Group by topic.").unwrap();
+        let skills = catalog(vec![user.clone(), bundled.clone()]);
+        assert_eq!(skills.import(&source).unwrap(), "interviews");
+        let detail = skills.read("interviews", &Value::Null).unwrap();
+        assert_eq!(
+            detail["files"],
+            json!(["SKILL.md", "references/outline.md"])
+        );
+        assert_eq!(
+            fs::read(user.join("interviews/references/outline.md")).unwrap(),
+            b"Group by topic."
+        );
+        fs::write(source.join("references/outline.md"), "Updated original.").unwrap();
+        assert_eq!(
+            fs::read(user.join("interviews/references/outline.md")).unwrap(),
+            b"Group by topic."
+        );
+        assert!(skills
+            .import(&source)
+            .unwrap_err()
+            .contains("already exists"));
+        write_skill(&bundled, "reports", "Bundled workflow.");
+        let duplicate = write_skill(&incoming, "reports", "Incoming duplicate.");
+        assert!(skills
+            .import(&duplicate)
+            .unwrap_err()
+            .contains("already exists"));
+        assert!(!user.join("reports").exists());
+        let invalid = write_skill(&incoming, "broken", "Invalid metadata.");
+        fs::write(invalid.join("SKILL.md"), "Missing frontmatter").unwrap();
+        assert!(skills.import(&invalid).is_err());
+        assert!(!user.join("broken").exists());
+        assert_eq!(
+            fs::read_dir(&user).unwrap().count(),
+            1,
+            "staging folders must not remain"
+        );
+        // A folder with malformed metadata remains inspectable when added manually.
+        fs::rename(invalid, user.join("broken")).unwrap();
+        assert_eq!(
+            skills.read("broken", &Value::Null).unwrap()["content"],
+            "Missing frontmatter"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn imports_preserve_script_permissions_and_reject_symlink_resources() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("user-skills");
+        let incoming = temp.path().join("incoming");
+        let source = write_skill(&incoming, "report", "Create reports.");
+        fs::write(source.join("run.sh"), "#!/bin/sh\nprintf report\n").unwrap();
+        fs::set_permissions(source.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        let skills = catalog(vec![user.clone()]);
+        skills.import(&source).unwrap();
+        assert_ne!(
+            fs::metadata(user.join("report/run.sh"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o111,
+            0
+        );
+        let unsafe_source = write_skill(&incoming, "unsafe-skill", "Should not be imported.");
+        symlink(temp.path(), unsafe_source.join("external")).unwrap();
+        assert!(skills
+            .import(&unsafe_source)
+            .unwrap_err()
+            .contains("symlink"));
+        assert!(!user.join("unsafe-skill").exists());
     }
 
     #[cfg(unix)]

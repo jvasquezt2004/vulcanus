@@ -268,6 +268,15 @@ impl HarnessManager {
     pub fn list_skills(&self) -> Result<Value, String> {
         self.skills.list(&self.settings.load()?)
     }
+    pub fn read_skill(&self, id: &str) -> Result<Value, String> {
+        self.skills.read(id, &self.settings.load()?)
+    }
+    pub fn create_skill(&self, name: &str, description: &str, instructions: &str) -> Result<Value, String> {
+        Ok(json!({"id":self.skills.create(name, description, instructions)?}))
+    }
+    pub fn import_skill(&self, source: &std::path::Path) -> Result<Value, String> {
+        Ok(json!({"id":self.skills.import(source)?}))
+    }
     pub async fn mcp_status(&self) -> Result<Value, String> {
         let servers = self.capabilities(None).await?;
         let mut missing: Vec<_> = servers

@@ -133,8 +133,9 @@ Tool use is **auto-approved** inside the folder you choose, so pick folders acco
 Add standard skill folders (`<name>/SKILL.md`, plus optional scripts, references, and assets) to the repository's
 [`skills/`](skills/README.md) directory. Vulcanus discovers them before each turn and exposes enabled skills to
 Claude Code, Codex, and OpenCode for automatic selection. **Capabilities and skills** in the chat header provides
-on/off switches, validation errors, and the discovery folders. Installed apps also load skills from their own data
-folder, so you can add skills without rebuilding.
+on/off switches, validation errors, and the discovery folders. Use **View** to read a skill, **Create skill** to
+write one in the app, or **Import folder** to copy an existing skill with its resources. Created and imported skills
+live in Vulcanus's own data folder, so you can add them without rebuilding. Existing skills are never overwritten.
 
 On Linux, enabled skills are read-only mounts inside the harness's private sandbox home. Host harness settings
 and working-folder discovery directories are untouched. Changes apply on the next turn and start a fresh harness
