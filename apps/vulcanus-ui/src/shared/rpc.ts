@@ -9,12 +9,14 @@ import type {
 	ModelCatalog,
 	RunRequest,
 	SandboxStatus,
+	SkillCatalog,
 } from "./harness";
 
 /** JSON request contracts between the Tauri Rust host and React. */
 export type AppRPC = {
 			listHarnesses: { params: {}; response: HarnessInfo[] };
 			listCapabilities: { params: {}; response: Capability[] };
+			listSkills: { params: {}; response: SkillCatalog };
 			sandboxStatus: { params: {}; response: SandboxStatus };
 			/** Explicitly provisions the sandbox's Python environment; may download packages. */
 			prepareSandbox: { params: {}; response: SandboxStatus };

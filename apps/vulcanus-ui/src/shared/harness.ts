@@ -80,6 +80,17 @@ export interface Capability {
 	enabled: boolean;
 }
 
+export interface Skill extends Capability {
+	/** Source folder, for diagnosing invalid or unavailable skills. */
+	path: string;
+}
+
+export interface SkillCatalog {
+	/** Discovery order; an earlier folder overrides a later skill with the same ID. */
+	roots: string[];
+	skills: Skill[];
+}
+
 export interface SandboxStatus {
 	supported: boolean;
 	ready: boolean;
@@ -99,6 +110,8 @@ export interface AppSettings {
 	selections: Partial<Record<HarnessId, { model?: string; effort?: string }>>;
 	/** Missing entries are enabled by default. */
 	capabilityEnabled: Record<string, boolean>;
+	/** App-owned skills only; missing entries are enabled by default. */
+	skillEnabled: Record<string, boolean>;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -106,4 +119,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	cwd: null,
 	selections: {},
 	capabilityEnabled: {},
+	skillEnabled: {},
 };

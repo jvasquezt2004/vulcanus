@@ -2,6 +2,7 @@ mod harness;
 mod settings;
 mod store;
 mod sandbox;
+mod skills;
 mod workspace;
 
 use serde_json::{json, Value};
@@ -32,6 +33,7 @@ impl Desktop {
         match method {
             "listHarnesses" => self.harnesses.list_harnesses().await,
             "listCapabilities" => self.harnesses.list_capabilities().await,
+            "listSkills" => self.harnesses.list_skills(),
             "sandboxStatus" => self.harnesses.sandbox_status().await,
             "prepareSandbox" => self.harnesses.prepare_sandbox().await,
             "cancelSandboxPrepare" => Ok(json!(self.harnesses.cancel_sandbox_prepare())),

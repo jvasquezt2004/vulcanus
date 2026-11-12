@@ -47,7 +47,7 @@ impl LinuxSandbox {
         let root = data.join("sandbox");
         let initialization = (|| {
             private_dir(&root)?;
-            for dir in ["configs", "runtime", "profiles", "memory", "control", "provision"] {
+            for dir in ["configs", "skills", "runtime", "profiles", "memory", "control", "provision"] {
                 private_dir(&root.join(dir))?;
             }
             Ok(())
@@ -60,9 +60,14 @@ impl LinuxSandbox {
         Ok(self.root.join("configs"))
     }
 
+    pub fn skills_dir(&self) -> Result<PathBuf, String> {
+        self.initialized()?;
+        Ok(self.root.join("skills"))
+    }
+
     fn initialized(&self) -> Result<(), String> {
         self.initialization.clone()?;
-        for dir in ["", "configs", "runtime", "profiles", "memory", "control", "provision"] {
+        for dir in ["", "configs", "skills", "runtime", "profiles", "memory", "control", "provision"] {
             private_dir(&self.root.join(dir))?;
         }
         Ok(())
@@ -184,6 +189,10 @@ impl LinuxSandbox {
     }
 
     pub async fn wrap(&self, command: Command, harness: &str, workspace: Option<&Path>, read_only: &[PathBuf]) -> Result<Command, String> {
+        self.wrap_with_skills(command, harness, workspace, read_only, None).await
+    }
+
+    pub async fn wrap_with_skills(&self, command: Command, harness: &str, workspace: Option<&Path>, read_only: &[PathBuf], skills: Option<&Path>) -> Result<Command, String> {
         self.initialized()?;
         if !self.python().is_file()
             || fs::read_to_string(self.root.join("runtime/requirements.lock")).ok().as_deref() != Some(LOCK)
@@ -194,10 +203,14 @@ impl LinuxSandbox {
         // Successful provisioning/status already exercised this policy. The real
         // launch enforces it again; do not make every process launch depend on a
         // redundant NumPy import and external connectivity probe.
-        self.command(command, harness, workspace, read_only)
+        self.command_with_skills(command, harness, workspace, read_only, skills)
     }
 
     fn command(&self, input: Command, harness: &str, workspace: Option<&Path>, read_only: &[PathBuf]) -> Result<Command, String> {
+        self.command_with_skills(input, harness, workspace, read_only, None)
+    }
+
+    fn command_with_skills(&self, input: Command, harness: &str, workspace: Option<&Path>, read_only: &[PathBuf], skills: Option<&Path>) -> Result<Command, String> {
         self.initialized()?;
         if !["claude", "codex", "opencode", "python"].contains(&harness) {
             return Err(format!("Unknown sandbox profile: {harness}"));
@@ -335,6 +348,12 @@ impl LinuxSandbox {
         for grant in candidates {
             if !mounts.iter().any(|parent| grant.starts_with(parent)) { mounts.push(grant); }
         }
+        let skills = skills.map(canonical).transpose()?;
+        if let Some(skills) = &skills {
+            if !skills.starts_with(root.join("skills")) || !skills.is_dir() {
+                return Err("Skill snapshots must be directories in the private sandbox skills folder".into());
+            }
+        }
         let mut out = Command::new(&bwrap);
         out.env_clear().current_dir("/").env("PATH", "/usr/bin:/bin").env("HOME", &profile)
             // The outer namespace contains trusted networking setup, not the
@@ -350,6 +369,9 @@ impl LinuxSandbox {
             .arg("--bind").arg(&profile).arg(&profile)
             .arg("--bind").arg(self.root.join("memory")).arg(self.root.join("memory"));
         for grant in &mounts { out.arg("--ro-bind").arg(grant).arg(grant); }
+        // Only this snapshot is visible to trusted namespace setup. The inner
+        // workload receives it solely at its native discovery path, not here.
+        if let Some(skills) = &skills { out.arg("--ro-bind").arg(skills).arg(skills); }
         if let Some(workspace) = &workspace {
             out.arg("--bind").arg(workspace).arg(workspace);
         }
@@ -375,6 +397,15 @@ impl LinuxSandbox {
         out.arg("--bind").arg(&profile).arg(HOME)
             .arg("--bind").arg(self.root.join("memory")).arg(format!("{HOME}/.local/share/vulcanus"));
         if let Some(workspace) = &workspace { out.arg("--bind").arg(workspace).arg(workspace); }
+        if let Some(skills) = &skills {
+            let destination = match harness {
+                "claude" => ".claude/skills",
+                "codex" => ".agents/skills",
+                "opencode" => ".config/opencode/skills",
+                _ => return Err("Skills can only be attached to an agent harness".into()),
+            };
+            out.arg("--ro-bind").arg(skills).arg(format!("{HOME}/{destination}"));
+        }
         let cwd = match source.get_current_dir() {
             Some(dir) => {
                 let dir = canonical(dir)?;
@@ -975,6 +1006,73 @@ mod tests {
         let mut input = Command::new("python");
         input.env("PATH", &f.path);
         assert!(f.sandbox.wrap(input, "python", None, &[]).await.is_err());
+    }
+    #[test]
+    fn skill_mounts_are_private_read_only_and_harness_specific() {
+        let f = fixture();
+        if helpers(&f.path).is_err() || dns_resolvers().is_err() {
+            eprintln!("skipped: host lacks /dev/net/tun or a DNS resolver");
+            return;
+        }
+        let skills = f.sandbox.root.join("skills/snapshot");
+        fs::create_dir(&skills).unwrap();
+        for (harness, native) in [("claude", ".claude/skills"), ("codex", ".agents/skills"), ("opencode", ".config/opencode/skills")] {
+            let mut input = Command::new("python");
+            input.env("PATH", &f.path);
+            let command = f.sandbox.command_with_skills(input, harness, Some(&f.workspace), &[], Some(&skills)).unwrap();
+            let args = arguments(&command);
+            let destination = format!("{HOME}/{native}");
+            assert!(has(&args, &["--ro-bind", skills.to_str().unwrap(), &destination]));
+            assert!(!has(&args, &["--bind", skills.to_str().unwrap(), &destination]));
+            // The source path is mounted only in trusted outer setup. The
+            // workload sees neither sibling snapshots nor source paths.
+            assert_eq!(args.windows(3).filter(|a| a[0] == "--ro-bind" && a[1] == skills.to_str().unwrap() && a[2] == a[1]).count(), 1);
+        }
+        let mut input = Command::new("python");
+        input.env("PATH", &f.path);
+        assert!(f.sandbox.command_with_skills(input, "claude", None, &[], Some(&f.workspace)).unwrap_err().contains("private sandbox skills"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires real bwrap/pasta/setpriv, /dev/net/tun, user namespaces and /usr/bin/python3"]
+    async fn live_skill_mounts_preserve_resources_without_leaking_to_host_profiles() {
+        let f = fixture();
+        let data = f.sandbox.root.parent().unwrap();
+        let source = data.join("skills/report");
+        fs::create_dir_all(source.join("scripts")).unwrap();
+        fs::write(source.join("SKILL.md"), "---\nname: report\ndescription: Create a report.\n---\nUse scripts/report.sh\n").unwrap();
+        fs::write(source.join("scripts/report.sh"), "#!/bin/sh\nprintf 'report-ready'\n").unwrap();
+        fs::set_permissions(source.join("scripts/report.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir_all(data.join("skills/disabled")).unwrap();
+        fs::write(data.join("skills/disabled/SKILL.md"), "---\nname: disabled\ndescription: Disabled.\n---\n").unwrap();
+        let catalog = crate::skills::Skills::new(&f.sandbox.resources, data);
+        let snapshot = catalog.snapshot(&f.sandbox.root.join("skills"), &json!({"skillEnabled":{"disabled":false}})).unwrap();
+        let path = std::env::var("PATH").unwrap();
+        for (harness, native) in [("claude", ".claude/skills"), ("codex", ".agents/skills"), ("opencode", ".config/opencode/skills")] {
+            let script = r#"
+import pathlib, subprocess, sys
+native = pathlib.Path.home() / sys.argv[1]
+assert (native / 'report/SKILL.md').is_file()
+assert not (native / 'disabled').exists()
+assert subprocess.check_output([str(native / 'report/scripts/report.sh')]) == b'report-ready'
+for target in (native / 'extra', native / 'report/SKILL.md'):
+    try: target.write_text('changed')
+    except OSError: pass
+    else: raise AssertionError('skill mount is writable')
+assert not pathlib.Path(sys.argv[2]).exists(), 'source snapshot leaked'
+assert not pathlib.Path(sys.argv[3]).exists(), 'source skill leaked'
+pathlib.Path('skill-result').write_text('ok')
+print('ok')
+"#;
+            let mut input = Command::new("/usr/bin/python3");
+            input.env("PATH", &path).args(["-I", "-c", script, native]).arg(snapshot.path()).arg(&source);
+            let command = f.sandbox.command_with_skills(input, harness, Some(&f.workspace), &[], Some(snapshot.path())).unwrap();
+            let output = capture(command, &CancellationToken::new(), Duration::from_secs(30)).await.unwrap();
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok", "{harness}");
+            let host_discovery = f.sandbox.root.join("profiles").join(harness).join(native);
+            assert!(!host_discovery.join("report/SKILL.md").exists(), "host profile was modified");
+        }
+        assert_eq!(fs::read_to_string(f.workspace.join("skill-result")).unwrap(), "ok");
     }
     #[tokio::test]
     #[ignore = "requires installed bwrap/pasta/uv, allowed user namespaces and internet; provisions private test runtime"]

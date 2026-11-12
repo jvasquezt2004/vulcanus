@@ -37,6 +37,13 @@ impl Sandbox {
         { Ok(std::env::temp_dir()) }
     }
 
+    pub fn skills_dir(&self) -> Result<PathBuf, String> {
+        #[cfg(target_os = "linux")]
+        { self.inner.skills_dir() }
+        #[cfg(not(target_os = "linux"))]
+        { Ok(std::env::temp_dir()) }
+    }
+
     pub async fn status(&self, path: &str) -> Result<Value, String> {
         #[cfg(target_os = "linux")]
         { Ok(self.inner.status(path).await) }
@@ -58,6 +65,13 @@ impl Sandbox {
         { self.inner.wrap(command, harness, workspace, read_only).await }
         #[cfg(not(target_os = "linux"))]
         { let _ = (harness, workspace, read_only); Ok(command) }
+    }
+
+    pub async fn wrap_with_skills(&self, command: Command, harness: &str, workspace: Option<&Path>, read_only: &[PathBuf], skills: &Path) -> Result<Command, String> {
+        #[cfg(target_os = "linux")]
+        { self.inner.wrap_with_skills(command, harness, workspace, read_only, Some(skills)).await }
+        #[cfg(not(target_os = "linux"))]
+        { let _ = (harness, workspace, read_only, skills); Ok(command) }
     }
 }
 

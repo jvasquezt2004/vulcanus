@@ -13,7 +13,7 @@ import { nameProblem, splitName, uniqueName } from "./names";
 import { emit } from "@/lib/rpc";
 
 const ROOT = "/home/dev/forge-notes";
-let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {}, capabilityEnabled: {} };
+let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {}, capabilityEnabled: {}, skillEnabled: {} };
 
 /** Saved chats, as the Rust host's SQLite store would keep them (lost on reload). */
 const chats = new Map<string, { chat: ChatSummary; messages: ChatMessage[] }>();
@@ -274,6 +274,7 @@ export function createMockApi() {
 			{ id: "vulcanus", name: "Vulcanus", description: "Work with local audio, video, images, and text.", available: true, enabled: settings.capabilityEnabled.vulcanus !== false },
 			{ id: "memory", name: "Memory", description: "Remember information across conversations.", available: true, enabled: settings.capabilityEnabled.memory !== false },
 		],
+		listSkills: async () => ({ roots: ["/home/dev/vulcanus/skills"], skills: [] }),
 		listHarnesses: async () => [
 			{ id: "claude", name: "Claude Code", installed: true, version: "2.1.319" },
 			{ id: "codex", name: "Codex", installed: true, version: "0.167.0" },

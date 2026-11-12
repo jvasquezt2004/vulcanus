@@ -2,7 +2,7 @@ mod mappers;
 mod mcp;
 mod process;
 
-use crate::{sandbox::Sandbox, settings::Settings, store::Store};
+use crate::{sandbox::Sandbox, settings::Settings, skills::{Skills, Snapshot}, store::Store};
 use mappers::{optional, text, ClaudeMapper, CodexMapper, OpenCodeMapper};
 use process::{capture, Environment, Rpc};
 use serde_json::{json, Value};
@@ -42,6 +42,7 @@ pub struct HarnessManager {
     resource_dir: PathBuf,
     env: Environment,
     sandbox: Sandbox,
+    skills: Skills,
     runs: Mutex<HashMap<String, CancellationToken>>,
     preparing: Mutex<Option<CancellationToken>>,
     models: AsyncMutex<HashMap<String, ModelCache>>,
@@ -53,12 +54,14 @@ impl HarnessManager {
     pub fn new(store: Arc<Store>, settings: Arc<Settings>, resource_dir: PathBuf) -> Self {
         let sandbox = Sandbox::new(settings.data_dir().to_owned(), resource_dir.clone());
         let env = Environment::new(resource_dir.clone());
+        let skills = Skills::new(&resource_dir, settings.data_dir());
         Self {
             store,
             settings,
             resource_dir,
             env,
             sandbox,
+            skills,
             runs: Mutex::new(HashMap::new()),
             preparing: Mutex::new(None),
             models: AsyncMutex::new(HashMap::new()),
@@ -177,6 +180,16 @@ impl HarnessManager {
             Ok(command)
         }
     }
+    async fn confine_with_skills(
+        &self,
+        command: tokio::process::Command,
+        harness: &str,
+        cwd: Option<&str>,
+        paths: &[PathBuf],
+        skills: &Snapshot,
+    ) -> Result<tokio::process::Command, String> {
+        self.sandbox.wrap_with_skills(command, harness, cwd.map(std::path::Path::new), paths, skills.path()).await
+    }
     pub async fn list_harnesses(&self) -> Result<Value, String> {
         let (claude, codex, opencode) = tokio::join!(
             self.detect("claude", "Claude Code"),
@@ -251,6 +264,9 @@ impl HarnessManager {
     }
     pub async fn list_capabilities(&self) -> Result<Value, String> {
         Ok(mcp::capabilities(&self.capabilities(None).await?))
+    }
+    pub fn list_skills(&self) -> Result<Value, String> {
+        self.skills.list(&self.settings.load()?)
     }
     pub async fn mcp_status(&self) -> Result<Value, String> {
         let servers = self.capabilities(None).await?;
@@ -337,10 +353,17 @@ impl HarnessManager {
             if cancel.is_cancelled() {return Ok(());}
             let routing=mcp::routing(&self.env,&servers,&cwd).await?;
             let paths = routing.runtime_paths();
+            let skills = self.skills.snapshot(&self.sandbox.skills_dir()?, &self.settings.load()?)?;
             let fingerprint = if cfg!(target_os = "linux") {
                 format!("linux-sandbox-v1:{}", routing.fingerprint())
             } else { routing.fingerprint() };
             let harness=text(&req,"harness").to_owned();
+            let previous_skills = skill_fingerprint(text(&session,"mcpFingerprint"));
+            if !text(&session,"sessionId").is_empty() && previous_skills.is_some_and(|previous| previous != skills.fingerprint) {
+                session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
+                sink.event(json!({"type":"warning","message":"Available skills changed; starting a new harness session. Previous messages remain visible in this chat."}));
+            }
+            let fingerprint = format!("{fingerprint}:skills-v1:{}", skills.fingerprint);
             if cfg!(target_os = "linux") && !text(&session,"sessionId").is_empty()
                 && !text(&session,"mcpFingerprint").starts_with("linux-sandbox-v1:") {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
@@ -348,7 +371,7 @@ impl HarnessManager {
             }
             if harness=="codex" && !text(&session,"sessionId").is_empty() && text(&session,"mcpFingerprint")!=fingerprint {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
-                sink.event(json!({"type":"warning","message":"MCP capabilities changed; starting a new Codex session."}));
+                sink.event(json!({"type":"warning","message":"MCP capabilities or skills changed; starting a new Codex session."}));
             }
             self.store.update_session(&chat_id,&json!({"mcpFingerprint":fingerprint}))?;
             if text(&session,"sessionId").is_empty() {
@@ -373,16 +396,18 @@ impl HarnessManager {
                 req["prompt"]=json!(prompt);
             }
             if cancel.is_cancelled() {return Ok(());}
+            #[cfg(not(target_os = "linux"))]
+            { req["prompt"] = json!(format!("{}{}", text(&req,"prompt"), skills.notice())); }
             let session_id=optional(&session,"sessionId");
             match harness.as_str() {
                 "claude"=>{
                     let prepared=routing.prepare(&self.sandbox.config_dir()?)?;
-                    self.run_claude(&req,session_id.as_deref(),&prepared.selection,&paths,&cancel,&sink).await
+                    self.run_claude(&req,session_id.as_deref(),&prepared.selection,&paths,&skills,&cancel,&sink).await
                 },
-                "codex"=>self.run_codex(&req,session_id.as_deref(),&routing,&paths,&cancel,&sink).await,
+                "codex"=>self.run_codex(&req,session_id.as_deref(),&routing,&paths,&skills,&cancel,&sink).await,
                 "opencode"=>{
                     let prepared=routing.prepare(&self.sandbox.config_dir()?)?;
-                    self.run_opencode(&req,session_id.as_deref(),&prepared.selection,&paths,&cancel,&sink).await
+                    self.run_opencode(&req,session_id.as_deref(),&prepared.selection,&paths,&skills,&cancel,&sink).await
                 },
                 _=>unreachable!(),
             }
@@ -483,6 +508,7 @@ impl HarnessManager {
         session: Option<&str>,
         mcp: &mcp::Selection,
         paths: &[PathBuf],
+        skills: &Snapshot,
         cancel: &CancellationToken,
         sink: &EventSink,
     ) -> Result<(), String> {
@@ -521,7 +547,7 @@ impl HarnessManager {
         }
         let input=json!({"type":"user","message":{"role":"user","content":[{"type":"text","text":req["prompt"]}]}}).to_string()+"\n";
         let mut mapper = ClaudeMapper::default();
-        let command = self.confine_with_paths(command, "claude", Some(text(req, "cwd")), paths).await?;
+        let command = self.confine_with_skills(command, "claude", Some(text(req, "cwd")), paths, skills).await?;
         process::stream(command, input, cancel, |v| mapper.map(v), &|e| {
             sink.event(e)
         })
@@ -576,6 +602,7 @@ impl HarnessManager {
         session: Option<&str>,
         mcp: &mcp::Selection,
         paths: &[PathBuf],
+        skills: &Snapshot,
         cancel: &CancellationToken,
         sink: &EventSink,
     ) -> Result<(), String> {
@@ -603,7 +630,7 @@ impl HarnessManager {
             command.args(["-s", session]);
         }
         let mut mapper = OpenCodeMapper::default();
-        let command = self.confine_with_paths(command, "opencode", Some(text(req, "cwd")), paths).await?;
+        let command = self.confine_with_skills(command, "opencode", Some(text(req, "cwd")), paths, skills).await?;
         process::stream(
             command,
             text(req, "prompt").into(),
@@ -613,9 +640,9 @@ impl HarnessManager {
         )
         .await
     }
-    async fn connect_codex(&self, cancel: &CancellationToken, cwd: Option<&str>, paths: &[PathBuf]) -> Result<Arc<Rpc>, String> {
+    async fn connect_codex(&self, cancel: &CancellationToken, cwd: Option<&str>, paths: &[PathBuf], skills: Option<&Arc<Snapshot>>) -> Result<Arc<Rpc>, String> {
         let workspace = cwd.map(std::fs::canonicalize).transpose().map_err(|e| e.to_string())?;
-        let key = serde_json::to_string(&(workspace, &paths)).map_err(|e| e.to_string())?;
+        let key = serde_json::to_string(&(workspace, &paths, skills.map(|s| &s.fingerprint))).map_err(|e| e.to_string())?;
         let mut slot = tokio::select! {biased;_=cancel.cancelled()=>return Err("Cancelled".into()),slot=self.codex.lock()=>slot};
         if let Some(server) = slot.get(&key) {
             if !server.is_closed() {
@@ -628,8 +655,12 @@ impl HarnessManager {
         let bin = self.env.require("codex").await?;
         let mut command = self.env.command(bin).await;
         command.arg("app-server");
-        let command = self.confine_with_paths(command, "codex", cwd, &paths).await?;
+        let command = match skills {
+            Some(skills) => self.confine_with_skills(command, "codex", cwd, paths, skills).await?,
+            None => self.confine_with_paths(command, "codex", cwd, paths).await?,
+        };
         let rpc = Rpc::spawn(command).await?;
+        *rpc.skills.lock().unwrap() = skills.cloned();
         let mut startup = RpcStartupGuard {
             rpc: rpc.clone(),
             armed: true,
@@ -651,7 +682,7 @@ impl HarnessManager {
     async fn codex_models(&self) -> Result<Vec<Value>, String> {
         let cwd = self.working_folder()?;
         let paths = self.runtime_paths(cwd.as_deref()).await?;
-        let rpc = self.connect_codex(&self.shutdown, cwd.as_deref(), &paths).await?;
+        let rpc = self.connect_codex(&self.shutdown, cwd.as_deref(), &paths, None).await?;
         let mut models = vec![];
         let mut cursor = None::<String>;
         loop {
@@ -677,10 +708,11 @@ impl HarnessManager {
         session: Option<&str>,
         routing: &mcp::RoutingPlan,
         paths: &[PathBuf],
+        skills: &Arc<Snapshot>,
         cancel: &CancellationToken,
         sink: &EventSink,
     ) -> Result<(), String> {
-        let rpc = self.connect_codex(cancel, Some(text(req, "cwd")), paths).await?;
+        let rpc = self.connect_codex(cancel, Some(text(req, "cwd")), paths, Some(skills)).await?;
         let known = session.is_some_and(|id| rpc.threads.lock().unwrap().contains(id));
         let thread = if known {
             session.unwrap().to_owned()
@@ -772,6 +804,10 @@ impl Drop for RpcStartupGuard {
         }
     }
 }
+fn skill_fingerprint(fingerprint: &str) -> Option<&str> {
+    fingerprint.rsplit_once(":skills-v1:").map(|(_, skills)| skills)
+}
+
 fn harness_name(id: &str) -> Result<&'static str, String> {
     HARNESSES
         .iter()
