@@ -7,6 +7,7 @@ fn main() {
     let target = root.join("mcp-capabilities");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=capability-inputs.json");
+    println!("cargo:rerun-if-changed=../../../skills");
     fs::create_dir_all(&target).expect("Cannot create bundled capability directory");
     for entry in fs::read_dir(&target).expect("Cannot list bundled capabilities") {
         let path = entry.unwrap().path();

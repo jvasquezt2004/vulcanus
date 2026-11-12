@@ -2,6 +2,7 @@ mod harness;
 mod settings;
 mod store;
 mod sandbox;
+mod skills;
 mod workspace;
 
 use serde_json::{json, Value};
@@ -32,6 +33,22 @@ impl Desktop {
         match method {
             "listHarnesses" => self.harnesses.list_harnesses().await,
             "listCapabilities" => self.harnesses.list_capabilities().await,
+            "listSkills" => self.harnesses.list_skills(),
+            "readSkill" => self.harnesses.read_skill(text(&params, "id")?),
+            "createSkill" => self.harnesses.create_skill(
+                text(&params, "name")?, text(&params, "description")?, text(&params, "instructions")?,
+            ),
+            "importSkill" => {
+                let (sender, receiver) = tokio::sync::oneshot::channel();
+                app.dialog().file().set_title("Choose a skill folder containing SKILL.md").pick_folder(move |path| {
+                    let _ = sender.send(path);
+                });
+                let selected = receiver.await.map_err(|e| e.to_string())?;
+                match selected {
+                    Some(path) => self.harnesses.import_skill(&path.into_path().map_err(|e| e.to_string())?),
+                    None => Ok(json!({"id":null})),
+                }
+            }
             "sandboxStatus" => self.harnesses.sandbox_status().await,
             "prepareSandbox" => self.harnesses.prepare_sandbox().await,
             "cancelSandboxPrepare" => Ok(json!(self.harnesses.cancel_sandbox_prepare())),

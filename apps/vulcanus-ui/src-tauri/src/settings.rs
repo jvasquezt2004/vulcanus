@@ -24,7 +24,10 @@ fn sanitize(raw: &Value) -> Value {
                 .collect::<serde_json::Map<_, _>>()
         })
         .unwrap_or_default();
-    json!({"harness":harness,"cwd":raw["cwd"].as_str(),"selections":raw["selections"].as_object().cloned().unwrap_or_default(),"capabilityEnabled":flags})
+    let skills = raw["skillEnabled"].as_object().map(|o| {
+        o.iter().filter(|(_, v)| v.is_boolean()).map(|(k, v)| (k.clone(), v.clone())).collect::<serde_json::Map<_, _>>()
+    }).unwrap_or_default();
+    json!({"harness":harness,"cwd":raw["cwd"].as_str(),"selections":raw["selections"].as_object().cloned().unwrap_or_default(),"capabilityEnabled":flags,"skillEnabled":skills})
 }
 
 pub struct Settings {
@@ -175,6 +178,17 @@ fn optional_legacy_json(path: &Path) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn skill_flags_are_sanitized_and_survive_unrelated_settings_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings = Settings::new(temp.path());
+        assert_eq!(settings.load().unwrap()["skillEnabled"], json!({}));
+        settings.save(&json!({"skillEnabled":{"report":false,"interviews":true,"invalid":"yes"}})).unwrap();
+        settings.save(&json!({"harness":"codex","capabilityEnabled":{"memory":false}})).unwrap();
+        let saved = Settings::new(temp.path()).load().unwrap();
+        assert_eq!(saved["skillEnabled"], json!({"report":false,"interviews":true}));
+        assert_eq!(saved["capabilityEnabled"], json!({"memory":false}));
+    }
     #[test]
     fn imports_live_wal_once_without_reusing_legacy_files() {
         let root = tempfile::tempdir().unwrap();

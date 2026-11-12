@@ -6,14 +6,14 @@
  */
 import type { DirEntry, DirListing } from "../../shared/files";
 import type { ChatMessage, ChatSummary } from "../../shared/chats";
-import type { AppSettings, ModelInfo, RunRequest, SandboxStatus } from "../../shared/harness";
+import type { AppSettings, ModelInfo, NewSkill, RunRequest, SandboxStatus, SkillDetail } from "../../shared/harness";
 import statueUrl from "../assets/vulcanus-statue.webp";
 import { getMockUrl, registerMockUrl } from "@/lib/files";
 import { nameProblem, splitName, uniqueName } from "./names";
 import { emit } from "@/lib/rpc";
 
 const ROOT = "/home/dev/forge-notes";
-let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {}, capabilityEnabled: {} };
+let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {}, capabilityEnabled: {}, skillEnabled: {} };
 
 /** Saved chats, as the Rust host's SQLite store would keep them (lost on reload). */
 const chats = new Map<string, { chat: ChatSummary; messages: ChatMessage[] }>();
@@ -155,6 +155,21 @@ function clone(from: string, to: string) {
 const isDir = (p: string) => p === "" || fs.get(p)?.entry.kind === "folder";
 
 export function createMockApi() {
+	const skills = new Map<string, SkillDetail>();
+	const skillRoot = "/home/dev/.local/share/dev.vulcanus.ui/skills";
+	const addSkill = ({ name, description, instructions }: NewSkill): SkillDetail => {
+		if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 64) throw new Error("Use a lowercase skill name with letters, digits, and single hyphens.");
+		if (!description.trim() || new TextEncoder().encode(description).length > 1024) throw new Error("Add a description of up to 1024 bytes.");
+		if (!instructions.trim()) throw new Error("Add instructions describing what this skill should do.");
+		if (skills.has(name)) throw new Error(`A skill named ‘${name}’ already exists. Choose a different name.`);
+		const detail: SkillDetail = {
+			skill: { id: name, name, description, path: `${skillRoot}/${name}`, available: true, enabled: settings.skillEnabled[name] !== false },
+			content: `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n${instructions}\n`,
+			files: ["SKILL.md"],
+		};
+		skills.set(name, detail);
+		return detail;
+	};
 	// Browser-only UI fixtures: ?sandbox=ready|missing-helpers|error|unsupported.
 	// Default starts unprepared; the explicit action simulates a download, never runs one.
 	const sandboxFixture = new URLSearchParams(window.location.search).get("sandbox");
@@ -274,6 +289,19 @@ export function createMockApi() {
 			{ id: "vulcanus", name: "Vulcanus", description: "Work with local audio, video, images, and text.", available: true, enabled: settings.capabilityEnabled.vulcanus !== false },
 			{ id: "memory", name: "Memory", description: "Remember information across conversations.", available: true, enabled: settings.capabilityEnabled.memory !== false },
 		],
+		listSkills: async () => ({ roots: [skillRoot, "/home/dev/vulcanus/skills"], skills: [...skills.values()].map((item) => ({ ...item.skill, enabled: settings.skillEnabled[item.skill.id] !== false })) }),
+		readSkill: async ({ id }: { id: string }) => {
+			const detail = skills.get(id);
+			if (!detail) throw new Error("Skill not found. Refresh the list and try again.");
+			return { ...detail, skill: { ...detail.skill, enabled: settings.skillEnabled[id] !== false } };
+		},
+		createSkill: async (draft: NewSkill) => ({ id: addSkill(draft).skill.id }),
+		importSkill: async () => {
+			// Browser fixture only: simulate selecting a complete local folder.
+			const detail = addSkill({ name: "imported-notes", description: "Browser preview: organize notes into a report.", instructions: "Read the notes and group them by topic. Use references/template.md for the report format." });
+			detail.files.push("references/template.md");
+			return { id: detail.skill.id };
+		},
 		listHarnesses: async () => [
 			{ id: "claude", name: "Claude Code", installed: true, version: "2.1.319" },
 			{ id: "codex", name: "Codex", installed: true, version: "0.167.0" },

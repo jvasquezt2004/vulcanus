@@ -128,6 +128,21 @@ configuration. Generated downstream configs are private temporary files outside 
 Codex restarts when the logical capability configuration changes, not each turn or because a new temporary filename is generated.
 Tool use is **auto-approved** inside the folder you choose, so pick folders accordingly.
 
+### Skills available only through Vulcanus
+
+Add standard skill folders (`<name>/SKILL.md`, plus optional scripts, references, and assets) to the repository's
+[`skills/`](skills/README.md) directory. Vulcanus discovers them before each turn and exposes enabled skills to
+Claude Code, Codex, and OpenCode for automatic selection. **Capabilities and skills** in the chat header provides
+on/off switches, validation errors, and the discovery folders. Use **View** to read a skill, **Create skill** to
+write one in the app, or **Import folder** to copy an existing skill with its resources. Created and imported skills
+live in Vulcanus's own data folder, so you can add them without rebuilding. Existing skills are never overwritten.
+
+On Linux, enabled skills are read-only mounts inside the harness's private sandbox home. Host harness settings
+and working-folder discovery directories are untouched. Changes apply on the next turn and start a fresh harness
+session while preserving the displayed chat transcript. Closing Vulcanus removes access through its processes;
+normal harness sessions receive no mounts. Other platforms use a temporary, prompt-based catalog without mount
+isolation. See the [skill guide](skills/README.md) for the format, lifetime, and supported resources.
+
 | In this repository | What it is | Stack |
 |---|---|---|
 | [`apps/mcp`](apps/mcp) | Model tools and searchable MCP gateway | Python 3.13, [uv](https://docs.astral.sh/uv/) |

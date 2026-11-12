@@ -33,6 +33,7 @@ package() {
   install -d "$pkgdir/usr/lib/Vulcanus UI"
   cp -a "$_ui/src-tauri/mcp-capabilities" "$pkgdir/usr/lib/Vulcanus UI/"
   cp -a "$_ui/src-tauri/sandbox-runtime" "$pkgdir/usr/lib/Vulcanus UI/"
+  cp -a "$_ui/../../skills" "$pkgdir/usr/lib/Vulcanus UI/"
   install -Dm644 "$_ui/src-tauri/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/dev.vulcanus.ui.png"
   install -Dm644 "$_ui/../../README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -d "$pkgdir/usr/share/applications"

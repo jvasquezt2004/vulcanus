@@ -75,6 +75,7 @@
       }
     },
     "resources": {
+      "../../../skills/": "skills/",
       "mcp-capabilities/": "mcp-capabilities/",
       "sandbox-runtime/": "sandbox-runtime/"
     }
