@@ -1,0 +1,6 @@
+{
+  "id": "charts",
+  "name": "Chart generation",
+  "description": "Generate charts from datasets (scatter plots, 2d and 3d; line charts).",
+  "command": "charts-mcp"
+}

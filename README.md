@@ -149,6 +149,7 @@ isolation. See the [skill guide](skills/README.md) for the format, lifetime, and
 |---|---|---|
 | [`apps/mcp`](apps/mcp) | Model tools and searchable MCP gateway | Python 3.13, [uv](https://docs.astral.sh/uv/) |
 | [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server | Python 3.13, uv |
+| [`apps/charts-mcp`](apps/charts-mcp) | Chart generation MCP server (scatter plots, 2d and 3d; line charts) | Python 3.13, uv |
 | [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model shared by both servers | Python 3.13, uv |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
 | [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
@@ -286,6 +287,7 @@ and never overwrites existing entries. Extracting 7z/RAR requires `bsdtar` (`lib
 uv sync --project packages/mcp-toolkit
 uv sync --project apps/mcp
 uv sync --project apps/memory-mcp
+uv sync --project apps/charts-mcp
 cd apps/vulcanus-ui
 bun install
 bun run dev
@@ -493,6 +495,7 @@ bun install
 apps/
   mcp/        Python package `vulcanus`: models and MCP gateway (uv project)
   memory-mcp/ Independent long-term memory MCP (uv project)
+  charts-mcp/ Chart generation MCP server (uv project)
   vulcanus-ui/ Rust/Tauri desktop app
     src-tauri/      native host, agent adapters, SQLite, filesystem, file server
     src/mainview/   React chat, folder board, viewers
