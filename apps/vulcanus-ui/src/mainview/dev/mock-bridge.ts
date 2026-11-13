@@ -91,6 +91,14 @@ function add(path: string, kind: DirEntry["kind"], blob: Blob | null, ageMin = 3
 	if (blob) registerMockUrl(path, URL.createObjectURL(blob));
 }
 const text = (s: string) => new Blob([s], { type: "text/plain" });
+const html = (s: string) => new Blob([s], { type: "text/html" });
+const demoHtml = `<!doctype html>
+<html><head><meta charset="utf-8"><title>Live preview</title>
+<style>body{font:13px/1.4 system-ui,sans-serif;margin:0;padding:18px;background:#f7f6f2;color:#222}#n{font-size:44px;font-weight:700}</style></head>
+<body><p>This page is running inside the board, sandboxed.</p><div id="n">0</div>
+<p><button id="b">click me</button></p>
+<script>document.getElementById('n').textContent='live';let n=0;b.onclick=()=>{n++;document.getElementById('n').textContent=n};</script>
+</body></html>`;
 
 async function seed() {
 	const statue = await fetch(statueUrl).then((r) => r.blob());
@@ -105,6 +113,7 @@ async function seed() {
 	add("notes.md", "text", text("# Forge notes\n\n- Transcribe the **two interviews**\n- Redact names from the report\n\n```py\nprint('hello forge')\n```\n"), 40);
 	add("summary.txt", "text", text("Two interviews recorded.\nSpeakers: 2.\nLanguage: English.\nLength: 12 minutes.\nTopics: forge, bronze, tools, apprenticeship.\n"), 35);
 	add("transcribe.py", "text", text("from vulcanus import transcribe\n\nfor f in ['interview-01.wav', 'interview-02.wav']:\n    print(transcribe(f))\n"), 25);
+	add("chart-demo.html", "html", html(demoHtml), 12);
 	add("raw.bin", "other", new Blob([new Uint8Array(2048)]), 200);
 	add("backup.zip", "archive", new Blob([new Uint8Array(4096)]), 300);
 	for (const [dir, files] of Object.entries({ recordings: ["take-1.wav", "take-2.wav", "take-3.wav"], scans: ["page-1.png", "page-2.png"], transcripts: [] as string[] })) {

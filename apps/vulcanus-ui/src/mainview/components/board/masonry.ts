@@ -7,7 +7,7 @@ export const GAP = 34;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Rough height of each kind of clipping, so columns stay balanced before images have loaded. */
-const ESTIMATE: Record<DirEntry["kind"], number> = { folder: 110, image: 220, audio: 114, video: 176, pdf: 270, text: 156, archive: 104, other: 106 };
+const ESTIMATE: Record<DirEntry["kind"], number> = { folder: 110, image: 220, audio: 114, video: 176, pdf: 270, text: 156, archive: 104, other: 106, html: 260 };
 const CLIP_MARGIN = 36;
 
 /**

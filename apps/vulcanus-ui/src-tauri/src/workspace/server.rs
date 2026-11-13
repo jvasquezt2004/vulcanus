@@ -11,6 +11,12 @@ use std::{
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
+/// Served with every HTML response. The `sandbox` directive with `allow-scripts` (and without
+/// `allow-same-origin`) gives the page an opaque origin: it cannot read the app, other files,
+/// storage or the network. Inline scripts/styles and data URLs are enough for generated charts.
+/// `connect-src 'none'` also blocks fetch/XHR to the loopback file server itself.
+const HTML_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+
 fn response(status: StatusCode, body: Body) -> Response {
     let mut response = Response::new(body);
     *response.status_mut() = status;
@@ -137,6 +143,12 @@ pub(super) async fn serve(
     response
         .headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    if mime.starts_with("text/html") {
+        response.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(HTML_CSP),
+        );
+    }
     response
         .headers_mut()
         .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
@@ -265,15 +277,21 @@ mod tests {
         assert_eq!(head.status(), 206);
         assert_eq!(head.headers()["content-length"], "3");
         assert!(head.bytes().await.unwrap().is_empty());
-        assert_eq!(
-            client
-                .get(format!("{base}/page.html"))
-                .send()
-                .await
+        let page = client
+            .get(format!("{base}/page.html"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(page.headers()["content-type"], "text/html; charset=utf-8");
+        assert!(
+            page.headers()["content-security-policy"]
+                .to_str()
                 .unwrap()
-                .headers()["content-type"],
-            "text/plain"
+                .starts_with("sandbox allow-scripts"),
+            "HTML must be sandboxed: {:?}",
+            page.headers()["content-security-policy"]
         );
+        assert!(page.text().await.unwrap().contains("<script>1</script>"));
         assert_eq!(
             client
                 .get(format!("{base}/..%2Foutside"))

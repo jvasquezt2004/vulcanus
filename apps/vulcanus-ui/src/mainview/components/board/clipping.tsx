@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 /** Column width; clippings vary around it so the board reads pinned by hand, not tiled. */
 export const COL_WIDTH = 232;
-const WIDTH: Record<DirEntry["kind"], number> = { folder: 196, text: 208, pdf: 190, audio: 232, image: 232, video: 224, archive: 188, other: 188 };
+const WIDTH: Record<DirEntry["kind"], number> = { folder: 196, text: 208, pdf: 190, audio: 232, image: 232, video: 224, archive: 188, other: 188, html: 232 };
 
 interface ClippingProps {
 	entry: DirEntry;
