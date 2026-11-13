@@ -1,6 +1,6 @@
 # Charts MCP
 
-A standalone, local stdio MCP server that generates charts from datasets. It exposes ten tools: `generate_scatter_plot` (2d and 3d scatter plots), `generate_bubble_plot` (2d and 3d bubbles), `generate_line_plot` (line, spline, step, area and stacked area charts), `generate_bar_plot` (grouped, stacked, overlay, relative, vertical and horizontal), `generate_pie_plot` (pie and donut), `generate_contour_plot` (filled, lines or point density), `generate_heatmap_plot` (long-format x/y/z), `generate_imshow_plot` (matrix images), `generate_ternary_plot` (scatter and line) and `generate_log_plot` (log-axis line and scatter), served through a searchable gateway (`search_tools` / `call_tool`) by the shared [mcp-toolkit](../../packages/mcp-toolkit).
+A standalone, local stdio MCP server that generates charts from datasets. It exposes fifteen tools: `generate_scatter_plot` (2d and 3d scatter plots), `generate_bubble_plot` (2d and 3d bubbles), `generate_line_plot` (line, spline, step, area and stacked area charts), `generate_bar_plot` (grouped, stacked, overlay, relative, vertical and horizontal), `generate_pie_plot` (pie and donut), `generate_contour_plot` (filled, lines or point density), `generate_heatmap_plot` (long-format x/y/z), `generate_imshow_plot` (matrix images), `generate_ternary_plot` (scatter and line) `generate_log_plot` (log-axis line and scatter), `generate_error_bar_plot`, `generate_box_plot`, `generate_histogram_plot`, `generate_distplot` and `generate_2d_histogram_plot`, served through a searchable gateway (`search_tools` / `call_tool`) by the shared [mcp-toolkit](../../packages/mcp-toolkit).
 
 ## Run
 
@@ -87,6 +87,16 @@ Every tool builds from a CSV and saves two files: a PNG image and an HTML file f
 - `kind`: `line` (default) or `scatter`. Both axes are logarithmic by default; set `log_x` or `log_y` to `false` for a semilog plot.
 - The values on a log axis must be positive; non-positive values are rejected instead of silently dropped.
 - `color`, `markers` and `hovername` as for the line and scatter tools.
+
+`generate_error_bar_plot`: Scatter, line or vertical bar charts with symmetric or asymmetric x/y errors from numeric columns. Select `kind` and supply `error_x` and/or `error_y`; asymmetric errors also use the corresponding `_minus` column.
+
+`generate_box_plot`: Compare distributions by category and color, vertically or horizontally. Choose which points to show (`all`, `outliers`, `suspectedoutliers`, or `none`).
+
+`generate_histogram_plot`: Bin a numeric column, optionally by color, with count, sum, average, minimum or maximum aggregation. Supports normalization, cumulative counts or sums, horizontal orientation and grouped, stacked, overlay or relative bars.
+
+`generate_distplot`: Show a histogram with a KDE or normal curve and optional rug, with optional color groups and normalization.
+
+`generate_2d_histogram_plot`: Bin two numeric columns into a colored grid, counting rows or aggregating a numeric `z` column, with optional normalization and color scale.
 
 The HTML and the PNG are built from the same request. matplotlib has native step styles for `hv`/`vh`/`hvh` and the `vhv` staircase is drawn by hand. Splines use scipy (a straight segment below four points) and pass through the remaining points when y has gaps, where plotly breaks the curve. Bars are aggregated in pandas with `histfunc` before both outputs, so the two files show the same numbers; `stack` and `relative` put positives above zero and negatives below, as plotly does. Pies draw the labels outside and the value/percent text inside; plotly's `auto` position picks per slice instead. Heatmaps pivot in pandas once, so both files share the grid. Density contours smooth a 2d histogram with scipy (plotly uses a kernel density estimate), which gives the same shape. The ternary triangle and its grid are drawn by hand because matplotlib has no ternary projection.
 
