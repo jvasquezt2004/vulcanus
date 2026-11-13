@@ -1,6 +1,6 @@
 # Charts MCP
 
-A standalone, local stdio MCP server that generates charts from datasets. It exposes five tools: `generate_scatter_plot` (2d and 3d scatter plots), `generate_bubble_plot` (2d and 3d bubbles), `generate_line_plot` (line, spline, step, area and stacked area charts), `generate_bar_plot` (grouped, stacked, overlay, relative, vertical and horizontal) and `generate_pie_plot` (pie and donut), served through a searchable gateway (`search_tools` / `call_tool`) by the shared [mcp-toolkit](../../packages/mcp-toolkit).
+A standalone, local stdio MCP server that generates charts from datasets. It exposes ten tools: `generate_scatter_plot` (2d and 3d scatter plots), `generate_bubble_plot` (2d and 3d bubbles), `generate_line_plot` (line, spline, step, area and stacked area charts), `generate_bar_plot` (grouped, stacked, overlay, relative, vertical and horizontal), `generate_pie_plot` (pie and donut), `generate_contour_plot` (filled, lines or point density), `generate_heatmap_plot` (long-format x/y/z), `generate_imshow_plot` (matrix images), `generate_ternary_plot` (scatter and line) and `generate_log_plot` (log-axis line and scatter), served through a searchable gateway (`search_tools` / `call_tool`) by the shared [mcp-toolkit](../../packages/mcp-toolkit).
 
 ## Run
 
@@ -56,11 +56,43 @@ Every tool builds from a CSV and saves two files: a PNG image and an HTML file f
 - `sort`: largest slice first (the default) or CSV order.
 - `color`: a column that groups slices by color (defaults to `names`, so each slice gets its own), or one CSS color.
 
-The HTML and the PNG are built from the same request. matplotlib has native step styles for `hv`/`vh`/`hvh` and the `vhv` staircase is drawn by hand. Splines use scipy (a straight segment below four points) and pass through the remaining points when y has gaps, where plotly breaks the curve. Bars are aggregated in pandas with `histfunc` before both outputs, so the two files show the same numbers; `stack` and `relative` put positives above zero and negatives below, as plotly does. Pies draw the labels outside and the value/percent text inside; plotly's `auto` position picks per slice instead.
+`generate_contour_plot`:
+
+- `x`, `y` and `z` numeric columns: the (x, y) points are pivoted into a grid and `z` is drawn as bands or lines.
+- Omit `z` to get a 2d density contour of the x/y points instead, which needs no value column.
+- `kind`: `filled` (colored bands, the default) or `lines` (contour lines with level labels).
+- `levels`: how many contour levels to draw; `colorscale`: the colormap.
+
+`generate_heatmap_plot`:
+
+- Long format: `x` and `y` category columns and the numeric `z` column; repeated (x, y) pairs are averaged into one cell.
+- `colorscale`: the colormap; `text_auto`: write each cell's value in the cell.
+- Use `generate_imshow_plot` when the data is already a matrix instead of long rows.
+
+`generate_imshow_plot`:
+
+- The CSV is already a matrix: the first column holds the row labels and every other column is numeric.
+- `aspect`: `auto` (cells stretch to fill) or `equal` (square cells, for images).
+- `colorscale` and `text_auto` as for the heatmap; the PNG gets a colorbar like the HTML.
+
+`generate_ternary_plot`:
+
+- `a`, `b`, `c` are three non-negative parts of a whole; each row is normalized by its sum.
+- The `a` corner is at the top, `b` at the bottom-left and `c` at the bottom-right, matching plotly.
+- `kind`: `scatter` (default) or `line` to join the rows in file order; `markers` adds dots to a line.
+- `color`: a column, or one CSS color; `size` (scatter only) and `size_max` scale the points; `hovername` feeds the tooltip.
+
+`generate_log_plot`:
+
+- `kind`: `line` (default) or `scatter`. Both axes are logarithmic by default; set `log_x` or `log_y` to `false` for a semilog plot.
+- The values on a log axis must be positive; non-positive values are rejected instead of silently dropped.
+- `color`, `markers` and `hovername` as for the line and scatter tools.
+
+The HTML and the PNG are built from the same request. matplotlib has native step styles for `hv`/`vh`/`hvh` and the `vhv` staircase is drawn by hand. Splines use scipy (a straight segment below four points) and pass through the remaining points when y has gaps, where plotly breaks the curve. Bars are aggregated in pandas with `histfunc` before both outputs, so the two files show the same numbers; `stack` and `relative` put positives above zero and negatives below, as plotly does. Pies draw the labels outside and the value/percent text inside; plotly's `auto` position picks per slice instead. Heatmaps pivot in pandas once, so both files share the grid. Density contours smooth a 2d histogram with scipy (plotly uses a kernel density estimate), which gives the same shape. The ternary triangle and its grid are drawn by hand because matplotlib has no ternary projection.
 
 PNG export uses matplotlib (Agg backend, no browser needed, so it works inside the Linux sandbox). The interactive HTML is rendered by plotly. Trendlines use statsmodels (or numpy for OLS), and splines use scipy's `make_interp_spline`.
 
-The chart tools share [`output.py`](./src/charts_mcp/output.py): the `out.png`/`out.html` convention, the `image_path`/`html_path` result, the plotly palette, the `color` column-or-CSS-color rule, which rows can be drawn, text-x positions, and the matplotlib frame (title, axes, grid, tick thinning, save and close). The point tools (`scatter`, `bubble`) also share [`points.py`](./src/charts_mcp/tools/points.py), which scales marker areas and draws a categorical, continuous or single-color bubble cloud. A new chart tool only decides which shape to draw into the axes it is given, so the headless-PNG rationale and the file layout live in one place.
+The chart tools share [`output.py`](./src/charts_mcp/output.py): the `out.png`/`out.html` convention, the `image_path`/`html_path` result, the plotly palette, the `color` column-or-CSS-color rule, which rows can be drawn, text-x positions, and the matplotlib frame (title, axes, grid, tick thinning, save and close). The point tools (`scatter`, `bubble`, `ternary`, `log`) also share [`points.py`](./src/charts_mcp/tools/points.py), which scales marker areas and draws a categorical, continuous or single-color point cloud, and the grid tools (`contour`, `heatmap`, `imshow`) share [`grids.py`](./src/charts_mcp/tools/grids.py), which pivots long rows into a matrix, resolves colormap names for both libraries, thins tick labels and draws the cells, colorbar and values. A new chart tool only decides which shape to draw into the axes it is given, so the headless-PNG rationale and the file layout live in one place.
 
 ## Desktop capability
 

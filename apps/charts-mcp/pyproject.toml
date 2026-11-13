@@ -1,7 +1,7 @@
 [project]
 name = "charts-mcp"
 version = "0.1.0"
-description = "Generate charts from datasets (scatter, bubble, line, bar and pie charts) as PNG and HTML"
+description = "Generate charts from datasets (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary and log charts) as PNG and HTML"
 readme = "README.md"
 authors = [
     { name = "Jorge Alonso Vasquez Trujillo", email = "jorgealonsovasquez@hotmail.com" }

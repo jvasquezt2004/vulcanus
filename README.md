@@ -149,7 +149,7 @@ isolation. See the [skill guide](skills/README.md) for the format, lifetime, and
 |---|---|---|
 | [`apps/mcp`](apps/mcp) | Model tools and searchable MCP gateway | Python 3.13, [uv](https://docs.astral.sh/uv/) |
 | [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server | Python 3.13, uv |
-| [`apps/charts-mcp`](apps/charts-mcp) | Chart generation MCP server (scatter, bubble, line, bar and pie charts) | Python 3.13, uv |
+| [`apps/charts-mcp`](apps/charts-mcp) | Chart generation MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary and log charts) | Python 3.13, uv |
 | [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model shared by both servers | Python 3.13, uv |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
 | [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
