@@ -81,12 +81,13 @@ pub(super) fn kind(name: &str, directory: bool) -> &'static str {
         "mp3" | "wav" | "flac" | "ogg" | "oga" | "opus" | "m4a" | "aac" | "wma" | "aiff" => "audio",
         "mp4" | "webm" | "mov" | "mkv" | "m4v" | "ogv" | "avi" => "video",
         "pdf" => "pdf",
+        "html" | "htm" => "html",
         "zip" | "tar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "txz" | "zst" | "7z" | "rar" => {
             "archive"
         }
         "txt" | "md" | "markdown" | "json" | "jsonl" | "csv" | "tsv" | "log" | "yaml" | "yml"
-        | "toml" | "ini" | "xml" | "html" | "css" | "js" | "mjs" | "ts" | "tsx" | "jsx" | "py"
-        | "rs" | "go" | "sh" | "sql" | "srt" | "vtt" | "env" | "lock" => "text",
+        | "toml" | "ini" | "xml" | "css" | "js" | "mjs" | "ts" | "tsx" | "jsx" | "py" | "rs"
+        | "go" | "sh" | "sql" | "srt" | "vtt" | "env" | "lock" => "text",
         _ => "other",
     }
 }
@@ -115,7 +116,8 @@ pub(super) fn mime(name: &str) -> &'static str {
         "mkv" => "video/x-matroska",
         "pdf" => "application/pdf",
         "json" => "application/json",
-        "html" => "text/plain",
+        // HTML is served as a page, but the server sandboxes it: see `HTML_CSP` in server.rs.
+        "html" | "htm" => "text/html; charset=utf-8",
         _ if kind(name, false) == "text" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -149,6 +151,8 @@ mod tests {
         assert_eq!(split_name("Data.TAR.GZ"), ("Data", ".TAR.GZ"));
         assert_eq!(split_name(".env"), (".env", ""));
         assert_eq!(kind("clip.MP3", false), "audio");
-        assert_eq!(mime("index.html"), "text/plain");
+        assert_eq!(kind("report.html", false), "html");
+        assert_eq!(kind("index.HTM", false), "html");
+        assert_eq!(mime("index.html"), "text/html; charset=utf-8");
     }
 }

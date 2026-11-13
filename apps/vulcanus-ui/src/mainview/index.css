@@ -283,6 +283,15 @@
     scale: 1.05;
     rotate: 0deg;
   }
+  /* Wide HTML canvases keep the explorer states but not the hover lift: the page owns the pointer. */
+  .html-slot[data-selected] {
+    outline: 2px solid var(--ring);
+    outline-offset: 10px;
+    border-radius: 6px;
+  }
+  .html-slot[data-cut] .clip-card {
+    opacity: 0.5;
+  }
   .clip-edge {
     position: absolute;
     inset: -8px;

@@ -61,6 +61,12 @@ export function useBoardViewport({ folderKey, ready, onBackgroundClick }: { fold
 		return () => observer.disconnect();
 	}, [fit]);
 
+	// Board content can depend on the panel width (a wide embedded page spans it), so refit once
+	// the new width has been laid out — the observer above still sees the previous content size.
+	React.useEffect(() => {
+		if (width > 0 && !userMoved.current && fittedFor.current !== null) fit();
+	}, [width, fit]);
+
 	/** Zooms by `factor` around a point of the panel (its centre by default). */
 	const zoomAt = React.useCallback((factor: number, cx?: number, cy?: number) => {
 		const vp = viewport.current;

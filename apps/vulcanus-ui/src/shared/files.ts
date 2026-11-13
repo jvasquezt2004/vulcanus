@@ -1,5 +1,5 @@
 /** How the board and viewer treat a file. Decided from the extension by the Rust host. */
-export type FileKind = "folder" | "image" | "audio" | "video" | "pdf" | "text" | "archive" | "other";
+export type FileKind = "folder" | "image" | "audio" | "video" | "pdf" | "html" | "text" | "archive" | "other";
 
 export interface DirEntry {
 	name: string;

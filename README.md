@@ -89,7 +89,9 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
 </table>
 
 - **See results where they're made.** Images show, audio plays, PDFs are readable, and folders open without leaving
-  the window. Plain-text transcripts wrap naturally across the viewer; source-code previews keep syntax highlighting.
+  the window. HTML reports and charts run live in a wide canvas on the board — interactive right away, fullscreen on
+  demand — sandboxed with no network, no storage and no access to the app. Plain-text transcripts wrap naturally
+  across the viewer; source-code previews keep syntax highlighting.
 - **Work like in a file explorer.** Create files with any extension, create folders, rename, cut, copy, paste, move by
   dragging, compress to zip, extract archives. Deleted files go to the system trash, and nothing is ever overwritten.
 - **Honest about the machinery.** The header shows that the MCP is attached and that tool use is auto-approved
@@ -437,7 +439,11 @@ Claude Code runs with a strict desktop MCP configuration, so externally configur
 
 The folder board works like a file explorer: click to select, double-click to open (images, audio, PDF, text and
 video preview in place), drag onto a folder to move, right-click for rename, cut, copy, paste, compress, extract and
-move to trash. Files go to the system trash, and nothing is ever overwritten.
+move to trash. HTML files are the exception: they render live in a full-width canvas above the columns, so a generated
+chart or report is interactive without opening anything. Those pages run in a sandboxed frame with an opaque origin and
+a `sandbox allow-scripts` CSP — inline scripts and styles work, but they get no network, no storage, no same-origin
+reads and no Tauri APIs. A page that pulls a library from a CDN will render partially; **Open with…** in a real browser
+still works for those. Files go to the system trash, and nothing is ever overwritten.
 
 ## Troubleshooting
 

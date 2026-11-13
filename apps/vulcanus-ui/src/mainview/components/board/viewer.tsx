@@ -101,6 +101,8 @@ function Content({ entry, url }: { entry: DirEntry; url: string }) {
 			);
 		case "pdf":
 			return <PdfView url={url} />;
+		case "html":
+			return <HtmlView url={url} name={entry.name} />;
 		case "text":
 			return <TextView url={url} entry={entry} />;
 		default:
@@ -215,6 +217,15 @@ function AudioView({ url }: { url: string }) {
 					</div>
 				</div>
 			</div>
+		</div>
+	);
+}
+
+function HtmlView({ url, name }: { url: string; name: string }) {
+	return (
+		<div className="h-full bg-white">
+			{/* Sandboxed like the board preview: opaque origin, scripts on, no same-origin or network. */}
+			<iframe src={url} title={name} sandbox="allow-scripts" className="size-full border-0" />
 		</div>
 	);
 }
