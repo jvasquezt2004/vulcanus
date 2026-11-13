@@ -73,7 +73,10 @@ class Gateway:
     def rebuild(self):
         self.catalog = Catalog(self.downstreams)
         self.by_server = {d.name: d for d in self.downstreams}
-        self.engine = HybridSearch([e.text for e in self.catalog.entries], self.settings.use_embeddings)
+        searched = getattr(self, "engine", None) is not None and self.engine.warming
+        self.engine = HybridSearch([e.text for e in self.catalog.entries], self.settings.use_embeddings, [e.summary for e in self.catalog.entries])
+        if searched:  # an agent is using this gateway: the new tool list is embedded right away
+            self.engine.warm()
         for name in [n for n in self._state.loaded if n not in self.catalog.by_name]:  # tools that vanished from their server leave the list
             del self._state.loaded[name]
 

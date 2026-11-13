@@ -67,7 +67,9 @@ For protocols before 2026-07-28, `--mode dynamic` adds search results to the cli
 
 For MCP 2026-07-28 and later, all modes use a stable discovery list of `search_tools` and `call_tool`. Search does not change that list or send tool-list notifications; call discovered tools using `call_tool`. Actual downstream catalog changes can update discovery descriptions and generate change notifications. Nested toolkit gateways route hidden tools through the downstream gateway's `call_tool`.
 
-`--top-k`, `--max-loaded`, and `--connect-timeout` tune the gateway; `--no-embeddings` uses keyword search without downloading the embedding model. The config path may also be supplied through `MCP_LAZY_CONFIG`.
+`--top-k`, `--max-loaded`, and `--connect-timeout` tune the gateway; `--no-embeddings` uses keyword search without downloading the embedding model.
+
+Search fuses keywords (BM25 over each tool's name, description and parameters) with meaning (embeddings of its name and description). The embedding model is `intfloat/multilingual-e5-small`, so a request can be in the user's language, not only English. It is a 470 MB download and takes up to about 0.8 GB of memory once loaded. It is loaded in the background when a client lists the tools or searches, not at startup, so a toolkit server sitting behind another gateway never loads it; until it is ready, search uses keywords alone. The config path may also be supplied through `MCP_LAZY_CONFIG`.
 
 A gateway does not automatically relay downstream server instructions or prompts. Connect the memory MCP directly when its always-visible tools and memory protocol are needed.
 

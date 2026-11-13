@@ -14,13 +14,13 @@ The project resolves the shared toolkit from `../../packages/mcp-toolkit`, so re
 
 ## Tools
 
-Every tool builds from a CSV and saves two files: a PNG image and an HTML file for rendering in the UI. Pass the path without an extension and both are written next to it (`out.png`, `out.html`). If the data is not a CSV yet, save it to one first (e.g. with pandas) and pass its path.
+Every tool builds from a CSV and saves an interactive HTML file for rendering in the UI. Pass the path without an extension and it is written next to it (`out.html`). Set `png` to `true` to also get a static image (`out.png`), for an agent that needs to look at the chart or a user who wants an image file; it is off by default. If the data is not a CSV yet, save it to one first (e.g. with pandas) and pass its path.
 
 `generate_scatter_plot`:
 
 - 2d plot by default; add the `z` column for a 3d plot.
 - `color`: either the name of a column to color points by, or a CSS color (e.g. `red`, `#ff8800`) applied to every point.
-- `size`: name of a numeric column that sets each point's area, with `size_max` capping the largest point.
+- `size`: name of a numeric column that sets each point's area, with `size_max` capping the largest point. The area is proportional to the value in both outputs; zero and negative values are not drawn.
 - `hovername`: name of the column shown at the top of every hover tooltip.
 - `trendline`: `ols` (linear) or `lowess` (smooth), 2d only.
 
@@ -71,7 +71,7 @@ Every tool builds from a CSV and saves two files: a PNG image and an HTML file f
 
 `generate_imshow_plot`:
 
-- The CSV is already a matrix: the first column holds the row labels and every other column is numeric.
+- The CSV is already a matrix: the first column holds the row labels and every other column is numeric. Rows are drawn from the top, in file order, so a correlation matrix keeps its diagonal.
 - `aspect`: `auto` (cells stretch to fill) or `equal` (square cells, for images).
 - `colorscale` and `text_auto` as for the heatmap; the PNG gets a colorbar like the HTML.
 
@@ -98,11 +98,11 @@ Every tool builds from a CSV and saves two files: a PNG image and an HTML file f
 
 `generate_2d_histogram_plot`: Bin two numeric columns into a colored grid, counting rows or aggregating a numeric `z` column, with optional normalization and color scale.
 
-The HTML and the PNG are built from the same request. matplotlib has native step styles for `hv`/`vh`/`hvh` and the `vhv` staircase is drawn by hand. Splines use scipy (a straight segment below four points) and pass through the remaining points when y has gaps, where plotly breaks the curve. Bars are aggregated in pandas with `histfunc` before both outputs, so the two files show the same numbers; `stack` and `relative` put positives above zero and negatives below, as plotly does. Pies draw the labels outside and the value/percent text inside; plotly's `auto` position picks per slice instead. Heatmaps pivot in pandas once, so both files share the grid. Density contours smooth a 2d histogram with scipy (plotly uses a kernel density estimate), which gives the same shape. The ternary triangle and its grid are drawn by hand because matplotlib has no ternary projection.
+The HTML and the optional PNG are built from the same request. matplotlib has native step styles for `hv`/`vh`/`hvh` and the `vhv` staircase is drawn by hand. Splines use scipy (a straight segment below four points) and pass through the remaining points when y has gaps, where plotly breaks the curve. Bars are aggregated in pandas with `histfunc` before both outputs, so the two files show the same numbers; `stack` and `relative` put positives above zero and negatives below, as plotly does. Pies draw the labels outside and the value/percent text inside; plotly's `auto` position picks per slice instead. Heatmaps pivot in pandas once, so both files share the grid. Density contours smooth a 2d histogram with scipy (plotly uses a kernel density estimate), which gives the same shape. The ternary triangle and its grid are drawn by hand because matplotlib has no ternary projection.
 
 PNG export uses matplotlib (Agg backend, no browser needed, so it works inside the Linux sandbox). The interactive HTML is rendered by plotly. Trendlines use statsmodels (or numpy for OLS), and splines use scipy's `make_interp_spline`.
 
-The chart tools share [`output.py`](./src/charts_mcp/output.py): the `out.png`/`out.html` convention, the `image_path`/`html_path` result, the plotly palette, the `color` column-or-CSS-color rule, which rows can be drawn, text-x positions, and the matplotlib frame (title, axes, grid, tick thinning, save and close). The point tools (`scatter`, `bubble`, `ternary`, `log`) also share [`points.py`](./src/charts_mcp/tools/points.py), which scales marker areas and draws a categorical, continuous or single-color point cloud, and the grid tools (`contour`, `heatmap`, `imshow`) share [`grids.py`](./src/charts_mcp/tools/grids.py), which pivots long rows into a matrix, resolves colormap names for both libraries, thins tick labels and draws the cells, colorbar and values. A new chart tool only decides which shape to draw into the axes it is given, so the headless-PNG rationale and the file layout live in one place.
+The chart tools share [`output.py`](./src/charts_mcp/output.py): the `dataset`/`out`/`title` arguments every tool takes (`ChartArgs`), the `png` switch, the `out.html`/`out.png` convention and the `html_path`/`image_path` result (`save`), the column checks and their error messages (`require_columns`, `require_numeric`), the plotly palette and one-series-per-color-value grouping, the `color` column-or-CSS-color rule, which rows can be drawn, text-x positions and bar widths, and the matplotlib frame (title, axes, grid, tick thinning, save and close). The point tools (`scatter`, `bubble`, `ternary`, `log`) also share [`points.py`](./src/charts_mcp/tools/points.py), which scales marker areas and draws a categorical, continuous or single-color point cloud, and the grid tools (`contour`, `heatmap`, `imshow`) share [`grids.py`](./src/charts_mcp/tools/grids.py), which pivots long rows into a matrix, resolves colormap names for both libraries, thins tick labels and draws the cells, colorbar and values. A new chart tool only decides which shape to draw into the axes it is given, so the headless-PNG rationale and the file layout live in one place.
 
 ## Desktop capability
 
@@ -124,3 +124,12 @@ For an external MCP client, configure a stdio server:
 The server initially exposes `search_tools` and `call_tool`. Search for something like "generate a line chart", then call `call_tool` with `{"name": "charts__generate_line_plot", "arguments": {...}}`.
 
 See the [guide for adding an MCP server](../../docs/adding-an-mcp-server.md) for the full checklist.
+
+## Develop
+
+```sh
+uv sync
+uv run pytest
+```
+
+The tests run every tool against a small CSV and check that the HTML is always written and the PNG only on request, that a wrong column name is answered with the names that exist, and the cases where the PNG once disagreed with the HTML.

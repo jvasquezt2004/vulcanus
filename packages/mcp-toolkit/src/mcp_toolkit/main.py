@@ -25,6 +25,7 @@ from .tools.base import call_tool
 
 def build_server(gw: Gateway, name: str = "mcp-gateway", instructions: str | None = None) -> Server:
     async def list_tools(ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
+        gw.engine.warm()  # an agent is here and will search; a gateway in front reads the catalog resource instead
         return types.ListToolsResult(tools=gw.visible(gw.state(ctx.session, ctx.protocol_version)))
 
     async def handle_call(ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:

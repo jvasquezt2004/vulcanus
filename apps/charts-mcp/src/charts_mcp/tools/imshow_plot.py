@@ -1,36 +1,35 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
 import pandas as pd
 import plotly.express as px
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import ChartResult, outputs, png
+from ..output import ChartArgs, ChartResult, SAVES, png, save
 from .grids import colormap, draw_matrix
 
 
-class GenerateImshowPlotArgs(BaseModel):
+class GenerateImshowPlotArgs(ChartArgs):
     dataset: Path = Field(
         description="Path to a CSV that is already a matrix: the first column holds the row labels and every other column is one "
         "numeric column of the matrix.",
     )
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/correlation.")
     colorscale: str = Field("Viridis", description="Colormap name, e.g. 'viridis', 'magma', 'Blues' or 'RdBu'.")
     aspect: Literal["auto", "equal"] = Field(
         "auto",
         description="'auto' stretches the cells to fill the plot; 'equal' keeps them square, which suits images.",
     )
     text_auto: bool = Field(False, description="Write each cell's value in the cell.")
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateImshowPlot(Tool[GenerateImshowPlotArgs, ChartResult]):
     name = "generate_imshow_plot"
     description = (
         "Render a CSV that is already a matrix (first column = row labels, remaining columns = numbers) as one colored image, "
-        "like a correlation matrix or a small picture. Use generate_heatmap_plot instead when the data is in long x/y/z format. "
-        "Saves both a PNG image and an HTML file."
+        "like a correlation matrix or a small picture. Use generate_heatmap_plot instead when the data is in long x/y/z format."
+        + SAVES
     )
 
     def run(self, args: GenerateImshowPlotArgs) -> ChartResult:
@@ -48,11 +47,7 @@ class GenerateImshowPlot(Tool[GenerateImshowPlotArgs, ChartResult]):
         wide = wide.astype(float)
         _, scale = colormap(args.colorscale)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(wide, args, scale).write_html(str(html_file))
-        self._draw(wide, args, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(wide, args, scale), partial(self._draw, wide, args))
 
     # ------------------------------------------------------------------ interactive HTML
 
@@ -62,7 +57,7 @@ class GenerateImshowPlot(Tool[GenerateImshowPlotArgs, ChartResult]):
             wide.to_numpy(),
             x=[str(column) for column in wide.columns],
             y=[str(index) for index in wide.index],
-            origin="lower", aspect=args.aspect,
+            aspect=args.aspect,  # rows from the top, as in the file: a correlation matrix keeps its diagonal
             color_continuous_scale=scale,
             text_auto=args.text_auto,
             title=args.title,
@@ -79,4 +74,4 @@ class GenerateImshowPlot(Tool[GenerateImshowPlotArgs, ChartResult]):
         """Draw the static twin of the request into the shared PNG frame."""
         cmap, _ = colormap(args.colorscale)
         with png(png_file, args.title, "", str(wide.index.name or "")) as ax:
-            draw_matrix(ax, wide, cmap, aspect=args.aspect, text_auto=args.text_auto)
+            draw_matrix(ax, wide, cmap, aspect=args.aspect, origin="upper", text_auto=args.text_auto)

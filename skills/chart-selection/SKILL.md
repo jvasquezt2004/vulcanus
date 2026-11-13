@@ -5,7 +5,7 @@ description: Choose and generate charts with the Vulcanus charts capability. Use
 
 # Chart selection
 
-Identify the question, units, data shape and intended audience. Honor an explicitly requested chart; explain a material mismatch and suggest an alternative. Use the chart catalog below to choose a suitable type and subtype. Inspect the data and available tool schema before calling the charts capability: search for the tool with `search_tools`, then invoke it with `call_tool`. The tools take CSV paths and produce PNG and interactive HTML. Use the actual schema for parameters and defaults. If the capability is unavailable, say so and use an available alternative if appropriate.
+Identify the question, units, data shape and intended audience. Honor an explicitly requested chart; explain a material mismatch and suggest an alternative. Use the chart catalog below to choose a suitable type and subtype. Inspect the data and available tool schema before calling the charts capability: search for the tool with `search_tools`, then invoke it with `call_tool`. The tools take CSV paths and produce interactive HTML, which the desktop shows on its board; set `png` to true when you need to look at the chart yourself or the user wants an image file. Use the actual schema for parameters and defaults. If the capability is unavailable, say so and use an available alternative if appropriate.
 
 Label axes, units, groups, aggregation and any normalization. Identify missing values, sampling limitations, transformations, and uncertainty when relevant. Use accessible colors and avoid implying causation from association. Explain consequential choices such as bins, smoothing or aggregation. Preserve the user's data; avoid inventing observations or error intervals.
 
@@ -27,7 +27,7 @@ Label axes, units, groups, aggregation and any normalization. Identify missing v
 - **Ternary** (`generate_ternary_plot`): Compare compositions of three nonnegative components of a whole. Rows are normalized by their sum, so absolute totals are lost; use scatter for samples or lines only for ordered trajectories. Explain component labels and zero-sum exclusions.
 - **Log plot** (`generate_log_plot`): Line or scatter on logarithmic x, y or both axes for positive values spanning orders of magnitude or multiplicative relationships. Semilog uses one log axis; log-log uses both. Equal distances represent equal ratios, not equal differences; zero and negative values cannot be plotted on a log axis. Sort line data first.
 
-For local implementation details and PNG/HTML differences, consult the charts capability's README if available. In particular density contour smoothing and spline gap behavior can differ between outputs. Check the resulting files and report their paths, chart choice and important assumptions.
+For local implementation details and the differences between the HTML and the optional PNG, consult the charts capability's README if available. In particular density contour smoothing and spline gap behavior can differ between outputs. Check the resulting files and report their paths, chart choice and important assumptions.
 
 ## Sources
 

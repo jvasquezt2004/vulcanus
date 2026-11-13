@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -5,21 +6,18 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import COLORS, ChartResult, outputs, plotted_rows, png, resolve_color, x_values
+from ..output import (ChartArgs, ChartResult, SAVES, bar_width, compact_number, plotted_rows, png, require_columns,
+                      require_numeric, resolve_color, save, series_color, x_values)
+from .hists import AGGREGATIONS
 
 BarMode = Literal["group", "stack", "overlay", "relative"]
 Orientation = Literal["v", "h"]
 HistFunc = Literal["sum", "avg", "min", "max"]
 
-# our histfunc names -> pandas aggregation names
-_AGG = {"sum": "sum", "avg": "mean", "min": "min", "max": "max"}
 
-
-class GenerateBarPlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/sales_bars.")
+class GenerateBarPlotArgs(ChartArgs):
     x: str = Field(description="Name of the column for the x axis: the category axis of vertical bars, or the value axis of horizontal ones.")
     y: str = Field(description="Name of the numeric column for the bar length (the y axis, unless the chart is horizontal).")
     color: str | None = Field(None, description="Either the name of a column that draws one bar per value within each category, or a CSS color (e.g. 'red', '#ff8800') applied to every bar.")
@@ -38,15 +36,15 @@ class GenerateBarPlotArgs(BaseModel):
         description="How rows that share a category (and color) are combined before drawing: 'sum', 'avg', 'min' or 'max'.",
     )
     text_auto: bool = Field(False, description="Write each bar's value on the bar.")
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateBarPlot(Tool[GenerateBarPlotArgs, ChartResult]):
     name = "generate_bar_plot"
     description = (
-        "Generate a bar chart from a CSV dataset. Pick how colored series share a category with `barmode` (group, stack, overlay or "
+        "Generate a bar chart from a CSV dataset: compare a value across categories or groups. Pick how colored series share a category with `barmode` (group, stack, overlay or "
         "relative), and flip the bars with `orientation` ('v' or 'h', inferred when omitted). Rows with the same category are combined "
-        "with `histfunc` (sum by default). Saves both a PNG image and an HTML file."
+        "with `histfunc` (sum by default)."
+        + SAVES
     )
 
     def run(self, args: GenerateBarPlotArgs) -> ChartResult:
@@ -56,11 +54,8 @@ class GenerateBarPlot(Tool[GenerateBarPlotArgs, ChartResult]):
         # aggregate ourselves so the HTML and the PNG are drawn from the same numbers
         bars = self._aggregate(df, args, color_column)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(bars, args, color_column, literal_color).write_html(str(html_file))
-        self._draw(bars, args, color_column, literal_color, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(bars, args, color_column, literal_color),
+                    partial(self._draw, bars, args, color_column, literal_color))
 
     @staticmethod
     def _vertical(df: pd.DataFrame, args: GenerateBarPlotArgs) -> bool:
@@ -74,9 +69,9 @@ class GenerateBarPlot(Tool[GenerateBarPlotArgs, ChartResult]):
         return (args.x, args.y) if self._vertical(df, args) else (args.y, args.x)
 
     def _validate(self, df: pd.DataFrame, args: GenerateBarPlotArgs) -> tuple[str | None, str | None]:
+        require_columns(df, args.x, args.y)
         category, value = self._columns(df, args)
-        if not pd.api.types.is_numeric_dtype(df[value]):
-            raise ValueError(f"Column '{value}' must be numeric to set the bar length; got dtype '{df[value].dtype}'")
+        require_numeric(df, value, "set the bar length")
         color_column, literal_color = resolve_color(df, args.color)
         if color_column == category:
             raise ValueError(
@@ -88,7 +83,7 @@ class GenerateBarPlot(Tool[GenerateBarPlotArgs, ChartResult]):
         category, value = self._columns(df, args)
         sub = plotted_rows(df, category, value, color_column)
         keys = [category] + ([color_column] if color_column else [])
-        return sub.groupby(keys, sort=False)[value].agg(_AGG[args.histfunc]).reset_index()
+        return sub.groupby(keys, sort=False)[value].agg(AGGREGATIONS[args.histfunc]).reset_index()
 
     # ------------------------------------------------------------------ interactive HTML
 
@@ -127,35 +122,35 @@ class GenerateBarPlot(Tool[GenerateBarPlotArgs, ChartResult]):
             wide = bars.groupby(category, sort=False)[value].first().to_frame("")
 
         columns = [str(column) for column in wide.columns]
-        colors = [literal_color or COLORS[i % len(COLORS)] for i in range(wide.shape[1])]
+        colors = [series_color(i, literal_color) for i in range(wide.shape[1])]
 
         with png(png_file, args.title, args.x, args.y, category_labels=labels if vertical else None) as ax:
-            containers = self._bars(ax, wide, columns, colors, args.barmode, horizontal=not vertical)
-            if not vertical:
-                ax.set_yticks(wide.index.to_numpy())
-                ax.set_yticklabels([str(column) for column in wide.index])
+            containers = self._bars(ax, wide, columns, colors, args.barmode, bar_width(positions, labels),
+                                    horizontal=not vertical)
+            if labels is not None and not vertical:  # the bars sit at 0..n-1: name them (a numeric axis keeps its own ticks)
+                ax.set_yticks(wide.index.to_numpy(), [labels[int(position)] for position in wide.index])
             if args.text_auto:
                 for container in containers:
-                    ax.bar_label(container, fmt=_number, label_type="edge", fontsize=8, padding=2)
+                    ax.bar_label(container, fmt=compact_number, label_type="edge", fontsize=8, padding=2)
             if color_column:
                 ax.legend(title=color_column)
 
     @staticmethod
-    def _bars(ax, wide: pd.DataFrame, columns: list[str], colors: list[str], barmode: BarMode,
+    def _bars(ax, wide: pd.DataFrame, columns: list[str], colors: list[str], barmode: BarMode, width: float,
               *, horizontal: bool) -> list:
         positions = wide.index.to_numpy(dtype=float)
         lengths = [wide[column].fillna(0).to_numpy(dtype=float) for column in wide.columns]
         count = len(columns)
         containers = []
 
-        def bar(pos, length, *, offset=None, thickness=0.8, **kwargs):
+        def bar(pos, length, *, offset=None, thickness=width, **kwargs):
             if horizontal:
                 return ax.barh(pos, length, left=offset, height=thickness, **kwargs)
             return ax.bar(pos, length, bottom=offset, width=thickness, **kwargs)
 
         match barmode:
             case "group":
-                thickness = 0.8 / count
+                thickness = width / count
                 for i, (length, color) in enumerate(zip(lengths, colors)):
                     containers.append(bar(positions + (i - (count - 1) / 2) * thickness, length,
                                           thickness=thickness, color=color, label=columns[i]))
@@ -173,8 +168,3 @@ class GenerateBarPlot(Tool[GenerateBarPlotArgs, ChartResult]):
                     positive_bottom = positive_bottom + positive
                     negative_bottom = negative_bottom + negative
         return containers
-
-
-def _number(value: float) -> str:
-    """A compact bar label: 1234 becomes 1.234k, 12.5 stays 12.5."""
-    return f"{value / 1000:g}k" if abs(value) >= 1000 else f"{value:g}"

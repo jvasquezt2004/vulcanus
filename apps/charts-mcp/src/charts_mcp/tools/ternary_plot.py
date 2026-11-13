@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -5,9 +6,10 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import COLORS, ChartResult, outputs, plotted_rows, png, resolve_color
+from ..output import (ChartArgs, ChartResult, SAVES, color_groups, plotted_rows, png, require_columns, require_numeric,
+                      resolve_color, save, series_color)
 from .points import draw_points, marker_sizes
 
 # height of the equilateral triangle with a unit base
@@ -15,9 +17,7 @@ _HEIGHT = np.sqrt(3) / 2
 _GRID = (0.2, 0.4, 0.6, 0.8)
 
 
-class GenerateTernaryPlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/votes_ternary.")
+class GenerateTernaryPlotArgs(ChartArgs):
     a: str = Field(description="Name of the numeric column for the top component.")
     b: str = Field(description="Name of the numeric column for the bottom-left component.")
     c: str = Field(description="Name of the numeric column for the bottom-right component.")
@@ -38,7 +38,6 @@ class GenerateTernaryPlotArgs(BaseModel):
     hovername: str | None = Field(
         None, description="Name of the column whose value appears at the top of every tooltip box. Optional, only used in the HTML output."
     )
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateTernaryPlot(Tool[GenerateTernaryPlotArgs, ChartResult]):
@@ -46,40 +45,34 @@ class GenerateTernaryPlot(Tool[GenerateTernaryPlotArgs, ChartResult]):
     description = (
         "Generate a ternary plot from three numeric columns that are parts of a whole (a, b and c, the fractions are "
         "normalized by their sum). Points go at the top (a), bottom-left (b) and bottom-right (c) corners. Supports scatter "
-        "or line, color and point size. Saves both a PNG image and an HTML file."
+        "or line, color and point size."
+        + SAVES
     )
 
     def run(self, args: GenerateTernaryPlotArgs) -> ChartResult:
         df = pd.read_csv(args.dataset)
         color_column, literal_color = self._validate(df, args)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(df, args, color_column, literal_color).write_html(str(html_file))
-        self._draw(df, args, color_column, literal_color, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(df, args, color_column, literal_color),
+                    partial(self._draw, df, args, color_column, literal_color))
 
     # ------------------------------------------------------------------ request checks
 
     @staticmethod
     def _validate(df: pd.DataFrame, args: GenerateTernaryPlotArgs) -> tuple[str | None, str | None]:
-        for column in (args.a, args.b, args.c, args.size, args.hovername):
-            if column is not None and column not in df.columns:
-                raise ValueError(f"Column '{column}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-
-        parts = df[[args.a, args.b, args.c]].dropna()
+        require_columns(df, args.hovername)
         for column in (args.a, args.b, args.c):
-            if not pd.api.types.is_numeric_dtype(df[column]):
-                raise ValueError(f"Column '{column}' must be numeric to place it on a ternary axis; got dtype '{df[column].dtype}'")
+            require_numeric(df, column, "place it on a ternary axis")
+        parts = df[[args.a, args.b, args.c]].dropna()
         if (parts < 0).any().any():
             raise ValueError(f"Columns '{args.a}', '{args.b}' and '{args.c}' must be non-negative")
         if (parts.sum(axis=1) <= 0).any():
             raise ValueError(f"Some rows have '{args.a}' + '{args.b}' + '{args.c}' = 0, so they have no position on the triangle")
 
-        if args.size is not None and not pd.api.types.is_numeric_dtype(df[args.size]):
-            raise ValueError(f"Column '{args.size}' must be numeric to size the points; got dtype '{df[args.size].dtype}'")
-        if args.size is not None and args.kind != "scatter":
-            raise ValueError("size only applies to kind='scatter'; use markers or a color column for a line chart")
+        if args.size is not None:
+            require_numeric(df, args.size, "size the points")
+            if args.kind != "scatter":
+                raise ValueError("size only applies to kind='scatter'; use markers or a color column for a line chart")
 
         return resolve_color(df, args.color)
 
@@ -152,10 +145,9 @@ class GenerateTernaryPlot(Tool[GenerateTernaryPlotArgs, ChartResult]):
     @staticmethod
     def _lines(ax, sub: pd.DataFrame, args: GenerateTernaryPlotArgs,
                color_column: str | None, literal_color: str | None) -> None:
-        groups = [("", sub)] if not color_column else list(sub.groupby(color_column, sort=False))
-        for i, (label, frame) in enumerate(groups):
-            ax.plot(frame["_x"], frame["_y"], color=literal_color or COLORS[i % len(COLORS)],
+        for i, (label, frame) in enumerate(color_groups(sub, color_column)):
+            ax.plot(frame["_x"], frame["_y"], color=series_color(i, literal_color),
                     linewidth=1.8, marker="o" if args.markers else None, markersize=4,
-                    label=str(label) or None, zorder=2)
+                    label=label or None, zorder=2)
         if color_column:
             ax.legend(title=color_column)

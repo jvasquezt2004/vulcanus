@@ -7,7 +7,7 @@ from typing import Protocol
 import numpy as np
 
 log = logging.getLogger("vulcanus_mcp")
-MODEL = "sentence-transformers/all-MiniLM-L6-v2"  # the one the tool search already downloads
+MODEL = "sentence-transformers/all-MiniLM-L6-v2"  # stored memories are embedded with it: changing it means embedding them again
 
 
 class Embedder(Protocol):

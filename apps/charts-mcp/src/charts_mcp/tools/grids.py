@@ -38,11 +38,12 @@ def thin(labels, most: int = 12) -> tuple[list[int], list[str]]:
     return list(range(0, len(labels), every)), [str(label) for label in labels[::every]]
 
 
-def draw_matrix(ax: Axes, wide: pd.DataFrame, cmap: Colormap, *, aspect: str = "auto", text_auto: bool = False,
-                colorbar: bool = True, label: str | None = None) -> None:
-    """Draw a matrix as an image with its row/column labels, an optional colorbar and optional cell values."""
+def draw_matrix(ax: Axes, wide: pd.DataFrame, cmap: Colormap, *, aspect: str = "auto", origin: str = "lower",
+                text_auto: bool = False, colorbar: bool = True, label: str | None = None) -> None:
+    """Draw a matrix as an image with its row/column labels, an optional colorbar and optional cell values.
+    `origin` says where the first row goes: 'lower' like the y axis of a chart, 'upper' like a table or a picture."""
     data = wide.to_numpy(dtype=float)
-    image = ax.imshow(data, aspect=aspect, origin="lower", cmap=cmap)
+    image = ax.imshow(data, aspect=aspect, origin=origin, cmap=cmap)
     ax.grid(False)
 
     x_positions, x_labels = thin(wide.columns)

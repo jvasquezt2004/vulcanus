@@ -51,7 +51,7 @@ uv run vulcanus          # from this folder, with a project environment
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--no-embeddings` | off | Search tools with BM25 only. Skips the search-model download |
+| `--no-embeddings` | off | Search tools with BM25 only. Skips the search-model download (470 MB, multilingual) |
 | `--mode dynamic\|proxy\|both` | `both` | How found tools reach older MCP clients. MCP 2026-07-28 and later use `call_tool` in every mode |
 | `--top-k N` | 5 | Tools a search returns |
 | `--max-loaded N` | 12 | Maximum tools dynamically exposed to older MCP clients |

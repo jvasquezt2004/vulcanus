@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -6,16 +7,14 @@ import pandas as pd
 import plotly.express as px
 from matplotlib.patches import Patch
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import COLORS, ChartResult, outputs, plotted_rows, png, resolve_color
+from ..output import ChartArgs, ChartResult, SAVES, plotted_rows, png, require_columns, require_numeric, resolve_color, save, series_color
 
 Points = Literal["all", "outliers", "suspectedoutliers", "none"]
 
 
-class GenerateBoxPlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/salary_boxes.")
+class GenerateBoxPlotArgs(ChartArgs):
     y: str = Field(description="Name of the numeric column whose distribution each box shows.")
     x: str | None = Field(
         None,
@@ -33,36 +32,30 @@ class GenerateBoxPlotArgs(BaseModel):
     notched: bool = Field(False, description="Draw a notch around the median, which shows the confidence interval.")
     boxmean: bool = Field(False, description="Mark the mean with a dashed line inside each box.")
     log: bool = Field(False, description="Put the value axis on a logarithmic scale; the values must be positive.")
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateBoxPlot(Tool[GenerateBoxPlotArgs, ChartResult]):
     name = "generate_box_plot"
     description = (
-        "Generate a box plot from a CSV dataset: the five-number summary and outliers of a numeric column, optionally one box "
+        "Generate a box plot from a CSV dataset, to compare the spread of groups: the median, quartiles and outliers of a numeric column, optionally one box "
         "per category (x) and split or colored by a second column (color). Supports horizontal boxes, notches, mean markers "
-        "and showing all points. Saves both a PNG image and an HTML file."
+        "and showing all points."
+        + SAVES
     )
 
     def run(self, args: GenerateBoxPlotArgs) -> ChartResult:
         df = pd.read_csv(args.dataset)
         color_column, literal_color = self._validate(df, args)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(df, args, color_column, literal_color).write_html(str(html_file))
-        self._draw(df, args, color_column, literal_color, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(df, args, color_column, literal_color),
+                    partial(self._draw, df, args, color_column, literal_color))
 
     # ------------------------------------------------------------------ request checks
 
     @staticmethod
     def _validate(df: pd.DataFrame, args: GenerateBoxPlotArgs) -> tuple[str | None, str | None]:
-        for column in (args.y, args.x):
-            if column is not None and column not in df.columns:
-                raise ValueError(f"Column '{column}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-        if not pd.api.types.is_numeric_dtype(df[args.y]):
-            raise ValueError(f"Column '{args.y}' must be numeric to summarize it with a box; got dtype '{df[args.y].dtype}'")
+        require_columns(df, args.x)
+        require_numeric(df, args.y, "summarize it with a box")
 
         color_column, literal_color = resolve_color(df, args.color)
         if args.log and (df[args.y].dropna() <= 0).any():
@@ -114,7 +107,7 @@ class GenerateBoxPlot(Tool[GenerateBoxPlotArgs, ChartResult]):
                 showmeans=args.boxmean, meanline=args.boxmean,
                 meanprops={"linestyle": "--", "color": "black"},
                 showfliers=args.points in ("outliers", "suspectedoutliers"),
-                vert=vertical, manage_ticks=False,
+                orientation="vertical" if vertical else "horizontal", manage_ticks=False,
             )
 
             colors = [color for _, _, color in entries]
@@ -145,19 +138,19 @@ class GenerateBoxPlot(Tool[GenerateBoxPlotArgs, ChartResult]):
 
         if args.x is None:
             if not color_column:
-                return [(0.0, values_of(sub), literal_color or COLORS[0])], [], [], 0.8
+                return [(0.0, values_of(sub), series_color(0, literal_color))], [], [], 0.8
             names = list(pd.unique(sub[color_column]))
-            entries = [(float(i), values_of(sub[sub[color_column] == name]), literal_color or COLORS[i % len(COLORS)])
+            entries = [(float(i), values_of(sub[sub[color_column] == name]), series_color(i, literal_color))
                        for i, name in enumerate(names)]
-            legend = [(str(name), literal_color or COLORS[i % len(COLORS)]) for i, name in enumerate(names)]
+            legend = [(str(name), series_color(i, literal_color)) for i, name in enumerate(names)]
             return entries, [str(name) for name in names], legend, 0.8
 
         categories = [str(name) for name in pd.unique(sub[args.x])]
         if color_column is None or color_column == args.x:
             entries = [(float(i), values_of(sub[sub[args.x] == name]),
-                        literal_color or (COLORS[0] if color_column is None else COLORS[i % len(COLORS)]))
+                        series_color(0 if color_column is None else i, literal_color))
                        for i, name in enumerate(pd.unique(sub[args.x]))]
-            legend = [] if color_column is None else [(str(name), COLORS[i % len(COLORS)])
+            legend = [] if color_column is None else [(str(name), series_color(i))
                                                       for i, name in enumerate(pd.unique(sub[args.x]))]
             return entries, categories, legend, 0.8
 
@@ -171,8 +164,8 @@ class GenerateBoxPlot(Tool[GenerateBoxPlotArgs, ChartResult]):
                 if values.empty:
                     continue
                 entries.append((i + (j - (len(shades) - 1) / 2) * each, values_of(values),
-                                literal_color or COLORS[j % len(COLORS)]))
-        legend = [(str(shade), literal_color or COLORS[j % len(COLORS)]) for j, shade in enumerate(shades)]
+                                series_color(j, literal_color)))
+        legend = [(str(shade), series_color(j, literal_color)) for j, shade in enumerate(shades)]
         return entries, categories, legend, each
 
     @staticmethod

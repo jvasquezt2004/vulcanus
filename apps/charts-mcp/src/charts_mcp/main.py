@@ -17,14 +17,17 @@ from .tools.scatter_plot import GenerateScatterPlot
 from .tools.ternary_plot import GenerateTernaryPlot
 
 
+TOOLS = [GenerateScatterPlot(), GenerateBubblePlot(), GenerateLinePlot(),
+         GenerateBarPlot(), GeneratePiePlot(), GenerateContourPlot(),
+         GenerateHeatmapPlot(), GenerateImshowPlot(), GenerateTernaryPlot(),
+         GenerateLogPlot(), GenerateErrorBarPlot(), GenerateBoxPlot(),
+         GenerateHistogramPlot(), GenerateDistplot(), GenerateHist2dPlot()]
+
+
 def main() -> None:
     run_server(
         name="charts",
-        tools=[GenerateScatterPlot(), GenerateBubblePlot(), GenerateLinePlot(),
-               GenerateBarPlot(), GeneratePiePlot(), GenerateContourPlot(),
-               GenerateHeatmapPlot(), GenerateImshowPlot(), GenerateTernaryPlot(),
-               GenerateLogPlot(), GenerateErrorBarPlot(), GenerateBoxPlot(),
-               GenerateHistogramPlot(), GenerateDistplot(), GenerateHist2dPlot()],
+        tools=TOOLS,
         instructions=(
             "Tools for generating charts from datasets. You can make 2d and 3d scatter plots and bubble charts, line charts "
             "(line, spline, step, area and stacked area), bar charts (grouped, stacked, overlay, relative, vertical and horizontal), "

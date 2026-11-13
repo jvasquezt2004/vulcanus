@@ -1,9 +1,14 @@
 """Binning, normalization and bar drawing shared by the histogram and distplot tools."""
 
+from typing import Literal
+
 import numpy as np
 from matplotlib.axes import Axes
 
-HISTNORMS = ("count", "percent", "probability", "density", "probability density")
+HistNorm = Literal["count", "percent", "probability", "density", "probability density"]
+
+# histfunc names -> pandas aggregation names ('count' is not here: counting needs no value column)
+AGGREGATIONS = {"sum": "sum", "avg": "mean", "min": "min", "max": "max"}
 
 
 def bin_edges(values, bins: int) -> np.ndarray:
@@ -77,7 +82,7 @@ def draw_bars(ax: Axes, edges: np.ndarray, series: list[tuple[str | None, np.nda
             bottom = np.zeros_like(centers)
             for label, heights, color in series:
                 containers.append(bar(centers, heights, bottom=bottom, color=color, label=label))
-                bottom = bottom + heights
+                bottom = bottom + np.nan_to_num(heights)  # an empty bin (avg/min/max have no value there) adds nothing
         case _:  # group
             each = width / max(count, 1)
             for i, (label, heights, color) in enumerate(series):
