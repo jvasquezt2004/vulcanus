@@ -1,6 +1,6 @@
 # Charts MCP
 
-A standalone, local stdio MCP server that generates charts from datasets. It exposes two tools: `generate_scatter_plot` (2d and 3d scatter plots) and `generate_line_plot` (line, spline, step, area and stacked area charts), served through a searchable gateway (`search_tools` / `call_tool`) by the shared [mcp-toolkit](../../packages/mcp-toolkit).
+A standalone, local stdio MCP server that generates charts from datasets. It exposes five tools: `generate_scatter_plot` (2d and 3d scatter plots), `generate_bubble_plot` (2d and 3d bubbles), `generate_line_plot` (line, spline, step, area and stacked area charts), `generate_bar_plot` (grouped, stacked, overlay, relative, vertical and horizontal) and `generate_pie_plot` (pie and donut), served through a searchable gateway (`search_tools` / `call_tool`) by the shared [mcp-toolkit](../../packages/mcp-toolkit).
 
 ## Run
 
@@ -14,15 +14,22 @@ The project resolves the shared toolkit from `../../packages/mcp-toolkit`, so re
 
 ## Tools
 
-Both tools build from a CSV and save two files: a PNG image and an HTML file for rendering in the UI. Pass the path without an extension and both are written next to it (`out.png`, `out.html`). If the data is not a CSV yet, save it to one first (e.g. with pandas) and pass its path.
+Every tool builds from a CSV and saves two files: a PNG image and an HTML file for rendering in the UI. Pass the path without an extension and both are written next to it (`out.png`, `out.html`). If the data is not a CSV yet, save it to one first (e.g. with pandas) and pass its path.
 
 `generate_scatter_plot`:
 
 - 2d plot by default; add the `z` column for a 3d plot.
 - `color`: either the name of a column to color points by, or a CSS color (e.g. `red`, `#ff8800`) applied to every point.
-- `size`: name of a numeric column that sets each point's area.
+- `size`: name of a numeric column that sets each point's area, with `size_max` capping the largest point.
 - `hovername`: name of the column shown at the top of every hover tooltip.
 - `trendline`: `ols` (linear) or `lowess` (smooth), 2d only.
+
+`generate_bubble_plot`:
+
+- `size` is required: the numeric column that sets each bubble's area, with `size_max` (default 20) capping the largest bubble.
+- 2d by default; add the `z` column for 3d bubbles.
+- `color`: a column (a category, or a numeric scale that gets a colorbar) or one CSS color.
+- A bubble chart is a scatter plot with the size column required and prominent; use `generate_scatter_plot` when size is only secondary.
 
 `generate_line_plot`:
 
@@ -33,11 +40,27 @@ Both tools build from a CSV and save two files: a PNG image and an HTML file for
 - `markers`, `dash`, `width`, `connectgaps`: points on the line, dash pattern, thickness, and bridging missing y values.
 - Rows are joined in file order, matching plotly (it does not reorder either), so sort the CSV first if it is not already ordered.
 
-The HTML and the PNG are built from the same request. matplotlib has native step styles for `hv`/`vh`/`hvh` and the `vhv` staircase is drawn by hand. Splines use scipy (a straight segment below four points) and pass through the remaining points when y has gaps, where plotly breaks the curve.
+`generate_bar_plot`:
+
+- `barmode`: `group` (bars side by side, the default), `stack`, `overlay` (drawn over each other) or `relative` (like stack, with negative values below zero).
+- `orientation`: `v` or `h`, inferred from the column types when omitted. Horizontal bars follow plotly's convention: `x` is the value axis and `y` the category axis.
+- `histfunc`: how rows that share a category (and color) are combined: `sum` (default), `avg`, `min` or `max`.
+- `text_auto`: write each bar's value on the bar.
+- `color`: a column to draw one bar per value within each category, or one CSS color.
+
+`generate_pie_plot`:
+
+- `hole`: 0 for a pie, up to 0.95 for a donut.
+- `pull`: how far every slice is separated from the centre, as a fraction of the radius.
+- `textinfo`: `label`, `percent`, `value`, any `+` combination of them, or `none`; `textposition`: `inside`, `outside`, `auto` or `none`.
+- `sort`: largest slice first (the default) or CSV order.
+- `color`: a column that groups slices by color (defaults to `names`, so each slice gets its own), or one CSS color.
+
+The HTML and the PNG are built from the same request. matplotlib has native step styles for `hv`/`vh`/`hvh` and the `vhv` staircase is drawn by hand. Splines use scipy (a straight segment below four points) and pass through the remaining points when y has gaps, where plotly breaks the curve. Bars are aggregated in pandas with `histfunc` before both outputs, so the two files show the same numbers; `stack` and `relative` put positives above zero and negatives below, as plotly does. Pies draw the labels outside and the value/percent text inside; plotly's `auto` position picks per slice instead.
 
 PNG export uses matplotlib (Agg backend, no browser needed, so it works inside the Linux sandbox). The interactive HTML is rendered by plotly. Trendlines use statsmodels (or numpy for OLS), and splines use scipy's `make_interp_spline`.
 
-Both tools share [`output.py`](./src/charts_mcp/output.py): the `out.png`/`out.html` convention, the `image_path`/`html_path` result, the plotly palette, the `color` column-or-CSS-color rule, which rows can be drawn, text-x positions, and the matplotlib frame (title, axes, grid, tick thinning, save and close). A new chart tool only decides which shape to draw into the axes it is given, so the headless-PNG rationale and the file layout live in one place.
+The chart tools share [`output.py`](./src/charts_mcp/output.py): the `out.png`/`out.html` convention, the `image_path`/`html_path` result, the plotly palette, the `color` column-or-CSS-color rule, which rows can be drawn, text-x positions, and the matplotlib frame (title, axes, grid, tick thinning, save and close). The point tools (`scatter`, `bubble`) also share [`points.py`](./src/charts_mcp/tools/points.py), which scales marker areas and draws a categorical, continuous or single-color bubble cloud. A new chart tool only decides which shape to draw into the axes it is given, so the headless-PNG rationale and the file layout live in one place.
 
 ## Desktop capability
 

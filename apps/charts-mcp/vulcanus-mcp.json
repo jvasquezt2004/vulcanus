@@ -1,6 +1,6 @@
 {
   "id": "charts",
   "name": "Chart generation",
-  "description": "Generate charts from datasets (scatter plots, 2d and 3d; line charts).",
+  "description": "Generate charts from datasets (scatter, bubble, line, bar and pie charts).",
   "command": "charts-mcp"
 }
