@@ -11,8 +11,6 @@ class CallArgs(BaseModel):
     arguments: dict = Field(default_factory=dict, description="Arguments as described by search_tools")
 
 
-
-
 def coerce(entry: Entry, arguments: dict) -> dict:
     """Small models send numbers and booleans as strings: fix what the tool's schema makes unambiguous."""
     kinds = {n: t for n, t, _, _ in entry.params}

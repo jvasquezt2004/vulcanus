@@ -42,6 +42,23 @@ if __name__ == "__main__":
 
 `setup()` is optional and runs once before the first invocation; `run()` receives validated arguments. Set `heavy = True` to serialize heavy tool calls in that process. Tools can use `report_progress(done, total, message)` during execution. `run_server` accepts optional `argv` and `instructions` arguments.
 
+## Command line
+
+A server built with `run_server` is also a command line for its tools. With no command it serves MCP; with one it runs it and exits:
+
+```sh
+weather list                                          # the tools, one line each
+weather convert_temperature --help                    # one flag per argument
+weather convert_temperature --celsius 21              # the result, as one line of JSON
+weather convert_temperature --json '{"celsius": 21}'  # or every argument as one object
+```
+
+Flags are derived from the argument model (`audio_file` becomes `--audio-file`, a boolean becomes `--flag`/`--no-flag`, a list takes several values) and validated by it. Exit code 0 means done, 1 that the tool failed, 2 that it was called wrongly; the reason and any `report_progress` messages go to stderr. `run_server(..., commands={"name": ("what it does", function)})` adds commands of the server's own next to its tools.
+
+Use it for batches and pipelines from a shell. Each command is a new process, so nothing a running server keeps between calls (a loaded model, a cached result) is reused.
+
+For a CLI-only entry point, call `run_cli(name, tools, sys.argv[1:])` and exit with its returned status. Empty arguments and `--help` print CLI help. See the [CLI capability guide](../../docs/adding-a-cli.md) to connect it to the desktop and add a skill.
+
 ## Standalone gateway
 
 Create a configuration file with local stdio and/or streamable HTTP servers:
@@ -67,7 +84,9 @@ For protocols before 2026-07-28, `--mode dynamic` adds search results to the cli
 
 For MCP 2026-07-28 and later, all modes use a stable discovery list of `search_tools` and `call_tool`. Search does not change that list or send tool-list notifications; call discovered tools using `call_tool`. Actual downstream catalog changes can update discovery descriptions and generate change notifications. Nested toolkit gateways route hidden tools through the downstream gateway's `call_tool`.
 
-`--top-k`, `--max-loaded`, and `--connect-timeout` tune the gateway; `--no-embeddings` uses keyword search without downloading the embedding model. The config path may also be supplied through `MCP_LAZY_CONFIG`.
+`--top-k`, `--max-loaded`, and `--connect-timeout` tune the gateway; `--no-embeddings` uses keyword search without downloading the embedding model.
+
+Search fuses keywords (BM25 over each tool's name, description and parameters) with meaning (embeddings of its name and description). The embedding model is `intfloat/multilingual-e5-small`, so a request can be in the user's language, not only English. It is a 470 MB download and takes up to about 0.8 GB of memory once loaded. It is loaded in the background when a client lists the tools or searches, not at startup, so a toolkit server sitting behind another gateway never loads it; until it is ready, search uses keywords alone. The config path may also be supplied through `MCP_LAZY_CONFIG`.
 
 A gateway does not automatically relay downstream server instructions or prompts. Connect the memory MCP directly when its always-visible tools and memory protocol are needed.
 

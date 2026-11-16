@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -5,16 +6,14 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 from statsmodels.nonparametric.smoothers_lowess import lowess
 
-from ..output import COLORS, ChartResult, outputs, plotted_rows, png, resolve_color
-from .points import draw_points, marker_sizes
+from ..output import ChartArgs, ChartResult, SAVES, color_groups, plotted_rows, png, require_columns, resolve_color, save, series_color
+from .points import continuous, draw_points, marker_sizes
 
 
-class GenerateScatterPlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/sales_scatter.")
+class GenerateScatterPlotArgs(ChartArgs):
     x: str = Field(description="Name of the column to use for the x axis.")
     y: str = Field(description="Name of the column to use for the y axis.")
     z: str | None = Field(None, description="Name of the column to use for the z axis. Add it to render a 3d scatter plot.")
@@ -23,14 +22,14 @@ class GenerateScatterPlotArgs(BaseModel):
     size_max: float = Field(20, gt=0, le=500, description="Only used with size: width, in pixels, of the largest point.")
     hovername: str | None = Field(None, description="Name of the column whose value appears at the top of every tooltip box when hovering. Optional, only used in the HTML output.")
     trendline: Literal["ols", "lowess"] | None = Field(None, description="Statistical best fit line, only for 2d plots: 'ols' for a linear fit or 'lowess' for a smooth local one.")
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateScatterPlot(Tool[GenerateScatterPlotArgs, ChartResult]):
     name = "generate_scatter_plot"
     description = (
-        "Generate a scatter plot from a CSV dataset. If the data is not a CSV yet, save it to one first (e.g. with pandas), then pass its path. "
-        "Add the z axis column to get a 3d plot. Saves both a PNG image and an HTML file."
+        "Generate a scatter plot from a CSV dataset: the relationship or correlation between two numeric columns, with its clusters and outliers. If the data is not a CSV yet, save it to one first (e.g. with pandas), then pass its path. "
+        "Add the z axis column to get a 3d plot."
+        + SAVES
     )
 
     def run(self, args: GenerateScatterPlotArgs) -> ChartResult:
@@ -39,10 +38,7 @@ class GenerateScatterPlot(Tool[GenerateScatterPlotArgs, ChartResult]):
 
         df = pd.read_csv(args.dataset)
 
-        for column in (args.x, args.y, args.z, args.size, args.hovername):
-            if column is not None and column not in df.columns:
-                raise ValueError(f"Column '{column}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-
+        require_columns(df, args.x, args.y, args.z, args.size, args.hovername)
         color_column, literal_color = resolve_color(df, args.color)
 
         common = {
@@ -62,11 +58,7 @@ class GenerateScatterPlot(Tool[GenerateScatterPlotArgs, ChartResult]):
         if literal_color:
             fig.update_traces(marker={"color": literal_color})
 
-        png_file, html_file = outputs(args.out)
-        fig.write_html(str(html_file))
-        self._draw(df, args, color_column, literal_color, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, fig, partial(self._draw, df, args, color_column, literal_color))
 
     # ------------------------------------------------------------------ the PNG twin
     # The same request drawn with matplotlib; the frame, the axes and the file are output.py's.
@@ -86,14 +78,15 @@ class GenerateScatterPlot(Tool[GenerateScatterPlotArgs, ChartResult]):
                 self._trendline(ax, sub, args, color_column)
 
     def _trendline(self, ax, sub: pd.DataFrame, args: GenerateScatterPlotArgs, color_column: str | None) -> None:
-        groups = [(None, sub)] if not color_column else list(sub.groupby(color_column, sort=True))
-        for i, (group, frame) in enumerate(groups):
+        # one line per legend group, as the points are drawn; a color scale has no groups, so it gets one line for all
+        grouped = color_column is not None and not continuous(sub[color_column])
+        for i, (group, frame) in enumerate(color_groups(sub, color_column if grouped else None, sort=True)):
             frame = frame.sort_values(args.x)
             if len(frame) < 3:
                 continue
             x = frame[args.x].to_numpy(dtype=float)
             y = frame[args.y].to_numpy(dtype=float)
-            color = COLORS[i % len(COLORS)] if group is not None else "#333333"
+            color = series_color(i) if grouped else "#333333"
             if args.trendline == "ols":
                 slope, intercept = np.polyfit(x, y, 1)
                 xs = np.linspace(x.min(), x.max(), 100)
@@ -102,6 +95,6 @@ class GenerateScatterPlot(Tool[GenerateScatterPlotArgs, ChartResult]):
                 smooth = lowess(y, x, frac=2 / 3, return_sorted=True)
                 xs, ys = smooth[:, 0], smooth[:, 1]
             ax.plot(xs, ys, color=color, linestyle="--", linewidth=1.8, alpha=0.9,
-                    label=f"{args.trendline}: {group}" if group is not None else args.trendline)
-        if color_column:
+                    label=f"{args.trendline}: {group}" if grouped else args.trendline)
+        if grouped:
             ax.legend(loc="best", frameon=True)

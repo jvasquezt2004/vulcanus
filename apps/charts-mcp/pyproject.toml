@@ -1,7 +1,7 @@
 [project]
 name = "charts-mcp"
 version = "0.1.0"
-description = "Generate charts from datasets (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary and log charts) as PNG and HTML"
+description = "Generate charts from datasets (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) as PNG and HTML"
 readme = "README.md"
 authors = [
     { name = "Jorge Alonso Vasquez Trujillo", email = "jorgealonsovasquez@hotmail.com" }
@@ -19,6 +19,7 @@ dependencies = [
 
 [project.scripts]
 charts-mcp = "charts_mcp.main:main"
+charts = "charts_mcp.main:cli_main"
 
 [tool.uv.sources]
 mcp-toolkit = { path = "../../packages/mcp-toolkit", editable = true }
@@ -26,3 +27,8 @@ mcp-toolkit = { path = "../../packages/mcp-toolkit", editable = true }
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

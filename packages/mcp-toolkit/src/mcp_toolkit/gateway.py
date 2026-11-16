@@ -31,9 +31,13 @@ def text_result(text: str, error: bool = False) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=error)
 
 
+def problems(tool: str, e: ValidationError) -> str:
+    """What is wrong with the arguments, one clause per field, for whoever sent them."""
+    return f"Invalid arguments for {tool}: " + "; ".join(f"{'.'.join(map(str, err['loc'])) or 'arguments'}: {err['msg']}" for err in e.errors())
+
+
 def invalid_arguments(tool: str, e: ValidationError) -> types.CallToolResult:
-    problems = "; ".join(f"{'.'.join(map(str, err['loc'])) or 'arguments'}: {err['msg']}" for err in e.errors())
-    return text_result(f"Invalid arguments for {tool}: {problems}", error=True)
+    return text_result(problems(tool, e), error=True)
 
 
 def describe(e: Entry) -> str:
@@ -73,7 +77,10 @@ class Gateway:
     def rebuild(self):
         self.catalog = Catalog(self.downstreams)
         self.by_server = {d.name: d for d in self.downstreams}
-        self.engine = HybridSearch([e.text for e in self.catalog.entries], self.settings.use_embeddings)
+        searched = getattr(self, "engine", None) is not None and self.engine.warming
+        self.engine = HybridSearch([e.text for e in self.catalog.entries], self.settings.use_embeddings, [e.summary for e in self.catalog.entries])
+        if searched:  # an agent is using this gateway: the new tool list is embedded right away
+            self.engine.warm()
         for name in [n for n in self._state.loaded if n not in self.catalog.by_name]:  # tools that vanished from their server leave the list
             del self._state.loaded[name]
 

@@ -149,7 +149,7 @@ isolation. See the [skill guide](skills/README.md) for the format, lifetime, and
 |---|---|---|
 | [`apps/mcp`](apps/mcp) | Model tools and searchable MCP gateway | Python 3.13, [uv](https://docs.astral.sh/uv/) |
 | [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server | Python 3.13, uv |
-| [`apps/charts-mcp`](apps/charts-mcp) | Chart generation MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary and log charts) | Python 3.13, uv |
+| [`apps/charts-mcp`](apps/charts-mcp) | Chart CLI and optional MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) | Python 3.13, uv |
 | [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model shared by both servers | Python 3.13, uv |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
 | [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
@@ -434,7 +434,8 @@ On macOS/Windows, this Linux sandbox is unavailable; existing execution behavior
    agent starts a new chat.
 4. Ask for something. Files the agent creates drop onto the board, marked NEW.
 5. Use **Capability settings** in the chat header to enable or disable discovered capabilities. Changes apply on the
-   next turn; changing them starts a new Codex session without the previous conversation context.
+   next turn. Changing CLI capabilities or skills starts a fresh session for every harness; MCP changes do so for Codex.
+   Previous messages stay visible, but the new session starts without earlier conversation context.
 
 The switches control capabilities discovered by the desktop, not arbitrary MCP servers configured in each harness.
 Claude Code runs with a strict desktop MCP configuration, so externally configured Claude MCPs are not attached.
@@ -459,7 +460,9 @@ still works for those. Files go to the system trash, and nothing is ever overwri
 
 ## Develop
 
-To add a tool or create another MCP project, follow the [MCP development guide](docs/adding-an-mcp-server.md).
+For independent file operations and scriptable library environments, follow the [CLI capability guide](docs/adding-a-cli.md).
+For live sessions, loaded models or shared in-memory results, follow the [MCP development guide](docs/adding-an-mcp-server.md).
+The desktop uses charts through its CLI and the chart-selection skill; the chart MCP entry point remains available for external clients.
 
 ```bash
 # MCP
@@ -495,7 +498,7 @@ bun install
 apps/
   mcp/        Python package `vulcanus`: models and MCP gateway (uv project)
   memory-mcp/ Independent long-term memory MCP (uv project)
-  charts-mcp/ Chart generation MCP server (uv project)
+  charts-mcp/ Chart CLI and optional MCP server (uv project)
   vulcanus-ui/ Rust/Tauri desktop app
     src-tauri/      native host, agent adapters, SQLite, filesystem, file server
     src/mainview/   React chat, folder board, viewers

@@ -1,7 +1,7 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
-    // Bundle every capability manifest, never server executables or a fixed server list.
+    // Bundle every capability manifest, never executables or a fixed capability list.
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let apps = root.join("../..");
     let target = root.join("mcp-capabilities");
@@ -15,16 +15,19 @@ fn main() {
             fs::remove_file(path).expect("Cannot remove stale bundled capability");
         }
     }
-    for entry in fs::read_dir(&apps).expect("Cannot discover MCP projects") {
+    for entry in fs::read_dir(&apps).expect("Cannot discover capability projects") {
         let entry = entry.unwrap();
-        let manifest = entry.path().join("vulcanus-mcp.json");
+        let mut manifest = entry.path().join("vulcanus-capability.json");
+        if !manifest.is_file() {
+            manifest = entry.path().join("vulcanus-mcp.json");
+        }
         if manifest.is_file() {
             println!("cargo:rerun-if-changed={}", manifest.display());
             fs::copy(
                 &manifest,
                 target.join(entry.file_name()).with_extension("json"),
             )
-            .expect("Cannot bundle MCP capability manifest");
+            .expect("Cannot bundle capability manifest");
         }
     }
     tauri_build::build()

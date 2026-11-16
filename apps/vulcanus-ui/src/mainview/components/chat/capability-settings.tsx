@@ -79,14 +79,14 @@ export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, 
 			<DialogContent className="flex max-h-[min(80vh,42rem)] flex-col sm:max-w-xl">
 				<DialogHeader>
 					<DialogTitle>Capabilities and skills</DialogTitle>
-					<DialogDescription>Changes apply on the next turn. Changing skills starts a fresh harness session; changing MCP capabilities does so for Codex. Previous messages stay visible, but the new session starts without earlier conversation context.</DialogDescription>
+					<DialogDescription>Changes apply on the next turn. Changing skills or CLI capabilities starts a fresh harness session; changing MCP capabilities does so for Codex. Previous messages stay visible, but the new session starts without earlier conversation context.</DialogDescription>
 				</DialogHeader>
 				<div className="min-h-0 overflow-y-auto">
 					{open && <SandboxRuntime external={sandbox} onBusyChange={setRuntimeBusy} onStatus={onSandboxStatus} onReady={async () => {
 						setRevision((value) => value + 1);
 						await onRuntimeReady();
 					}} />}
-					<h2 className="pt-5 text-sm font-medium">MCP capabilities</h2>
+					<h2 className="pt-5 text-sm font-medium">Capabilities</h2>
 					{loading ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading capabilities…</p> : (
 						<>
 							{error && <p role="alert" className="py-2 text-sm text-destructive">{error}</p>}
@@ -112,7 +112,7 @@ function CapabilityRow({ capability, saving, onChange }: { capability: Capabilit
 	return (
 		<div className="flex items-start justify-between gap-4 py-4">
 			<div className="min-w-0 space-y-1">
-				<label htmlFor={id} className="text-sm font-medium">{capability.name}</label>
+				<label htmlFor={id} className="text-sm font-medium">{capability.name}{capability.kind && <span className="ml-2 text-xs font-normal text-muted-foreground">{capability.kind.toUpperCase()}</span>}</label>
 				<p id={`${id}-description`} className="text-sm text-muted-foreground">{capability.description}</p>
 				{!capability.available && <p id={`${id}-reason`} className="text-sm text-muted-foreground">Unavailable{capability.reason ? `: ${capability.reason}` : "."}</p>}
 			</div>

@@ -1,20 +1,20 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
 import pandas as pd
 import plotly.express as px
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import COLORS, ChartResult, outputs, plotted_rows, png, resolve_color
+from ..output import (ChartArgs, ChartResult, SAVES, color_groups, plotted_rows, png, require_columns, require_numeric,
+                      resolve_color, save, series_color)
 from .points import draw_points
 
 LogKind = Literal["line", "scatter"]
 
 
-class GenerateLogPlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/growth_log.")
+class GenerateLogPlotArgs(ChartArgs):
     x: str = Field(description="Name of the numeric column for the x axis. A log x axis needs positive values.")
     y: str = Field(description="Name of the numeric column for the y axis. A log y axis needs positive values.")
     kind: LogKind = Field("line", description="'line' joins the rows in file order; 'scatter' draws independent points.")
@@ -28,25 +28,22 @@ class GenerateLogPlotArgs(BaseModel):
     hovername: str | None = Field(
         None, description="Name of the column whose value appears at the top of every tooltip box. Optional, only used in the HTML output."
     )
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateLogPlot(Tool[GenerateLogPlotArgs, ChartResult]):
     name = "generate_log_plot"
     description = (
-        "Generate a line or scatter chart on logarithmic axes from a CSV dataset. Both axes are log by default; set log_x or "
-        "log_y to false for a semilog plot. The values on a log axis must be positive. Saves both a PNG image and an HTML file."
+        "Generate a line or scatter chart on logarithmic axes from a CSV dataset, for exponential growth, power laws and values spanning orders of magnitude. Both axes are log by default; set log_x or "
+        "log_y to false for a semilog plot. The values on a log axis must be positive."
+        + SAVES
     )
 
     def run(self, args: GenerateLogPlotArgs) -> ChartResult:
         df = pd.read_csv(args.dataset)
         color_column, literal_color = self._validate(df, args)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(df, args, color_column, literal_color).write_html(str(html_file))
-        self._draw(df, args, color_column, literal_color, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(df, args, color_column, literal_color),
+                    partial(self._draw, df, args, color_column, literal_color))
 
     # ------------------------------------------------------------------ request checks
 
@@ -55,11 +52,9 @@ class GenerateLogPlot(Tool[GenerateLogPlotArgs, ChartResult]):
         if not (args.log_x or args.log_y):
             raise ValueError("Both axes are linear; use generate_line_plot or generate_scatter_plot instead of a log plot")
 
+        require_columns(df, args.hovername)
         for column in (args.x, args.y):
-            if column not in df.columns:
-                raise ValueError(f"Column '{column}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-            if not pd.api.types.is_numeric_dtype(df[column]):
-                raise ValueError(f"Column '{column}' must be numeric to use a log axis; got dtype '{df[column].dtype}'")
+            require_numeric(df, column, "use a log axis")
 
         values = df[[args.x, args.y]].dropna()
         if args.log_x and (values[args.x] <= 0).any():
@@ -104,11 +99,10 @@ class GenerateLogPlot(Tool[GenerateLogPlotArgs, ChartResult]):
             if args.kind == "scatter":
                 draw_points(ax, sub.assign(_size=45), args.x, args.y, None, color_column, literal_color)
             else:
-                groups = [("", sub)] if not color_column else list(sub.groupby(color_column, sort=False))
-                for i, (label, frame) in enumerate(groups):
-                    ax.plot(frame[args.x], frame[args.y], color=literal_color or COLORS[i % len(COLORS)],
+                for i, (label, frame) in enumerate(color_groups(sub, color_column)):
+                    ax.plot(frame[args.x], frame[args.y], color=series_color(i, literal_color),
                             linewidth=2, marker="o" if args.markers else None, markersize=4,
-                            label=str(label) or None)
+                            label=label or None)
                 if color_column:
                     ax.legend(title=color_column)
 

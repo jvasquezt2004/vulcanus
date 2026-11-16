@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -5,21 +6,17 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import COLORS, ChartResult, outputs, plotted_rows, png, resolve_color
-from .hists import bin_edges, bin_index, draw_bars, height_factor, plotly_histnorm, value_label
+from ..output import (ChartArgs, ChartResult, SAVES, color_groups, compact_number, plotted_rows, png, require_numeric,
+                      resolve_color, save, series_color)
+from .hists import AGGREGATIONS, HistNorm, bin_edges, bin_index, draw_bars, height_factor, plotly_histnorm, value_label
 
 HistFunc = Literal["count", "sum", "avg", "min", "max"]
 BarMode = Literal["group", "stack", "overlay", "relative"]
-HistNorm = Literal["count", "percent", "probability", "density", "probability density"]
-
-_AGG = {"sum": "sum", "avg": "mean", "min": "min", "max": "max"}
 
 
-class GenerateHistogramPlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/ages_histogram.")
+class GenerateHistogramPlotArgs(ChartArgs):
     x: str = Field(description="Name of the numeric column whose distribution the bars show.")
     y: str | None = Field(
         None,
@@ -47,15 +44,15 @@ class GenerateHistogramPlotArgs(BaseModel):
     orientation: Literal["v", "h"] = Field("v", description="'v' for vertical bars, 'h' for horizontal ones.")
     cumulative: bool = Field(False, description="Add each bin to the ones before it instead of drawing it on its own.")
     text_auto: bool = Field(False, description="Write each bar's value on the bar.")
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateHistogramPlot(Tool[GenerateHistogramPlotArgs, ChartResult]):
     name = "generate_histogram_plot"
     description = (
-        "Generate a histogram from a CSV dataset: one numeric column's distribution split into `nbins` bins, colored per "
+        "Generate a histogram from a CSV dataset: how often each range of values occurs, with one numeric column's distribution split into `nbins` bins, colored per "
         "group, normalized (count, percent, probability, density) and optionally cumulative. Bars can aggregate the y column "
-        "with `histfunc` instead of counting rows. Saves both a PNG image and an HTML file."
+        "with `histfunc` instead of counting rows."
+        + SAVES
     )
 
     def run(self, args: GenerateHistogramPlotArgs) -> ChartResult:
@@ -64,30 +61,18 @@ class GenerateHistogramPlot(Tool[GenerateHistogramPlotArgs, ChartResult]):
 
         series, edges = self._series(df, args, color_column, literal_color)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(df, args, edges, color_column, literal_color).write_html(str(html_file))
-        self._draw(series, edges, args, color_column, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(df, args, edges, color_column, literal_color),
+                    partial(self._draw, series, edges, args, color_column))
 
     # ------------------------------------------------------------------ request checks
 
     @staticmethod
     def _validate(df: pd.DataFrame, args: GenerateHistogramPlotArgs) -> tuple[str | None, str | None]:
-        if args.x not in df.columns:
-            raise ValueError(f"Column '{args.x}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-        if not pd.api.types.is_numeric_dtype(df[args.x]):
-            raise ValueError(
-                f"Column '{args.x}' must be numeric to bin it into a histogram; got dtype '{df[args.x].dtype}'. "
-                "Use generate_bar_plot to count categories."
-            )
+        require_numeric(df, args.x, "bin it into a histogram", hint="Use generate_bar_plot to count categories.")
         if args.histfunc != "count":
             if args.y is None:
                 raise ValueError(f"histfunc='{args.histfunc}' aggregates the y column, so pass y as well")
-            if args.y not in df.columns:
-                raise ValueError(f"Column '{args.y}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-            if not pd.api.types.is_numeric_dtype(df[args.y]):
-                raise ValueError(f"Column '{args.y}' must be numeric to aggregate it; got dtype '{df[args.y].dtype}'")
+            require_numeric(df, args.y, "aggregate it")
             if args.histnorm != "count":
                 raise ValueError("histnorm only applies when histfunc='count'; keep the heights as counts for an aggregation")
         if args.cumulative and args.histfunc not in ("count", "sum"):
@@ -105,13 +90,8 @@ class GenerateHistogramPlot(Tool[GenerateHistogramPlotArgs, ChartResult]):
         sub = sub.assign(_bin=bin_index(sub[args.x], edges))
         width = float(edges[1] - edges[0])
 
-        if color_column:
-            groups = [(str(value), frame) for value, frame in sub.groupby(color_column, sort=False)]
-        else:
-            groups = [(None, sub)]
-
         series = []
-        for i, (label, frame) in enumerate(groups):
+        for i, (label, frame) in enumerate(color_groups(sub, color_column)):
             if args.histfunc == "count":
                 heights = np.bincount(frame["_bin"], minlength=args.nbins).astype(float)
                 heights = heights * height_factor(len(frame), width, args.histnorm)
@@ -119,11 +99,11 @@ class GenerateHistogramPlot(Tool[GenerateHistogramPlotArgs, ChartResult]):
                     heights = np.cumsum(heights)
             else:
                 heights = np.full(args.nbins, np.nan if args.histfunc in ("avg", "min", "max") else 0.0)
-                agg = frame.groupby("_bin", sort=False)[args.y].agg(_AGG[args.histfunc])
+                agg = frame.groupby("_bin", sort=False)[args.y].agg(AGGREGATIONS[args.histfunc])
                 heights[agg.index.to_numpy()] = agg.to_numpy(dtype=float)
                 if args.cumulative:
                     heights = np.cumsum(np.nan_to_num(heights))
-            series.append((label, heights, literal_color or COLORS[i % len(COLORS)]))
+            series.append((label or None, heights, series_color(i, literal_color)))
         return series, edges
 
     # ------------------------------------------------------------------ interactive HTML
@@ -170,11 +150,6 @@ class GenerateHistogramPlot(Tool[GenerateHistogramPlotArgs, ChartResult]):
                                    alpha=0.5 if args.barmode == "overlay" else 1.0)
             if args.text_auto:
                 for container in containers:
-                    ax.bar_label(container, fmt=_number, label_type="edge", fontsize=8, padding=2)
+                    ax.bar_label(container, fmt=compact_number, label_type="edge", fontsize=8, padding=2)
             if color_column:
                 ax.legend(title=color_column)
-
-
-def _number(value: float) -> str:
-    """A compact bar label: 1234 becomes 1.234k, 12.5 stays 12.5."""
-    return f"{value / 1000:g}k" if abs(value) >= 1000 else f"{value:g}"

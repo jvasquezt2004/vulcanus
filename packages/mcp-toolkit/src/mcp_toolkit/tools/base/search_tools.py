@@ -27,8 +27,9 @@ class SearchTools(GlobalTool[SearchArgs]):
     @property
     def definition(self) -> types.Tool:
         tool = super().definition
-        tool.description += ("\nAlways available, NOT hidden and not found by this search: call these directly, not through " + CALL + ": "
-                             + ", ".join(self.always_available) + ".")
+        if self.always_available:
+            tool.description += ("\nAlways available, NOT hidden and not found by this search: call these directly, not through " + CALL + ": "
+                                 + ", ".join(self.always_available) + ".")
         tool.description += "\n" + self.gateway.catalog.index_text(self.gateway.downstreams)
         return tool
 
@@ -45,8 +46,8 @@ class SearchTools(GlobalTool[SearchArgs]):
         if not st.modern and gw.mode in ("both", "dynamic") and gw.load(st, [e.name for e in found]):
             await gw.notify_legacy_window_changed(st)
         if not found:
-            return text_result("No hidden tool matches that request. Try different words, or tell the user it cannot be done with the available tools. "
-                               f"(Not hidden, so not searched: {', '.join(self.always_available)}; call those directly.)")
+            direct = f" (Not hidden, so not searched: {', '.join(self.always_available)}; call those directly.)" if self.always_available else ""
+            return text_result("No hidden tool matches that request. Try different words, or tell the user it cannot be done with the available tools." + direct)
         if st.modern or gw.mode == "proxy":
             how = f"Run these tools with {CALL}(name, arguments); they are not in your tool list."
         else:

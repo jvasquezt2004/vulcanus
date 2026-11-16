@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -5,16 +6,15 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import COLORS, ChartResult, outputs, plotted_rows, png, resolve_color, x_values
+from ..output import (ChartArgs, ChartResult, SAVES, bar_width, color_groups, plotted_rows, png, require_columns,
+                      require_numeric, resolve_color, save, series_color, x_values)
 
 Kind = Literal["scatter", "line", "bar"]
 
 
-class GenerateErrorBarPlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/measurements.")
+class GenerateErrorBarPlotArgs(ChartArgs):
     x: str = Field(description="Name of the column for the x axis (numeric or a category).")
     y: str = Field(description="Name of the numeric column for the y axis, the value the error bars surround.")
     kind: Kind = Field(
@@ -29,15 +29,15 @@ class GenerateErrorBarPlotArgs(BaseModel):
         None,
         description="Either the name of a column that draws one series per value, or a CSS color applied to all of them.",
     )
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateErrorBarPlot(Tool[GenerateErrorBarPlotArgs, ChartResult]):
     name = "generate_error_bar_plot"
     description = (
-        "Generate a scatter, line or bar chart with error bars from a CSV dataset. Pass the columns holding the errors as "
+        "Generate a scatter, line or bar chart with error bars from a CSV dataset: measurements with their uncertainty, standard deviation or confidence interval. Pass the columns holding the errors as "
         "`error_x`/`error_y`, plus `error_x_minus`/`error_y_minus` for asymmetric bars. Rows become one point, line vertex or "
-        "bar each. Saves both a PNG image and an HTML file."
+        "bar each."
+        + SAVES
     )
 
     def run(self, args: GenerateErrorBarPlotArgs) -> ChartResult:
@@ -46,32 +46,21 @@ class GenerateErrorBarPlot(Tool[GenerateErrorBarPlotArgs, ChartResult]):
         sub = plotted_rows(df, args.x, args.y, args.error_x, args.error_x_minus, args.error_y, args.error_y_minus,
                            color_column)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(sub, args, color_column, literal_color).write_html(str(html_file))
-        self._draw(sub, args, color_column, literal_color, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(sub, args, color_column, literal_color),
+                    partial(self._draw, sub, args, color_column, literal_color))
 
     # ------------------------------------------------------------------ request checks
 
     @staticmethod
     def _validate(df: pd.DataFrame, args: GenerateErrorBarPlotArgs) -> tuple[str | None, str | None]:
-        for column in (args.x, args.y):
-            if column not in df.columns:
-                raise ValueError(f"Column '{column}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-        if not pd.api.types.is_numeric_dtype(df[args.y]):
-            raise ValueError(f"Column '{args.y}' must be numeric to put error bars on it; got dtype '{df[args.y].dtype}'")
+        require_columns(df, args.x)
+        require_numeric(df, args.y, "put error bars on it")
 
         for plus, minus, axis in ((args.error_x, args.error_x_minus, "x"), (args.error_y, args.error_y_minus, "y")):
             if minus is not None and plus is None:
                 raise ValueError(f"error_{axis}_minus needs error_{axis} as well: pass the plus side too")
-            for column in (plus, minus):
-                if column is None:
-                    continue
-                if column not in df.columns:
-                    raise ValueError(f"Column '{column}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-                if not pd.api.types.is_numeric_dtype(df[column]):
-                    raise ValueError(f"Column '{column}' must be numeric to set the error bars; got dtype '{df[column].dtype}'")
+            for column in filter(None, (plus, minus)):
+                require_numeric(df, column, "set the error bars")
                 if (df[column] < 0).any():
                     raise ValueError(f"Column '{column}' has negative errors; error bars take non-negative distances")
 
@@ -117,15 +106,14 @@ class GenerateErrorBarPlot(Tool[GenerateErrorBarPlotArgs, ChartResult]):
 
     def _figure(self, sub: pd.DataFrame, args: GenerateErrorBarPlotArgs,
                 color_column: str | None, literal_color: str | None):
-        groups = [("", sub)] if not color_column else list(sub.groupby(color_column, sort=False))
         fig = go.Figure()
 
-        for i, (label, frame) in enumerate(groups):
-            color = literal_color or COLORS[i % len(COLORS)]
+        for i, (label, frame) in enumerate(color_groups(sub, color_column)):
+            color = series_color(i, literal_color)
             common = {
                 "x": frame[args.x],
                 "y": frame[args.y],
-                "name": str(label) or args.y,
+                "name": label or args.y,
                 "showlegend": bool(color_column),
                 "error_x": self._error(frame, args.error_x, args.error_x_minus),
                 "error_y": self._error(frame, args.error_y, args.error_y_minus),
@@ -150,32 +138,22 @@ class GenerateErrorBarPlot(Tool[GenerateErrorBarPlotArgs, ChartResult]):
         """Draw the static twin of the request into the shared PNG frame."""
         positions, labels = x_values(sub[args.x])
         sub = sub.assign(_pos=positions)
-        groups = [("", sub)] if not color_column else list(sub.groupby(color_column, sort=False))
+        groups = color_groups(sub, color_column)
 
         with png(png_file, args.title, args.x, args.y, category_labels=labels) as ax:
-            width = self._bar_width(positions, labels)
-            each = width / max(len(groups), 1) if color_column else width
+            each = bar_width(positions, labels) / len(groups)
             for i, (label, frame) in enumerate(groups):
-                color = literal_color or COLORS[i % len(COLORS)]
+                color = series_color(i, literal_color)
                 offset = (i - (len(groups) - 1) / 2) * each if color_column and args.kind == "bar" else 0.0
                 xerr = self._matplotlib_error(frame, args.error_x, args.error_x_minus)
                 yerr = self._matplotlib_error(frame, args.error_y, args.error_y_minus)
 
                 if args.kind == "bar":
                     ax.bar(frame["_pos"] + offset, frame[args.y], width=each, color=color, yerr=yerr,
-                           capsize=3, ecolor=color, label=str(label) or None)
+                           capsize=3, ecolor=color, label=label or None)
                 else:
                     ax.errorbar(frame["_pos"] + offset, frame[args.y], xerr=xerr, yerr=yerr,
                                 fmt="-o" if args.kind == "line" else "o", color=color, ecolor=color,
-                                capsize=3, linewidth=2, markersize=5, label=str(label) or None)
+                                capsize=3, linewidth=2, markersize=5, label=label or None)
             if color_column:
                 ax.legend(title=color_column)
-
-    @staticmethod
-    def _bar_width(positions: np.ndarray, labels: list[str] | None) -> float:
-        """A bar thickness that leaves a gap between the categories (or between evenly spaced numbers)."""
-        if labels is not None:
-            return 0.8
-        unique = np.unique(positions)
-        gaps = np.diff(unique)
-        return 0.8 * float(gaps.min()) if len(gaps) else 0.8

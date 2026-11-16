@@ -12,9 +12,19 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Kind {
+    #[default]
+    Mcp,
+    Cli,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Manifest {
+    #[serde(default)]
+    pub kind: Kind,
     pub id: String,
     pub name: String,
     pub description: String,
@@ -92,8 +102,9 @@ pub(super) struct Prepared {
 /// Added to a new session's first prompt when tools are served through the router. Models lean toward writing a
 /// script for anything that looks like a task, so the order of preference is stated outright.
 pub(super) const TOOL_FIRST_NOTICE: &str = "\n\n[Tool note from the app, not the user] Before writing code or a script for this request, \
-call the `search_tools` tool with what the user asked for: it finds ready-made local tools (audio, video, image and text models, among others), \
-which you run with `call_tool`. Write your own code only when search_tools finds nothing that fits.";
+use a listed CLI capability when it fits; otherwise call the `search_tools` tool with what the user asked for: \
+it finds ready-made local tools (audio, video, image and text models, among others), which you run with `call_tool`. \
+Write your own code only when search_tools finds nothing that fits, or a CLI skill directs you to its script runner.";
 
 impl RoutingPlan {
     /// Whether the agent will have `search_tools`, so the notice above is true.
@@ -105,6 +116,9 @@ impl RoutingPlan {
         let mut downstream = Vec::new();
         let mut names = HashSet::new();
         for server in servers {
+            if server.manifest.kind == Kind::Cli {
+                continue;
+            }
             names.insert(server.manifest.id.clone());
             let launch = server.launch.clone().unwrap_or_else(|| {
                 let mut args = server.manifest.project_args.clone().unwrap_or_default();
@@ -237,7 +251,7 @@ pub(super) async fn routing(
 ) -> Result<RoutingPlan, String> {
     if !servers
         .iter()
-        .any(|s| s.enabled && s.launch.is_some() && s.manifest.id != "memory")
+        .any(|s| s.manifest.kind == Kind::Mcp && s.enabled && s.launch.is_some() && s.manifest.id != "memory")
     {
         return RoutingPlan::new(servers, cwd, None);
     }
@@ -334,7 +348,8 @@ fn collect(
         let path = if flat {
             project.clone()
         } else {
-            project.join("vulcanus-mcp.json")
+            let generic = project.join("vulcanus-capability.json");
+            if generic.is_file() { generic } else { project.join("vulcanus-mcp.json") }
         };
         if let Some(m) = manifest(&path) {
             if seen.insert(m.id.clone()) {
@@ -408,7 +423,7 @@ pub(super) async fn discover(
             .get(&manifest.id)
             .and_then(Value::as_bool)
             != Some(false);
-        let (launch, reason) = match command {
+        let (mut launch, mut reason) = match command {
             Some(command) => {
                 let mut args = if uv.is_some() {
                     vec![
@@ -451,6 +466,12 @@ pub(super) async fn discover(
                 )
             }
         };
+        if manifest.kind == Kind::Cli && cfg!(target_os = "linux") && uv.is_some()
+            && !project.join(".venv/bin").join(&manifest.command).is_file()
+        {
+            launch = None;
+            reason = Some(format!("Prepare this CLI first: uv sync --project {}", project.display()));
+        }
         servers.push(Server {
             manifest,
             launch,
@@ -462,9 +483,24 @@ pub(super) async fn discover(
 }
 pub(super) fn capabilities(servers: &[Server]) -> Value {
     Value::Array(servers.iter().map(|s|{
-        let mut out=json!({"id":s.manifest.id,"name":s.manifest.name,"description":s.manifest.description,"available":s.launch.is_some(),"enabled":s.enabled});
+        let mut out=json!({"id":s.manifest.id,"kind":s.manifest.kind,"name":s.manifest.name,"description":s.manifest.description,"available":s.launch.is_some(),"enabled":s.enabled});
         if let Some(reason)=&s.reason {out["reason"]=json!(reason);}out
     }).collect())
+}
+
+/// Commands are supplied as argv, avoiding shell-specific quoting of project paths.
+/// This also works in checkouts where the short command is not on PATH.
+pub(super) fn cli_notice(servers: &[Server]) -> String {
+    let mut commands: Vec<_> = servers.iter()
+        .filter(|s| s.manifest.kind == Kind::Cli && s.enabled)
+        .filter_map(|s| s.launch.as_ref().map(|launch| json!({
+            "id":s.manifest.id, "command":s.manifest.command,
+            "description":s.manifest.description,
+            "argv":std::iter::once(&launch.command).chain(&launch.args).collect::<Vec<_>>()
+        }))).collect();
+    commands.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    if commands.is_empty() { return String::new(); }
+    format!("\n\n[CLI capabilities from the app] Use these through your shell tool. Each argv array is the exact invocation prefix; append the subcommand and arguments, quoting each element for your shell. A short command named in a skill means its corresponding prefix below, even when it is not on PATH. Start with `list` and `<subcommand> --help`. These commands use the selected working folder for relative paths. Use a matching CLI before searching MCP.\n{}", json!(commands))
 }
 pub(super) async fn startup(
     command: tokio::process::Command,
@@ -489,6 +525,7 @@ mod tests {
     fn server(id: &str, enabled: bool, available: bool) -> Server {
         Server {
             manifest: Manifest {
+                kind: Kind::Mcp,
                 id: id.into(),
                 name: id.into(),
                 description: String::new(),
@@ -553,6 +590,7 @@ mod tests {
     #[test]
     fn disabled_and_unavailable_capabilities_stay_independent() {
         let manifest = Manifest {
+            kind: Kind::Mcp,
             id: "missing".into(),
             name: "Missing".into(),
             description: "".into(),
@@ -732,6 +770,99 @@ mod tests {
         collect(&second, true, &mut seen, &mut found);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].0.name, "First");
+        assert_eq!(found[0].0.kind, Kind::Mcp);
+    }
+    #[test]
+    fn generic_manifest_selects_cli_over_legacy_mcp_and_rejects_invalid_kinds() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("charts");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::write(project.join("vulcanus-mcp.json"),
+            r#"{"id":"charts","name":"Legacy","description":"","command":"charts-mcp"}"#).unwrap();
+        let path = project.join("vulcanus-capability.json");
+        std::fs::write(&path,
+            r#"{"id":"charts","kind":"cli","name":"Charts","description":"","command":"charts"}"#).unwrap();
+        let mut found = vec![];
+        collect(dir.path(), false, &mut HashSet::new(), &mut found);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0.kind, Kind::Cli);
+        assert_eq!(found[0].0.command, "charts");
+        for kind in [json!(null), json!("unknown"), json!(true)] {
+            let mut value = serde_json::to_value(&found[0].0).unwrap();
+            value["kind"] = kind;
+            std::fs::write(&path, value.to_string()).unwrap();
+            assert!(manifest(&path).is_none());
+        }
+    }
+    #[test]
+    fn cli_commands_are_disclosed_only_when_enabled_and_never_routed_as_mcp() {
+        let mut cli = server("charts", true, true);
+        cli.manifest.kind = Kind::Cli;
+        cli.launch.as_mut().unwrap().command = "/tools/chart's runner".into();
+        let notice = cli_notice(&[cli.clone(), server("models", true, true)]);
+        let catalog: Value = serde_json::from_str(notice.lines().last().unwrap()).unwrap();
+        assert_eq!(catalog.as_array().unwrap().len(), 1);
+        assert_eq!(catalog[0]["argv"], json!(["/tools/chart's runner", "--workspace", "/work"]));
+        for (enabled, available) in [(true, true), (false, true), (true, false)] {
+            let mut changed = cli.clone();
+            changed.enabled = enabled;
+            if !available { changed.launch = None; }
+            let plan = RoutingPlan::new(&[changed.clone()], "/work", None).unwrap();
+            let prepared = plan.prepare(&std::env::temp_dir()).unwrap();
+            assert!(!plan.has_router());
+            assert!(prepared.selection.enabled.is_empty());
+            assert!(prepared.selection.disabled.is_empty());
+            assert_eq!(cli_notice(&[changed]).is_empty(), !enabled || !available);
+        }
+        let mixed = RoutingPlan::new(&[cli, server("models", true, true)], "/work", Some(router())).unwrap();
+        assert_eq!(mixed.downstream.len(), 1);
+        assert_eq!(mixed.downstream[0].name, "models");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires prepared charts project, real bwrap/pasta/uv and internet; provisions a private test runtime"]
+    async fn live_charts_cli_uses_discovery_and_sandbox_for_each_harness() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let resources = temp.path().join("resources");
+        let workspace = temp.path().join("working folder");
+        std::fs::create_dir(&resources).unwrap();
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::write(workspace.join("sales.csv"), "month,revenue\nJan,10\nFeb,20\n").unwrap();
+        let secret = temp.path().join("host-secret");
+        std::fs::write(&secret, "must stay hidden").unwrap();
+        std::fs::write(workspace.join("custom.py"),
+            "import os,sys,pathlib,plotly.express as px,pandas,scipy,statsmodels\nassert os.environ['HOME']=='/home/sandbox'\nassert not pathlib.Path(sys.argv[2]).exists()\npx.scatter(x=[1,2],y=[3,4]).write_html(sys.argv[1],include_plotlyjs=True)\n").unwrap();
+        let env = Environment::new(resources.clone());
+        let sandbox = crate::sandbox::Sandbox::new(data.clone(), resources.clone());
+        let cancel = CancellationToken::new();
+        assert_eq!(sandbox.prepare(env.path().await, &cancel).await.unwrap()["ready"], true);
+        let cwd = workspace.to_str().unwrap();
+        let servers = discover(&env, &resources, &data, Some(cwd), &json!({})).await;
+        let charts = servers.iter().find(|s| s.manifest.id == "charts").unwrap();
+        assert_eq!(charts.manifest.kind, Kind::Cli);
+        let launch = charts.launch.as_ref().expect("Run uv sync --project apps/charts-mcp first");
+        let paths = runtime_paths(std::iter::once(launch));
+        assert!(paths.iter().any(|p| p.ends_with("apps/charts-mcp")));
+        assert!(paths.iter().any(|p| p.ends_with("packages")));
+        for harness in ["claude", "codex", "opencode"] {
+            for args in [
+                vec!["generate_bar_plot", "--dataset", "sales.csv", "--out", harness, "--title", "Sales", "--x", "month", "--y", "revenue", "--png"],
+                vec!["run", "custom.py", "custom.html", secret.to_str().unwrap()],
+            ] {
+                // The agent's shell launches the exact argv prefix from its CLI notice.
+                let mut command = env.command("sh").await;
+                command.current_dir(&workspace).args(["-c", "exec \"$@\"", "cli-test"])
+                    .arg(&launch.command).args(&launch.args).args(args);
+                let command = sandbox.wrap(command, harness, Some(&workspace), &paths).await.unwrap();
+                let output = capture(command, 60, &cancel, None).await.unwrap();
+                assert_eq!(output.code, Some(0), "{harness}: {}", output.stderr);
+            }
+            assert!(std::fs::read_to_string(workspace.join(format!("{harness}.html"))).unwrap().contains("Plotly.newPlot"));
+            assert!(workspace.join(format!("{harness}.png")).is_file());
+        }
+        assert!(workspace.join("custom.html").is_file());
     }
     #[test]
     fn memory_context_remains_quoted_data() {

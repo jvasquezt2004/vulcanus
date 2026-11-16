@@ -47,6 +47,11 @@ class Entry:
         return f"{self.tool.name} {self.server} {self.description} {params}".strip()
 
     @property
+    def summary(self) -> str:
+        """What the search understands: the tool's own name as words, and its description."""
+        return f"{self.tool.name.rsplit('__', 1)[-1].replace('_', ' ')}: {self.description}"
+
+    @property
     def short(self) -> str:
         first = self.description.split(". ")[0].rstrip(".").replace("\n", " ")
         return first if len(first) <= 70 else first[:67].rstrip() + "..."

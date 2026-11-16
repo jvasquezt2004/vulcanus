@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -5,21 +6,16 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import ChartResult, outputs, plotted_rows, png
+from ..output import ChartArgs, ChartResult, SAVES, plotted_rows, png, require_numeric, save
 from .grids import colormap
-from .hists import bin_edges, bin_index, plotly_histnorm, value_label
+from .hists import AGGREGATIONS, HistNorm, bin_edges, bin_index, plotly_histnorm, value_label
 
 HistFunc = Literal["count", "sum", "avg", "min", "max"]
-HistNorm = Literal["count", "percent", "probability", "density", "probability density"]
-
-_AGG = {"sum": "sum", "avg": "mean", "min": "min", "max": "max"}
 
 
-class GenerateHist2dPlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/density_grid.")
+class GenerateHist2dPlotArgs(ChartArgs):
     x: str = Field(description="Name of the numeric column for the horizontal axis.")
     y: str = Field(description="Name of the numeric column for the vertical axis.")
     z: str | None = Field(
@@ -39,15 +35,14 @@ class GenerateHist2dPlotArgs(BaseModel):
     nbinsy: int = Field(10, ge=1, le=200, description="How many bins along the y axis.")
     colorscale: str = Field("Viridis", description="Colormap name, e.g. 'viridis', 'magma', 'Blues' or 'RdBu'.")
     text_auto: bool = Field(False, description="Write each cell's value in the cell.")
-    title: str = Field(description="Title of the chart.")
 
 
 class GenerateHist2dPlot(Tool[GenerateHist2dPlotArgs, ChartResult]):
     name = "generate_2d_histogram_plot"
     description = (
-        "Generate a 2d histogram from a CSV dataset: the x/y plane is split into a grid of bins and each cell is colored by how "
-        "many rows fall in it, or by an aggregation of the z column (histfunc sum, avg, min or max). Saves both a PNG image and "
-        "an HTML file."
+        "Generate a 2d histogram from a CSV dataset, to see where many overlapping points concentrate: the x/y plane is split into a grid of bins and each cell is colored by how "
+        "many rows fall in it, or by an aggregation of the z column (histfunc sum, avg, min or max)."
+        + SAVES
     )
 
     def run(self, args: GenerateHist2dPlotArgs) -> ChartResult:
@@ -58,23 +53,15 @@ class GenerateHist2dPlot(Tool[GenerateHist2dPlotArgs, ChartResult]):
         label = value_label(args.histfunc, args.z, args.histnorm)
         cmap, scale = colormap(args.colorscale)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(df, args, edges_x, edges_y, scale, label).write_html(str(html_file))
-        self._draw(edges_x, edges_y, grid, args, cmap, label, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(df, args, edges_x, edges_y, scale, label),
+                    partial(self._draw, edges_x, edges_y, grid, args, cmap, label))
 
     # ------------------------------------------------------------------ request checks
 
     @staticmethod
     def _validate(df: pd.DataFrame, args: GenerateHist2dPlotArgs) -> None:
-        for column in (args.x, args.y, args.z):
-            if column is None:
-                continue
-            if column not in df.columns:
-                raise ValueError(f"Column '{column}' is not in the dataset. Available columns: {', '.join(df.columns)}")
-            if not pd.api.types.is_numeric_dtype(df[column]):
-                raise ValueError(f"Column '{column}' must be numeric to bin it; got dtype '{df[column].dtype}'")
+        for column in filter(None, (args.x, args.y, args.z)):
+            require_numeric(df, column, "bin it")
         if args.histfunc == "count" and args.z is not None:
             raise ValueError("z is only used when histfunc is sum, avg, min or max; drop it to count rows")
         if args.histfunc != "count" and args.z is None:
@@ -103,7 +90,7 @@ class GenerateHist2dPlot(Tool[GenerateHist2dPlotArgs, ChartResult]):
             return edges_x, edges_y, grid
 
         frame = sub.assign(_xbin=bin_index(sub[args.x], edges_x), _ybin=bin_index(sub[args.y], edges_y))
-        cells = frame.groupby(["_ybin", "_xbin"])[args.z].agg(_AGG[args.histfunc])
+        cells = frame.groupby(["_ybin", "_xbin"])[args.z].agg(AGGREGATIONS[args.histfunc])
         grid = cells.unstack().reindex(index=range(args.nbinsy), columns=range(args.nbinsx))
         return edges_x, edges_y, grid.to_numpy(dtype=float)
 

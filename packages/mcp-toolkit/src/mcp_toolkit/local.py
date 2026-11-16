@@ -42,6 +42,16 @@ def report_progress(done: float, total: float | None = None, message: str | None
 
 
 @contextmanager
+def progress_to(sink: Callable[[float, float | None, str | None], None]) -> Iterator[None]:
+    """Send `report_progress` of the tool running inside this block to `sink`."""
+    token = _progress.set(sink)
+    try:
+        yield
+    finally:
+        _progress.reset(token)
+
+
+@contextmanager
 def progress_reporting(session) -> Iterator[None]:
     """Route `report_progress` of the tool running inside this block to the call being served (notifications/progress)."""
     loop = asyncio.get_running_loop()
@@ -55,11 +65,8 @@ def progress_reporting(session) -> Iterator[None]:
     def sink(done: float, total: float | None, message: str | None) -> None:  # called from the tool's thread
         asyncio.run_coroutine_threadsafe(send(done, total, message), loop)
 
-    token = _progress.set(sink)
-    try:
+    with progress_to(sink):
         yield
-    finally:
-        _progress.reset(token)
 
 
 class Tool[Args: BaseModel, Result: BaseModel](ABC):
@@ -86,6 +93,10 @@ class Tool[Args: BaseModel, Result: BaseModel](ABC):
 
     @abstractmethod
     def run(self, args: Args) -> Result: ...
+
+    def call(self, arguments: dict) -> BaseModel:
+        """Validate and run in the calling thread, as a command line or a test does; the gateway uses `execute`."""
+        return self._run_once_ready(self.args_model.model_validate(arguments))
 
     async def execute(self, arguments: dict) -> BaseModel:
         args = self.args_model.model_validate(arguments)

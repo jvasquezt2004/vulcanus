@@ -1,21 +1,21 @@
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
 import pandas as pd
 import plotly.express as px
 from mcp_toolkit import Tool
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from ..output import COLORS, ChartResult, outputs, plotted_rows, png, resolve_color
+from ..output import (ChartArgs, ChartResult, SAVES, compact_number, plotted_rows, png, require_columns, require_numeric,
+                      resolve_color, save, series_color)
 
 TextInfo = Literal["label", "percent", "value", "label+percent", "label+value", "percent+value",
                    "label+percent+value", "none"]
 TextPosition = Literal["inside", "outside", "auto", "none"]
 
 
-class GeneratePiePlotArgs(BaseModel):
-    dataset: Path = Field(description="Path to the CSV dataset the chart is built from.")
-    out: Path = Field(description="Path where the chart files are saved, without file extension, e.g. /tmp/sales_pie.")
+class GeneratePiePlotArgs(ChartArgs):
     names: str = Field(description="Name of the column with the label of each slice.")
     values: str = Field(description="Name of the numeric column with each slice's size.")
     color: str | None = Field(
@@ -40,34 +40,30 @@ class GeneratePiePlotArgs(BaseModel):
         description="Where the slice text goes: 'inside', 'outside', 'auto' (plotly decides per slice) or 'none'.",
     )
     sort: bool = Field(True, description="Order the slices from largest to smallest.")
-    title: str = Field(description="Title of the chart.")
 
 
 class GeneratePiePlot(Tool[GeneratePiePlotArgs, ChartResult]):
     name = "generate_pie_plot"
     description = (
-        "Generate a pie or donut chart from a CSV dataset. `hole` turns the pie into a donut, `pull` separates the slices, and "
-        "`textinfo`/`textposition` control the labels. Saves both a PNG image and an HTML file."
+        "Generate a pie or donut chart from a CSV dataset: the share (proportion, percentage) each part takes of a whole. `hole` turns the pie into a donut, `pull` separates the slices, and "
+        "`textinfo`/`textposition` control the labels."
+        + SAVES
     )
 
     def run(self, args: GeneratePiePlotArgs) -> ChartResult:
         df = pd.read_csv(args.dataset)
         color_column, literal_color = self._validate(df, args)
 
-        png_file, html_file = outputs(args.out)
-        self._figure(df, args, color_column, literal_color).write_html(str(html_file))
-        self._draw(df, args, color_column, literal_color, png_file)
-
-        return ChartResult(image_path=png_file, html_path=html_file)
+        return save(args, self._figure(df, args, color_column, literal_color),
+                    partial(self._draw, df, args, color_column, literal_color))
 
     # ------------------------------------------------------------------ request checks
 
     @staticmethod
     def _validate(df: pd.DataFrame, args: GeneratePiePlotArgs) -> tuple[str | None, str | None]:
-        """Check what the library does not: plotly reads the two columns itself, but a pie has no meaning with
-        a non-numeric or negative size."""
-        if not pd.api.types.is_numeric_dtype(df[args.values]):
-            raise ValueError(f"Column '{args.values}' must be numeric to size the slices; got dtype '{df[args.values].dtype}'")
+        """Check what the library does not: a pie has no meaning with a non-numeric or negative size."""
+        require_columns(df, args.names)
+        require_numeric(df, args.values, "size the slices")
         if (df[args.values].dropna() < 0).any():
             raise ValueError(f"Column '{args.values}' has negative values; a pie can only show non-negative sizes")
         return resolve_color(df, args.color)
@@ -102,9 +98,9 @@ class GeneratePiePlot(Tool[GeneratePiePlotArgs, ChartResult]):
             colors = [literal_color] * len(sizes)
         elif color_column:
             codes, _ = pd.factorize(sub[color_column])
-            colors = [COLORS[int(code) % len(COLORS)] for code in codes]
+            colors = [series_color(int(code)) for code in codes]
         else:
-            colors = [COLORS[i % len(COLORS)] for i in range(len(sizes))]
+            colors = [series_color(i) for i in range(len(sizes))]
 
         with png(png_file, args.title, "", "") as ax:
             ax.pie(sizes,
@@ -127,14 +123,9 @@ class GeneratePiePlot(Tool[GeneratePiePlotArgs, ChartResult]):
         def label(percent: float) -> str:
             parts = []
             if "value" in textinfo:
-                parts.append(_number(percent / 100 * total))
+                parts.append(compact_number(percent / 100 * total))
             if "percent" in textinfo:
                 parts.append(f"{percent:.1f}%")
             return "\n".join(parts)
 
         return label
-
-
-def _number(value: float) -> str:
-    """A compact slice label: 1234 becomes 1.234k, 12.5 stays 12.5."""
-    return f"{value / 1000:g}k" if abs(value) >= 1000 else f"{value:g}"

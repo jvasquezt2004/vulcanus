@@ -51,7 +51,7 @@ uv run vulcanus          # from this folder, with a project environment
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--no-embeddings` | off | Search tools with BM25 only. Skips the search-model download |
+| `--no-embeddings` | off | Search tools with BM25 only. Skips the search-model download (470 MB, multilingual) |
 | `--mode dynamic\|proxy\|both` | `both` | How found tools reach older MCP clients. MCP 2026-07-28 and later use `call_tool` in every mode |
 | `--top-k N` | 5 | Tools a search returns |
 | `--max-loaded N` | 12 | Maximum tools dynamically exposed to older MCP clients |
@@ -59,6 +59,13 @@ uv run vulcanus          # from this folder, with a project environment
 | `--connect-timeout SECONDS` | 60 | Maximum time to connect to each downstream server |
 
 Pass options after the command, for example `uv run --project apps/mcp vulcanus --mode proxy`.
+
+## From a shell
+
+The tools also run as commands, for a batch or a script: `uv run vulcanus list`, `uv run vulcanus transcribe_audio --help`,
+`uv run vulcanus detect_text_language --json '{"text": "Hola, ¿cómo estás?"}'`. Each command loads its model again and shares
+nothing with the next one, so through an agent the MCP server remains the better way: it transcribes a recording once for
+every tool that needs the transcript.
 
 ## Develop
 
