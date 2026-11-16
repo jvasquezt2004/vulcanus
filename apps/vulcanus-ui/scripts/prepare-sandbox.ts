@@ -5,17 +5,31 @@ import { resolve } from "node:path";
 // Official immutable release: https://github.com/astral-sh/uv/releases/tag/0.13.7
 // Archive digests are also published by the release API and each .tar.gz.sha256.
 // Executable digests were derived from those verified archives, without running uv.
+// Linux and macOS (darwin) builds are bundled: both platforms confine agents natively.
 const version = "0.13.7";
 const releases = {
-	x86_64: {
-		archive: "287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9",
-		executable: "500c0ec54518b2a53380783586b75a79907d937d741ebb04236d90a50ed5ab26",
+	linux: {
+		x86_64: {
+			archive: "287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9",
+			executable: "500c0ec54518b2a53380783586b75a79907d937d741ebb04236d90a50ed5ab26",
+		},
+		aarch64: {
+			archive: "2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45",
+			executable: "f4752297fa474760b9db6586501db3ee5dd226ce49d9c0c23d6f47930d44f30e",
+		},
 	},
-	aarch64: {
-		archive: "2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45",
-		executable: "f4752297fa474760b9db6586501db3ee5dd226ce49d9c0c23d6f47930d44f30e",
+	darwin: {
+		x86_64: {
+			archive: "20c47e4c1f630b8abaff8c291fa9b9aa300fef92c4fbff95adf198b55287cda7",
+			executable: "b345904c70c5bb715cda5a58cb74b6c53158346e806258e270a774fdaa3d7739",
+		},
+		aarch64: {
+			archive: "81b811b57e4624df7ed3aac148e0359100d9962f3d9dce00aec533dc2e086731",
+			executable: "0f333833a6d011710d3edc0e45b55d3d934aef15bb83a25b29848c241ac513b4",
+		},
 	},
 } as const;
+const triples = { linux: "unknown-linux-musl", darwin: "apple-darwin" } as const;
 
 // https://github.com/astral-sh/uv/blob/316c827e058c16b71d5c507a20729c2995a7bcce/LICENSE-MIT
 const license = `MIT License
@@ -58,18 +72,18 @@ export async function prepareSandboxRuntime(root: string): Promise<void> {
 		?? (process.arch === "x64" ? "x86_64" : process.arch === "arm64" ? "aarch64" : process.arch);
 	await mkdir(directory, { recursive: true });
 
-	if (platform !== "linux") {
-		// Do not package a stale Linux executable when switching build targets.
+	if (platform !== "linux" && platform !== "darwin") {
+		// Do not package a stale executable when switching build targets.
 		await rm(executable, { force: true });
 		await rm(resolve(directory, "LICENSE-uv"), { force: true });
 		await writeIfChanged(resolve(directory, "manifest.json"), JSON.stringify({ supported: false, platform }) + "\n");
 		return;
 	}
 	if (arch !== "x86_64" && arch !== "aarch64") {
-		throw new Error(`Linux sandbox runtime is unsupported on ${arch}; supported architectures: x86_64, aarch64`);
+		throw new Error(`The ${platform} sandbox runtime is unsupported on ${arch}; supported architectures: x86_64, aarch64 (build each macOS architecture separately; there is no universal runtime)`);
 	}
-	const pin = releases[arch];
-	const name = `uv-${arch}-unknown-linux-musl`;
+	const pin = releases[platform][arch];
+	const name = `uv-${arch}-${triples[platform]}`;
 	const url = `https://github.com/astral-sh/uv/releases/download/${version}/${name}.tar.gz`;
 	const existing = await lstat(executable).catch((error: NodeJS.ErrnoException) => {
 		if (error.code !== "ENOENT") throw error;

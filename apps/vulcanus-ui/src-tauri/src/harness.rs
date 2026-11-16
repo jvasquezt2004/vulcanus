@@ -73,7 +73,7 @@ impl HarnessManager {
     }
     pub async fn sandbox_status(&self) -> Result<Value, String> {
         // Do not probe a half-built venv; the answer is simply "in progress".
-        if cfg!(target_os = "linux") && self.preparing.lock().unwrap().is_some() {
+        if crate::sandbox::ENFORCED && self.preparing.lock().unwrap().is_some() {
             return Ok(json!({"supported":true,"ready":false,"preparing":true,"reason":"Preparing the private Python runtime…"}));
         }
         self.sandbox.status(self.env.path().await).await
@@ -101,11 +101,11 @@ impl HarnessManager {
         *self.preparing.lock().unwrap() = None;
         result
     }
-    /// Starts preparing the Linux sandbox in the background at launch. Idempotent: an
+    /// Starts preparing the sandbox runtime in the background at launch. Idempotent: an
     /// already-prepared runtime is only re-verified. Failures stay visible through
     /// `sandbox_status` (and are not retried automatically).
     pub fn autoprepare_sandbox(self: &Arc<Self>) {
-        if !cfg!(target_os = "linux") {
+        if !crate::sandbox::ENFORCED {
             return;
         }
         // Claimed synchronously so the first status request already reports "preparing".
@@ -173,13 +173,8 @@ impl HarnessManager {
         cwd: Option<&str>,
         paths: &[PathBuf],
     ) -> Result<tokio::process::Command, String> {
-        #[cfg(target_os = "linux")]
-        return self.sandbox.wrap(command, harness, cwd.map(std::path::Path::new), paths).await;
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (harness, cwd, paths);
-            Ok(command)
-        }
+        // Platforms without native confinement get the command back unchanged.
+        self.sandbox.wrap(command, harness, cwd.map(std::path::Path::new), paths).await
     }
     async fn confine_with_skills(
         &self,
@@ -371,8 +366,8 @@ impl HarnessManager {
             let cli_notice = mcp::cli_notice(&servers);
             let cli_hash = format!("{:x}", Sha256::digest(cli_notice.as_bytes()));
             let skills = self.skills.snapshot(&self.sandbox.skills_dir()?, &self.settings.load()?)?;
-            let fingerprint = if cfg!(target_os = "linux") {
-                format!("linux-sandbox-v1:{}", routing.fingerprint())
+            let fingerprint = if crate::sandbox::ENFORCED {
+                format!("{}:{}", crate::sandbox::FINGERPRINT, routing.fingerprint())
             } else { routing.fingerprint() };
             let harness=text(&req,"harness").to_owned();
             if !text(&session,"sessionId").is_empty() && cli_fingerprint(text(&session,"mcpFingerprint")) != Some(cli_hash.as_str()) {
@@ -385,8 +380,8 @@ impl HarnessManager {
                 sink.event(json!({"type":"warning","message":"Available skills changed; starting a new harness session. Previous messages remain visible in this chat."}));
             }
             let fingerprint = format!("{fingerprint}:cli-v1:{cli_hash}:skills-v1:{}", skills.fingerprint);
-            if cfg!(target_os = "linux") && !text(&session,"sessionId").is_empty()
-                && !text(&session,"mcpFingerprint").starts_with("linux-sandbox-v1:") {
+            if crate::sandbox::ENFORCED && !text(&session,"sessionId").is_empty()
+                && !text(&session,"mcpFingerprint").starts_with(&format!("{}:", crate::sandbox::FINGERPRINT)) {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
                 sink.event(json!({"type":"warning","message":"Starting a private sandbox session; the previous host session is not imported."}));
             }
@@ -577,10 +572,14 @@ impl HarnessManager {
     }
     async fn opencode_models(&self) -> Result<Vec<Value>, String> {
         let bin = self.env.require("opencode").await?;
+        // The background service is a shared, long-lived server on a fixed loopback port. On macOS
+        // (no network namespace) that port belongs to the host's own, unsandboxed OpenCode, so use a
+        // private server that lives and dies with the command, as the sandboxed Linux one effectively does.
+        let api: &[&str] = if cfg!(target_os = "macos") { &["api", "--standalone"] } else { &["api"] };
         let mut list = self.env.command(&bin).await;
-        list.args(["api", "model.list"]);
+        list.args(api).arg("model.list");
         let mut default = self.env.command(&bin).await;
-        default.args(["api", "model.default"]);
+        default.args(api).arg("model.default");
         let cwd = self.working_folder()?;
         let list = self.confine(list, "opencode", cwd.as_deref()).await?;
         let default = self.confine(default, "opencode", cwd.as_deref()).await?;
@@ -909,8 +908,8 @@ pub async fn sandbox_cli(
         println!("{}", serde_json::to_string_pretty(&status).map_err(|e| e.to_string())?);
         return Ok(if status["ready"] == true { 0 } else { 1 });
     }
-    if !cfg!(target_os = "linux") {
-        return Err("The sandbox CLI is Linux-only; refusing to run this command unconfined.".into());
+    if !crate::sandbox::ENFORCED {
+        return Err("The sandbox CLI needs native confinement (Linux or macOS); refusing to run this command unconfined.".into());
     }
     let mut command = if action == "python" {
         env.command("python").await
