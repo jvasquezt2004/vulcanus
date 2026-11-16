@@ -9,7 +9,13 @@ await prepareSandboxRuntime(root);
 const apps = resolve(root, "..");
 const projects: string[] = [];
 for (const entry of await readdir(apps, { withFileTypes: true })) {
-	if (entry.isDirectory() && await Bun.file(resolve(apps, entry.name, "vulcanus-mcp.json")).exists()) projects.push(entry.name);
+	if (!entry.isDirectory()) continue;
+	for (const manifest of ["vulcanus-capability.json", "vulcanus-mcp.json"]) {
+		if (await Bun.file(resolve(apps, entry.name, manifest)).exists()) {
+			projects.push(`${entry.name}/${manifest}`);
+			break;
+		}
+	}
 }
 const path = resolve(root, "src-tauri/capability-inputs.json");
 const next = JSON.stringify(projects.sort());

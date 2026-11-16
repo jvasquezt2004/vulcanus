@@ -1,5 +1,7 @@
 # Adding an MCP server
 
+For independent file operations or a scriptable library environment, see [adding a CLI capability](adding-a-cli.md). The desktop supports both interfaces; only MCP capabilities go through the search gateway.
+
 Choose the native interface your server exposes when registered directly in an external MCP client:
 
 | Server style | What the client sees | Use this guide |
@@ -130,7 +132,7 @@ uv sync --project apps/ml-mcp
 uv run --project apps/ml-mcp ml-mcp
 ```
 
-The server communicates over MCP stdio. An MCP client normally starts it; running it directly waits for a client. Keep stdout exclusively for MCP traffic and send diagnostics to stderr. Add `--no-embeddings` to use keyword-only search without downloading the embedding model.
+The server communicates over MCP stdio. An MCP client normally starts it; running it directly waits for a client. The same program also runs one tool and exits when given a command: `uv run --project apps/ml-mcp ml-mcp list`, then `ml-mcp summarize_values --values 3 6 9` (see the [toolkit's command line](../packages/mcp-toolkit/README.md#command-line)). Keep stdout exclusively for MCP traffic and send diagnostics to stderr. Add `--no-embeddings` to use keyword-only search without downloading the embedding model.
 
 ### Make it a desktop capability
 

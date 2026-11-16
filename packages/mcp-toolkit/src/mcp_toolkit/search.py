@@ -4,23 +4,25 @@ import threading
 
 import bm25s
 import numpy as np
-from fastembed import TextEmbedding
-from fastembed.common.model_description import ModelSource, PoolingType
 
 log = logging.getLogger("vulcanus_mcp")
 RRF_K = 60
 
 # About 100 languages, because agents search with the user's own words. A 470 MB download, and up to 0.8 GB of memory once loaded.
 MODEL = "intfloat/multilingual-e5-small"
-_model: TextEmbedding | None = None
+_model = None
 _model_lock = threading.Lock()
 
 
-def model() -> TextEmbedding:
+def model():
     """One model per process: the index is rebuilt whenever a server's tool list changes, the model is not reloaded."""
     global _model
     with _model_lock:
         if _model is None:
+            # imported here: a server answers `initialize`, and a tool runs from the command line, without paying for it
+            from fastembed import TextEmbedding
+            from fastembed.common.model_description import ModelSource, PoolingType
+
             TextEmbedding.add_custom_model(model=MODEL, pooling=PoolingType.MEAN, normalization=True, sources=ModelSource(hf=MODEL),
                                            dim=384, model_file="onnx/model.onnx")
             _model = TextEmbedding(MODEL)

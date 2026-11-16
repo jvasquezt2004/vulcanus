@@ -6,6 +6,7 @@ use crate::{sandbox::Sandbox, settings::Settings, skills::{Skills, Snapshot}, st
 use mappers::{optional, text, ClaudeMapper, CodexMapper, OpenCodeMapper};
 use process::{capture, Environment, Rpc};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -361,18 +362,29 @@ impl HarnessManager {
             let servers=self.capabilities(Some(&cwd)).await?;
             if cancel.is_cancelled() {return Ok(());}
             let routing=mcp::routing(&self.env,&servers,&cwd).await?;
-            let paths = routing.runtime_paths();
+            let mut paths = routing.runtime_paths();
+            paths.extend(mcp::runtime_paths(servers.iter()
+                .filter(|s| s.manifest.kind == mcp::Kind::Cli && s.enabled)
+                .filter_map(|s| s.launch.as_ref())));
+            paths.sort();
+            paths.dedup();
+            let cli_notice = mcp::cli_notice(&servers);
+            let cli_hash = format!("{:x}", Sha256::digest(cli_notice.as_bytes()));
             let skills = self.skills.snapshot(&self.sandbox.skills_dir()?, &self.settings.load()?)?;
             let fingerprint = if cfg!(target_os = "linux") {
                 format!("linux-sandbox-v1:{}", routing.fingerprint())
             } else { routing.fingerprint() };
             let harness=text(&req,"harness").to_owned();
+            if !text(&session,"sessionId").is_empty() && cli_fingerprint(text(&session,"mcpFingerprint")) != Some(cli_hash.as_str()) {
+                session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
+                sink.event(json!({"type":"warning","message":"Available CLI capabilities changed; starting a new harness session. Previous messages remain visible in this chat."}));
+            }
             let previous_skills = skill_fingerprint(text(&session,"mcpFingerprint"));
             if !text(&session,"sessionId").is_empty() && previous_skills.is_some_and(|previous| previous != skills.fingerprint) {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
                 sink.event(json!({"type":"warning","message":"Available skills changed; starting a new harness session. Previous messages remain visible in this chat."}));
             }
-            let fingerprint = format!("{fingerprint}:skills-v1:{}", skills.fingerprint);
+            let fingerprint = format!("{fingerprint}:cli-v1:{cli_hash}:skills-v1:{}", skills.fingerprint);
             if cfg!(target_os = "linux") && !text(&session,"sessionId").is_empty()
                 && !text(&session,"mcpFingerprint").starts_with("linux-sandbox-v1:") {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
@@ -388,9 +400,10 @@ impl HarnessManager {
                 if routing.has_router() {
                     prompt.push_str(mcp::TOOL_FIRST_NOTICE);
                 }
+                prompt.push_str(&cli_notice);
                 prompt.push_str(&self.sandbox.agent_notice());
                 for server in &servers {
-                    if server.manifest.startup_context!=Some(true) || !server.enabled {continue;}
+                    if server.manifest.kind != mcp::Kind::Mcp || server.manifest.startup_context!=Some(true) || !server.enabled {continue;}
                     let Some(launch)=&server.launch else {sink.event(json!({"type":"warning","message":format!("{} startup context is unavailable; continuing without it.",server.manifest.name)}));continue;};
                     let mut command = self.env.command(&launch.command).await;
                     command.args(&launch.args).arg("--startup-context").current_dir(&cwd);
@@ -815,6 +828,10 @@ impl Drop for RpcStartupGuard {
 }
 fn skill_fingerprint(fingerprint: &str) -> Option<&str> {
     fingerprint.rsplit_once(":skills-v1:").map(|(_, skills)| skills)
+}
+
+fn cli_fingerprint(fingerprint: &str) -> Option<&str> {
+    fingerprint.rsplit_once(":cli-v1:")?.1.split_once(":skills-v1:").map(|(cli, _)| cli)
 }
 
 fn harness_name(id: &str) -> Result<&'static str, String> {

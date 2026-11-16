@@ -16,6 +16,7 @@ from mcp.server.subscriptions import ListenHandler
 from mcp.shared.exceptions import MCPError
 from pydantic import ValidationError
 
+from .cli import Command, run_cli
 from .config import MODES, Settings, load_servers
 from .downstream import CATALOG_URI, Downstream
 from .gateway import Gateway
@@ -79,8 +80,14 @@ async def run(settings: Settings, name: str, tools: list, instructions: str | No
             await server.run(read, write, options)
 
 
-def run_server(name: str, tools: list, argv: list[str] | None = None, instructions: str | None = None):
-    ap = argparse.ArgumentParser(prog=name, description=__doc__)
+def run_server(name: str, tools: list, argv: list[str] | None = None, instructions: str | None = None,
+               commands: dict[str, Command] | None = None):
+    """Serve the tools over MCP. With a command first (`list`, a tool's name, or one of `commands`), run that one and exit instead."""
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and not argv[0].startswith("-"):
+        raise SystemExit(run_cli(name, tools, argv, commands))
+    ap = argparse.ArgumentParser(prog=name, description=__doc__,
+                                 epilog=f"Without the server: `{name} list` shows the tools, `{name} <tool> --help` their arguments.")
     ap.add_argument("--config", type=Path, default=os.environ.get("MCP_LAZY_CONFIG"),
                     help="JSON with other servers to front, in the usual {'mcpServers': {...}} format (env MCP_LAZY_CONFIG)")
     ap.add_argument("--mode", choices=MODES, default="both",

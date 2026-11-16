@@ -5,7 +5,19 @@ description: Choose and generate charts with the Vulcanus charts capability. Use
 
 # Chart selection
 
-Identify the question, units, data shape and intended audience. Honor an explicitly requested chart; explain a material mismatch and suggest an alternative. Use the chart catalog below to choose a suitable type and subtype. Inspect the data and available tool schema before calling the charts capability: search for the tool with `search_tools`, then invoke it with `call_tool`. The tools take CSV paths and produce interactive HTML, which the desktop shows on its board; set `png` to true when you need to look at the chart yourself or the user wants an image file. Use the actual schema for parameters and defaults. If the capability is unavailable, say so and use an available alternative if appropriate.
+Identify the question, units, data shape and intended audience. Honor an explicitly requested chart; explain a material mismatch and suggest an alternative. Use the chart catalog below to choose a suitable type and subtype.
+
+## Generate the chart
+
+Use the `charts` CLI through the shell. In Vulcanus, use the exact invocation prefix for `charts` in the app's CLI capability note; it can be an absolute `uv run --no-sync --project ... charts` command rather than a bare command on PATH. Run `charts list`, then `charts <command> --help` for the chosen chart's parameters and defaults. For example:
+
+```sh
+charts generate_bar_plot --dataset sales.csv --out output/sales --x month --y revenue --title "Monthly revenue"
+```
+
+Commands read CSV files and return one JSON result on stdout with the interactive HTML path. Errors and progress go to stderr; exit codes are 0 for success, 1 for execution failure and 2 for invalid arguments. Add `--png` when you need to inspect an image or the user wants one. Check that the output files exist in the working folder; the desktop renders self-contained HTML on its board. Batch independent charts in a shell loop.
+
+For charts the commands cannot express (facets, multiple panels, a second y axis), write a Python script in the working folder and run `charts run script.py [arguments]`. This environment includes Plotly, pandas, scipy, statsmodels and matplotlib. Save self-contained HTML with `fig.write_html(path, include_plotlyjs=True)`; the board blocks network requests and external scripts. If the CLI is unavailable or disabled, report that and use an available alternative when appropriate.
 
 Label axes, units, groups, aggregation and any normalization. Identify missing values, sampling limitations, transformations, and uncertainty when relevant. Use accessible colors and avoid implying causation from association. Explain consequential choices such as bins, smoothing or aggregation. Preserve the user's data; avoid inventing observations or error intervals.
 

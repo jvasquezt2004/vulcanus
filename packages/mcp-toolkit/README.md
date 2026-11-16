@@ -42,6 +42,23 @@ if __name__ == "__main__":
 
 `setup()` is optional and runs once before the first invocation; `run()` receives validated arguments. Set `heavy = True` to serialize heavy tool calls in that process. Tools can use `report_progress(done, total, message)` during execution. `run_server` accepts optional `argv` and `instructions` arguments.
 
+## Command line
+
+A server built with `run_server` is also a command line for its tools. With no command it serves MCP; with one it runs it and exits:
+
+```sh
+weather list                                          # the tools, one line each
+weather convert_temperature --help                    # one flag per argument
+weather convert_temperature --celsius 21              # the result, as one line of JSON
+weather convert_temperature --json '{"celsius": 21}'  # or every argument as one object
+```
+
+Flags are derived from the argument model (`audio_file` becomes `--audio-file`, a boolean becomes `--flag`/`--no-flag`, a list takes several values) and validated by it. Exit code 0 means done, 1 that the tool failed, 2 that it was called wrongly; the reason and any `report_progress` messages go to stderr. `run_server(..., commands={"name": ("what it does", function)})` adds commands of the server's own next to its tools.
+
+Use it for batches and pipelines from a shell. Each command is a new process, so nothing a running server keeps between calls (a loaded model, a cached result) is reused.
+
+For a CLI-only entry point, call `run_cli(name, tools, sys.argv[1:])` and exit with its returned status. Empty arguments and `--help` print CLI help. See the [CLI capability guide](../../docs/adding-a-cli.md) to connect it to the desktop and add a skill.
+
 ## Standalone gateway
 
 Create a configuration file with local stdio and/or streamable HTTP servers:

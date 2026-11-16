@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from matplotlib import pyplot as plt
 
-from charts_mcp import output
+from charts_mcp import main, output
 from charts_mcp.main import TOOLS
 from charts_mcp.tools.points import marker_sizes
 
@@ -124,3 +124,20 @@ def test_imshow_keeps_the_first_row_on_top(data, figures):
     assert low > high  # row 0 ("a") is drawn at the top, as in the file
     assert [tick.get_text() for tick in axes.get_yticklabels()] == ["a", "b", "c"]
     assert '"autorange":"reversed"' in result.html_path.read_text(encoding="utf-8").replace(" ", "")
+
+
+def test_tools_run_from_the_command_line(data, capsys):
+    with pytest.raises(SystemExit) as stop:
+        main.cli_main(["generate_bar_plot", "--dataset", str(data / "data.csv"), "--out", str(data / "cli"),
+                   "--title", "Units", "--x", "month", "--y", "units", "--png"])
+    assert stop.value.code == 0
+    assert (data / "cli.html").exists() and (data / "cli.png").exists()
+    assert '"image_path":"' in capsys.readouterr().out
+
+
+def test_run_gives_a_script_the_plotting_libraries(data, monkeypatch):
+    monkeypatch.setattr("sys.argv", [])  # `run` hands the script its own arguments
+    script = data / "own.py"
+    script.write_text("import sys, plotly.express as px\npx.bar(x=['a', 'b'], y=[1, 2]).write_html(sys.argv[1])\n", encoding="utf-8")
+    assert main.run_script([str(script), str(data / "own.html")]) == 0
+    assert "plotly" in (data / "own.html").read_text(encoding="utf-8")

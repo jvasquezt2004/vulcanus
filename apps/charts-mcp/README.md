@@ -1,4 +1,4 @@
-# Charts MCP
+# Charts CLI and MCP
 
 A standalone, local stdio MCP server that generates charts from datasets. It exposes fifteen tools: `generate_scatter_plot` (2d and 3d scatter plots), `generate_bubble_plot` (2d and 3d bubbles), `generate_line_plot` (line, spline, step, area and stacked area charts), `generate_bar_plot` (grouped, stacked, overlay, relative, vertical and horizontal), `generate_pie_plot` (pie and donut), `generate_contour_plot` (filled, lines or point density), `generate_heatmap_plot` (long-format x/y/z), `generate_imshow_plot` (matrix images), `generate_ternary_plot` (scatter and line) `generate_log_plot` (log-axis line and scatter), `generate_error_bar_plot`, `generate_box_plot`, `generate_histogram_plot`, `generate_distplot` and `generate_2d_histogram_plot`, served through a searchable gateway (`search_tools` / `call_tool`) by the shared [mcp-toolkit](../../packages/mcp-toolkit).
 
@@ -11,6 +11,22 @@ uv run --project /absolute/path/to/apps/charts-mcp charts-mcp
 ```
 
 The project resolves the shared toolkit from `../../packages/mcp-toolkit`, so retain that package in the monorepo. The server communicates over MCP stdio; an MCP client normally starts it. Keep stdout exclusively for MCP traffic.
+
+## Command line
+
+The same tools run as commands, without an MCP client. `charts` is the CLI entry point; no arguments or `--help` prints command help. `charts-mcp` retains the MCP interface with no arguments and also accepts tool subcommands.
+
+```sh
+uv run charts list                              # the tools, one line each
+uv run charts generate_bar_plot --help          # the arguments of one
+uv run charts generate_bar_plot --dataset sales.csv --out out/sales --title "Sales" --x month --y units --png
+uv run charts generate_bar_plot --json '{"dataset": "sales.csv", "out": "out/sales", "title": "Sales", "x": "month", "y": "units"}'
+uv run charts run my_chart.py sales.csv         # a script of your own, for a chart no tool draws
+```
+
+Arguments are the tool's, as `--flags` (underscores become hyphens) or as one `--json` object; flags win when both are given. The result is one line of JSON on stdout. Exit code 0 means done, 1 that the tool failed and 2 that it was called wrongly, with the reason on stderr. `charts run` executes a Python script with plotly, matplotlib, pandas, scipy and statsmodels available: subplots, facets, a second axis and anything else the tools do not cover. From another directory use `uv run --project /absolute/path/to/apps/charts-mcp charts ...`, or install it with `uv tool install --with ./packages/mcp-toolkit ./apps/charts-mcp` from the repository root.
+
+Each command starts a new process, which takes about a second and a half for the libraries. The desktop uses the CLI through `vulcanus-capability.json`; the app gives each harness the resolved invocation, and the `chart-selection` skill explains how to use it. Run `uv sync --project apps/charts-mcp` from the repository root before desktop use. Charts stay outside the desktop MCP gateway. The older `vulcanus-mcp.json` and `charts-mcp` entry point remain for external MCP clients while the CLI route is validated. See [adding a CLI capability](../../docs/adding-a-cli.md) for discovery, packaging and verification.
 
 ## Tools
 

@@ -31,9 +31,13 @@ def text_result(text: str, error: bool = False) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=error)
 
 
+def problems(tool: str, e: ValidationError) -> str:
+    """What is wrong with the arguments, one clause per field, for whoever sent them."""
+    return f"Invalid arguments for {tool}: " + "; ".join(f"{'.'.join(map(str, err['loc'])) or 'arguments'}: {err['msg']}" for err in e.errors())
+
+
 def invalid_arguments(tool: str, e: ValidationError) -> types.CallToolResult:
-    problems = "; ".join(f"{'.'.join(map(str, err['loc'])) or 'arguments'}: {err['msg']}" for err in e.errors())
-    return text_result(f"Invalid arguments for {tool}: {problems}", error=True)
+    return text_result(problems(tool, e), error=True)
 
 
 def describe(e: Entry) -> str:

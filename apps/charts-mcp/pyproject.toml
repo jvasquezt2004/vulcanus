@@ -19,6 +19,7 @@ dependencies = [
 
 [project.scripts]
 charts-mcp = "charts_mcp.main:main"
+charts = "charts_mcp.main:cli_main"
 
 [tool.uv.sources]
 mcp-toolkit = { path = "../../packages/mcp-toolkit", editable = true }

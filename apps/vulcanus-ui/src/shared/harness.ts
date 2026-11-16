@@ -73,6 +73,7 @@ export interface RunRequest {
 
 export interface Capability {
 	id: string;
+	kind?: "mcp" | "cli";
 	name: string;
 	description: string;
 	available: boolean;

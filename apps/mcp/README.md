@@ -60,6 +60,13 @@ uv run vulcanus          # from this folder, with a project environment
 
 Pass options after the command, for example `uv run --project apps/mcp vulcanus --mode proxy`.
 
+## From a shell
+
+The tools also run as commands, for a batch or a script: `uv run vulcanus list`, `uv run vulcanus transcribe_audio --help`,
+`uv run vulcanus detect_text_language --json '{"text": "Hola, ¿cómo estás?"}'`. Each command loads its model again and shares
+nothing with the next one, so through an agent the MCP server remains the better way: it transcribes a recording once for
+every tool that needs the transcript.
+
 ## Develop
 
 ```bash
