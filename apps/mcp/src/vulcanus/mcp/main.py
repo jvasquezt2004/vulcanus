@@ -1,11 +1,13 @@
 """Serve Vulcanus model tools through the shared MCP toolkit."""
 
 from mcp_toolkit import run_server
+from vulcanus_redact.mlx import start_mlx_setup
 
 from .tools.registry import LOCAL_TOOLS
 
 
 def main(argv: list[str] | None = None):
+    start_mlx_setup()  # registers the MLX execution provider, converts Apple Silicon graphs in the background
     run_server(
         name="vulcanus",
         tools=LOCAL_TOOLS,

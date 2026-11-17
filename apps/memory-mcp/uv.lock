@@ -1563,11 +1563,16 @@ dependencies = [
 requires-dist = [
     { name = "ai-edge-litert", specifier = ">=2.3.0" },
     { name = "huggingface-hub", specifier = ">=0.20,<2" },
+    { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx'", specifier = ">=0.32" },
     { name = "numpy", specifier = ">=2.5.4" },
+    { name = "onnx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx'", specifier = ">=1.17" },
+    { name = "onnx2mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx'", specifier = ">=0.0.5,<0.1" },
     { name = "onnxruntime", specifier = ">=1.31.1" },
+    { name = "onnxruntime-ep-mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx'", specifier = ">=0.31" },
     { name = "pydantic", specifier = ">=2.14.2" },
     { name = "regex", specifier = ">=2026.9.29" },
 ]
+provides-extras = ["mlx"]
 
 [[package]]
 name = "win32-setctime"

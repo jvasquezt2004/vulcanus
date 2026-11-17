@@ -12,6 +12,16 @@ dependencies = [
     "regex>=2026.9.29",
 ]
 
+[project.optional-dependencies]
+# Apple Silicon only. Install with `uv sync --extra mlx` to convert ONNX graphs
+# to cached MLX functions and to run the rest on the MLX execution provider.
+mlx = [
+    "mlx>=0.32; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "onnx>=1.17; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "onnx2mlx>=0.0.5,<0.1; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "onnxruntime-ep-mlx>=0.31; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"

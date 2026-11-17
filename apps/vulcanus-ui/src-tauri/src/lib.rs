@@ -1,4 +1,6 @@
 mod harness;
+#[cfg(unix)]
+mod host;
 mod settings;
 mod store;
 mod sandbox;
@@ -187,6 +189,27 @@ async fn desktop_request(
 
 pub fn run() {
     let context = tauri::generate_context!();
+    #[cfg(unix)]
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == host::SUBCOMMAND) {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        let code = (|| -> Result<i32, String> {
+            if args.len() < 2 {
+                return Err("Usage: vulcanus-ui __bridge <socket> <capability> [args...]".into());
+            }
+            tokio::runtime::Builder::new_multi_thread().enable_all().build()
+                .map_err(|e| e.to_string())?
+                .block_on(host::bridge(std::path::Path::new(&args[0]), &args[1], args[2..].to_vec()))
+                .map_err(|e| e.to_string())
+        })();
+        let code = match code {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("Host bridge: {error}");
+                1
+            }
+        };
+        std::process::exit(code);
+    }
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "sandbox") {
         let result = (|| -> Result<i32, String> {
             let data_dir = dirs::data_dir().ok_or("No application data directory")?
@@ -234,6 +257,9 @@ pub fn run() {
                 settings.clone(),
                 app.path().resource_dir()?,
             ));
+            if let Err(error) = harnesses.start_host_supervisor() {
+                eprintln!("Host capability supervisor: {error}");
+            }
             harnesses.autoprepare_sandbox();
             app.manage(Desktop {
                 settings,

@@ -22,6 +22,14 @@ dependencies = [
     "vulcanus-redact",
 ]
 
+[project.optional-dependencies]
+mlx = [
+    "mlx>=0.32; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "onnx>=1.17; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "onnx2mlx>=0.0.5,<0.1; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "onnxruntime-ep-mlx>=0.31; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
 [project.scripts]
 vulcanus = "vulcanus.mcp.main:main"
 

@@ -2,7 +2,7 @@
 
 Use a CLI for independent file operations, batch processing, or a library environment the agent can script. Use MCP when a running process needs to retain a live session, loaded models, or shared results. A skill explains when and how to use either interface.
 
-The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run through the harness's shell, inside the existing Linux sandbox. They need no MCP server or search index. The charts project is a complete example: [manifest](../apps/charts-mcp/vulcanus-capability.json), [entry point](../apps/charts-mcp/src/charts_mcp/main.py), and [skill](../skills/chart-selection/SKILL.md).
+The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run **on the host** through the app's supervisor and a stdio bridge from the sandboxed harness; they need no MCP server or search index. Only register commands you trust. A manifest can set `"runtime": "sandbox"` to keep a dependency-free CLI inside the sandbox instead. The charts project is a complete example: [manifest](../apps/charts-mcp/vulcanus-capability.json), [entry point](../apps/charts-mcp/src/charts_mcp/main.py), and [skill](../skills/chart-selection/SKILL.md).
 
 ## 1. Build a command
 
@@ -83,11 +83,11 @@ Create `apps/stats-cli/vulcanus-capability.json`:
 }
 ```
 
-`id` is the stable settings key; use ASCII letters, numbers, underscores or hyphens. `command` names the executable or Python console script. `overrideEnv` optionally points to a project directory and must be set before starting the desktop. `projectArgs`, if present, adds those arguments followed by the selected workspace path to the command prefix. `startupContext` is reserved for MCP capabilities.
+`id` is the stable settings key; use ASCII letters, numbers, underscores or hyphens. `command` names the executable or Python console script. `runtime` defaults to `"host"` (set `"sandbox"` for a dependency-free CLI that needs no project environment). `extras` lists uv extras to pass as `--extra` to the host `uv run`, for example `["mlx"]`. `overrideEnv` optionally points to a project directory and must be set before starting the desktop. `projectArgs`, if present, adds those arguments followed by the selected workspace path to the command prefix. `startupContext` is reserved for MCP capabilities.
 
 In a checkout, the app finds projects under `apps/`. A generic manifest takes precedence over `vulcanus-mcp.json` in the same project; this lets an existing project switch its desktop interface while retaining its external MCP entry point. Existing MCP manifests remain supported; omitting `kind` means `mcp`.
 
-If the project has `pyproject.toml` and uv is available, the app resolves the command to `uv run --project /absolute/project command`. Linux adds `--no-sync`: prepare dependencies with `uv sync` before launching the app because project runtimes are mounted read-only. Missing CLI console scripts appear as unavailable with a preparation hint. Without a Python project, it resolves the executable on the desktop's login PATH. Rust and other native binaries use the same manifest.
+If the project has `pyproject.toml` and uv is available, the app resolves the command to `uv run --project /absolute/project command`. On macOS/Linux this runs on the host, so uv can sync the project and its extras on demand — `uv sync --extra mlx` works for a model CLI. Only sandboxed (`runtime: "sandbox"`) capabilities add `--no-sync` and require a pre-prepared `.venv`; those appear unavailable with a preparation hint. Without a Python project, it resolves the executable on the desktop's login PATH. Rust and other native binaries use the same manifest.
 
 The build bundles manifests, not executables or Python environments. For an installed app, install the command separately, for example from the repository root:
 
@@ -105,7 +105,7 @@ On a new session, the app supplies enabled, available CLI capabilities as a JSON
 
 CLI capabilities appear in **Capabilities and skills** with a **CLI** label. Discovery runs before each turn. Changes to resolved commands or their availability start a fresh session for all harnesses; the visible transcript remains, while the new session receives current instructions. MCP routing continues to handle only MCP capabilities.
 
-On Linux, enabled CLI executable/project paths and their supported runtime dependencies receive read-only grants. The selected workspace remains writable. Keep tool installations outside that workspace; overlapping grants are rejected. The private base Python still contains only NumPy and pandas; invoke the capability's command to use its extra libraries. Disabling a capability removes its app-provided instructions and grants on the next turn; it is not an executable denylist for files available elsewhere in the sandbox. See [sandbox behavior](../README.md#linux-harness-sandbox).
+On macOS and Linux the CLI runs on the host, so it sees your real dependencies, uv configuration and installed extras; the app does not need to grant its files into the sandbox. The selected workspace is still writable for agent scripts. Disabling a capability removes its app-provided instructions on the next turn; it is not an executable denylist. See [host capabilities](../README.md#host-capabilities-mcp-servers-and-clis) and [sandbox behavior](../README.md#linux-harness-sandbox).
 
 ## 4. Validate before removing an MCP interface
 
@@ -118,10 +118,46 @@ For charts, first run `uv sync --project apps/charts-mcp`, then start or rebuild
 
 Verify generated files, board rendering, and that charts use shell calls rather than `search_tools`. Keep the chart MCP entry point until these app-level checks pass. Model and memory MCP servers serve separate purposes.
 
-The opt-in Rust integration test exercises actual discovery, CLI execution, custom scripts and host-file isolation through the sandbox under each harness profile, without model API calls:
+The opt-in Rust integration test exercises actual discovery, CLI execution, custom scripts and host-file isolation under each harness profile, without model API calls:
 
 ```sh
 cargo test --manifest-path apps/vulcanus-ui/src-tauri/Cargo.toml live_charts_cli_uses_discovery_and_sandbox_for_each_harness -- --ignored --nocapture
 ```
 
-It requires prepared charts dependencies, Linux sandbox helpers and network access, and provisions a temporary private Python runtime. It tests the command path, not whether each model chooses it. See uv's [project execution documentation](https://docs.astral.sh/uv/concepts/projects/run/) for `--project` and `--no-sync` behavior.
+It requires prepared charts dependencies, sandbox helpers and network access, and provisions a temporary private Python runtime. It tests the command path, not whether each model chooses it. See uv's [project execution documentation](https://docs.astral.sh/uv/concepts/projects/run/) for `--project` and `--no-sync` behavior.
+
+## 5. Other languages: TypeScript/Bun, Node, Go
+
+The bridge only forwards stdio and argv, so a capability can be written in any language. Two patterns work without changing the desktop code:
+
+**Compiled single binary (recommended for distribution).** Build a self-contained executable and put it on your login PATH:
+
+```sh
+bun build --compile ./src/index.ts --outfile my-cli
+# or: go build -o my-cli ./cmd/my-cli
+```
+
+```json
+{
+  "id": "my-cli", "kind": "cli", "name": "My CLI", "description": "Does a thing.",
+  "command": "my-cli"
+}
+```
+
+Discovery resolves `my-cli` on the host PATH; the supervisor starts it directly. No project runtime, no `pyproject.toml`, no sandbox grants needed. The app binary is the only thing the sandbox sees (as the bridge stub).
+
+**Interpreter plus script.** Use `args` for the fixed prefix. Relative paths beginning with `./` or `../` resolve against the capability's project directory, so the manifest works in a checkout and in a bundle:
+
+```json
+{
+  "id": "my-cli", "kind": "cli", "name": "My CLI", "description": "Does a thing.",
+  "command": "bun",
+  "args": ["run", "./src/index.ts"]
+}
+```
+
+The host launch becomes `bun run /absolute/path/to/src/index.ts`, with the agent's subcommand and flags appended after it. The same shape works for `node` (`["dist/cli.js"]`), `python` (`["tool.py"]`) or any other interpreter. For a Python project with `pyproject.toml`, `command` and `args` are passed to `uv run --project ...` instead, and `extras` adds `--extra` flags; see the [MCP guide](adding-an-mcp-server.md#make-the-sdk-server-a-desktop-capability).
+
+An MCP server in TypeScript works the same way: it only has to speak MCP over stdio. Give its manifest `command: "bun"` and `args: ["run", "./src/index.ts"]`, or point `command` at a compiled binary. The harness's MCP config still uses the bridge stub, so the server's language is invisible to Claude Code, Codex and OpenCode.
+
+Keep file-path arguments relative to the selected working folder in your CLI's own interface — the host process runs with that folder as its cwd. Diagnostics on stderr are fine; the bridge forwards stdout to the agent.

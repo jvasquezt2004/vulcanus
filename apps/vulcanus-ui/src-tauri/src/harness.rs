@@ -50,12 +50,20 @@ pub struct HarnessManager {
     codex: AsyncMutex<HashMap<String, Arc<Rpc>>>,
     claude_flags: OnceCell<ClaudeFlags>,
     shutdown: CancellationToken,
+    #[cfg(unix)]
+    supervisor: Option<Arc<crate::host::Supervisor>>,
 }
 impl HarnessManager {
     pub fn new(store: Arc<Store>, settings: Arc<Settings>, resource_dir: PathBuf) -> Self {
         let sandbox = Sandbox::new(settings.data_dir().to_owned(), resource_dir.clone());
         let env = Environment::new(resource_dir.clone());
         let skills = Skills::new(&resource_dir, settings.data_dir());
+        let shutdown = CancellationToken::new();
+        #[cfg(unix)]
+        let supervisor = Some(Arc::new(crate::host::Supervisor::new(
+            settings.data_dir(),
+            shutdown.child_token(),
+        )));
         Self {
             store,
             settings,
@@ -68,12 +76,40 @@ impl HarnessManager {
             models: AsyncMutex::new(HashMap::new()),
             codex: AsyncMutex::new(HashMap::new()),
             claude_flags: OnceCell::new(),
-            shutdown: CancellationToken::new(),
+            shutdown,
+            #[cfg(unix)]
+            supervisor,
         }
+    }
+
+    #[cfg(unix)]
+    fn bridge(&self) -> Option<(PathBuf, PathBuf, String)> {
+        let supervisor = self.supervisor.as_ref()?;
+        Some((
+            crate::host::bridge_command().ok()?,
+            supervisor.socket().to_owned(),
+            crate::host::SUBCOMMAND.to_owned(),
+        ))
+    }
+    #[cfg(not(unix))]
+    fn bridge(&self) -> Option<(PathBuf, PathBuf, String)> {
+        None
+    }
+    /// Start the host supervisor. Capabilities will be registered with it on discovery.
+    #[cfg(unix)]
+    pub fn start_host_supervisor(self: &Arc<Self>) -> Result<(), String> {
+        if let Some(supervisor) = &self.supervisor {
+            supervisor.start()?;
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    pub fn start_host_supervisor(self: &Arc<Self>) -> Result<(), String> {
+        Ok(())
     }
     pub async fn sandbox_status(&self) -> Result<Value, String> {
         // Do not probe a half-built venv; the answer is simply "in progress".
-        if cfg!(target_os = "linux") && self.preparing.lock().unwrap().is_some() {
+        if crate::sandbox::ENFORCED && self.preparing.lock().unwrap().is_some() {
             return Ok(json!({"supported":true,"ready":false,"preparing":true,"reason":"Preparing the private Python runtime…"}));
         }
         self.sandbox.status(self.env.path().await).await
@@ -101,11 +137,11 @@ impl HarnessManager {
         *self.preparing.lock().unwrap() = None;
         result
     }
-    /// Starts preparing the Linux sandbox in the background at launch. Idempotent: an
+    /// Starts preparing the sandbox runtime in the background at launch. Idempotent: an
     /// already-prepared runtime is only re-verified. Failures stay visible through
     /// `sandbox_status` (and are not retried automatically).
     pub fn autoprepare_sandbox(self: &Arc<Self>) {
-        if !cfg!(target_os = "linux") {
+        if !crate::sandbox::ENFORCED {
             return;
         }
         // Claimed synchronously so the first status request already reports "preparing".
@@ -150,8 +186,16 @@ impl HarnessManager {
         let mut paths = mcp::runtime_paths(
             servers.iter().filter(|s| s.enabled).filter_map(|s| s.launch.as_ref()),
         );
-        if let Ok(routing) = mcp::routing(&self.env, &servers, cwd.unwrap_or("")).await {
+        if let Ok(routing) = mcp::routing(&self.env, &servers, cwd.unwrap_or(""), self.bridge()).await {
             paths.extend(routing.runtime_paths());
+        }
+        // The bridge stub is granted via launch.command above; also grant the
+        // supervisor's socket directory so the sandbox can reach the host.
+        #[cfg(unix)]
+        if let Some(supervisor) = &self.supervisor {
+            if let Some(dir) = supervisor.socket().parent() {
+                paths.push(dir.to_owned());
+            }
         }
         paths.sort();
         paths.dedup();
@@ -173,13 +217,8 @@ impl HarnessManager {
         cwd: Option<&str>,
         paths: &[PathBuf],
     ) -> Result<tokio::process::Command, String> {
-        #[cfg(target_os = "linux")]
-        return self.sandbox.wrap(command, harness, cwd.map(std::path::Path::new), paths).await;
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (harness, cwd, paths);
-            Ok(command)
-        }
+        // Platforms without native confinement get the command back unchanged.
+        self.sandbox.wrap(command, harness, cwd.map(std::path::Path::new), paths).await
     }
     async fn confine_with_skills(
         &self,
@@ -254,14 +293,28 @@ impl HarnessManager {
     }
     async fn capabilities(&self, cwd: Option<&str>) -> Result<Vec<mcp::Server>, String> {
         let settings = self.settings.load()?;
-        Ok(mcp::discover(
+        let servers = mcp::discover(
             &self.env,
             &self.resource_dir,
             self.settings.data_dir(),
             cwd,
             &settings,
+            self.bridge(),
         )
-        .await)
+        .await;
+        #[cfg(unix)]
+        if let (Some(supervisor), Some(cwd)) = (&self.supervisor, cwd) {
+            for server in &servers {
+                if let Some(launch) = &server.host_launch {
+                    supervisor.register(&server.manifest.id, crate::host::HostLaunch {
+                        command: PathBuf::from(&launch.command),
+                        args: launch.args.clone(),
+                        cwd: Some(PathBuf::from(cwd)),
+                    });
+                }
+            }
+        }
+        Ok(servers)
     }
     pub async fn list_capabilities(&self) -> Result<Value, String> {
         Ok(mcp::capabilities(&self.capabilities(None).await?))
@@ -291,7 +344,7 @@ impl HarnessManager {
                 )
             })
             .collect();
-        if let Err(error) = mcp::routing(&self.env, &servers, "").await {
+        if let Err(error) = mcp::routing(&self.env, &servers, "", self.bridge()).await {
             missing.push(format!("Router: {error}"));
         }
         Ok(if missing.is_empty() {
@@ -361,7 +414,15 @@ impl HarnessManager {
             let mut session=self.store.begin_turn(&req)?;started=true;
             let servers=self.capabilities(Some(&cwd)).await?;
             if cancel.is_cancelled() {return Ok(());}
-            let routing=mcp::routing(&self.env,&servers,&cwd).await?;
+            let routing=mcp::routing(&self.env,&servers,&cwd,self.bridge()).await?;
+            #[cfg(unix)]
+            if let (Some(supervisor), Some(launch)) = (&self.supervisor, routing.router_host()) {
+                supervisor.register("vulcanus-router", crate::host::HostLaunch {
+                    command: PathBuf::from(&launch.command),
+                    args: launch.args.clone(),
+                    cwd: Some(PathBuf::from(&cwd)),
+                });
+            }
             let mut paths = routing.runtime_paths();
             paths.extend(mcp::runtime_paths(servers.iter()
                 .filter(|s| s.manifest.kind == mcp::Kind::Cli && s.enabled)
@@ -371,8 +432,8 @@ impl HarnessManager {
             let cli_notice = mcp::cli_notice(&servers);
             let cli_hash = format!("{:x}", Sha256::digest(cli_notice.as_bytes()));
             let skills = self.skills.snapshot(&self.sandbox.skills_dir()?, &self.settings.load()?)?;
-            let fingerprint = if cfg!(target_os = "linux") {
-                format!("linux-sandbox-v1:{}", routing.fingerprint())
+            let fingerprint = if crate::sandbox::ENFORCED {
+                format!("{}:{}", crate::sandbox::FINGERPRINT, routing.fingerprint())
             } else { routing.fingerprint() };
             let harness=text(&req,"harness").to_owned();
             if !text(&session,"sessionId").is_empty() && cli_fingerprint(text(&session,"mcpFingerprint")) != Some(cli_hash.as_str()) {
@@ -385,8 +446,8 @@ impl HarnessManager {
                 sink.event(json!({"type":"warning","message":"Available skills changed; starting a new harness session. Previous messages remain visible in this chat."}));
             }
             let fingerprint = format!("{fingerprint}:cli-v1:{cli_hash}:skills-v1:{}", skills.fingerprint);
-            if cfg!(target_os = "linux") && !text(&session,"sessionId").is_empty()
-                && !text(&session,"mcpFingerprint").starts_with("linux-sandbox-v1:") {
+            if crate::sandbox::ENFORCED && !text(&session,"sessionId").is_empty()
+                && !text(&session,"mcpFingerprint").starts_with(&format!("{}:", crate::sandbox::FINGERPRINT)) {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
                 sink.event(json!({"type":"warning","message":"Starting a private sandbox session; the previous host session is not imported."}));
             }
@@ -404,15 +465,31 @@ impl HarnessManager {
                 prompt.push_str(&self.sandbox.agent_notice());
                 for server in &servers {
                     if server.manifest.kind != mcp::Kind::Mcp || server.manifest.startup_context!=Some(true) || !server.enabled {continue;}
-                    let Some(launch)=&server.launch else {sink.event(json!({"type":"warning","message":format!("{} startup context is unavailable; continuing without it.",server.manifest.name)}));continue;};
-                    let mut command = self.env.command(&launch.command).await;
-                    command.args(&launch.args).arg("--startup-context").current_dir(&cwd);
-                    let command = self.confine_with_paths(command, &harness, Some(&cwd), &paths).await?;
-                    match mcp::startup(command,&cancel).await {
-                        Ok(context) if !context.trim().is_empty()=>prompt.push_str(&mcp::untrusted_context(&context)),
-                        Ok(_)=>(),
-                        Err(_) if cancel.is_cancelled()=>break,
-                        Err(_)=>sink.event(json!({"type":"warning","message":format!("{} startup context could not be retrieved; continuing without it.",server.manifest.name)})),
+                    #[cfg(unix)]
+                    let host_context = if let (Some(supervisor), Some(real)) = (&self.supervisor, &server.host_launch) {
+                        let mut extra = real.args.clone();
+                        extra.push("--startup-context".into());
+                        Some(supervisor.run_once(&server.manifest.id, &extra, Duration::from_secs(5)).await)
+                    } else { None };
+                    #[cfg(not(unix))]
+                    let host_context: Option<Result<String, String>> = None;
+                    match host_context {
+                        Some(Ok(context)) => {
+                            if !context.trim().is_empty() { prompt.push_str(&mcp::untrusted_context(&context)); }
+                        }
+                        Some(Err(_)) => sink.event(json!({"type":"warning","message":format!("{} startup context could not be retrieved; continuing without it.",server.manifest.name)})),
+                        None => {
+                            let Some(launch)=&server.launch else {sink.event(json!({"type":"warning","message":format!("{} startup context is unavailable; continuing without it.",server.manifest.name)}));continue;};
+                            let mut command = self.env.command(&launch.command).await;
+                            command.args(&launch.args).arg("--startup-context").current_dir(&cwd);
+                            let command = self.confine_with_paths(command, &harness, Some(&cwd), &paths).await?;
+                            match mcp::startup(command,&cancel).await {
+                                Ok(context) if !context.trim().is_empty()=>prompt.push_str(&mcp::untrusted_context(&context)),
+                                Ok(_)=>(),
+                                Err(_) if cancel.is_cancelled()=>break,
+                                Err(_)=>sink.event(json!({"type":"warning","message":format!("{} startup context could not be retrieved; continuing without it.",server.manifest.name)})),
+                            }
+                        }
                     }
                 }
                 req["prompt"]=json!(prompt);
@@ -577,10 +654,14 @@ impl HarnessManager {
     }
     async fn opencode_models(&self) -> Result<Vec<Value>, String> {
         let bin = self.env.require("opencode").await?;
+        // The background service is a shared, long-lived server on a fixed loopback port. On macOS
+        // (no network namespace) that port belongs to the host's own, unsandboxed OpenCode, so use a
+        // private server that lives and dies with the command, as the sandboxed Linux one effectively does.
+        let api: &[&str] = if cfg!(target_os = "macos") { &["api", "--standalone"] } else { &["api"] };
         let mut list = self.env.command(&bin).await;
-        list.args(["api", "model.list"]);
+        list.args(api).arg("model.list");
         let mut default = self.env.command(&bin).await;
-        default.args(["api", "model.default"]);
+        default.args(api).arg("model.default");
         let cwd = self.working_folder()?;
         let list = self.confine(list, "opencode", cwd.as_deref()).await?;
         let default = self.confine(default, "opencode", cwd.as_deref()).await?;
@@ -909,8 +990,8 @@ pub async fn sandbox_cli(
         println!("{}", serde_json::to_string_pretty(&status).map_err(|e| e.to_string())?);
         return Ok(if status["ready"] == true { 0 } else { 1 });
     }
-    if !cfg!(target_os = "linux") {
-        return Err("The sandbox CLI is Linux-only; refusing to run this command unconfined.".into());
+    if !crate::sandbox::ENFORCED {
+        return Err("The sandbox CLI needs native confinement (Linux or macOS); refusing to run this command unconfined.".into());
     }
     let mut command = if action == "python" {
         env.command("python").await
