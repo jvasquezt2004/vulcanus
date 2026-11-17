@@ -113,9 +113,13 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
  └───────────┬───────────────────────────────────────────▲──────────────┘
              │ spawns, per message                       │ files appear,
              ▼                                           │ play / read / open
-   claude  ·  codex  ·  opencode  ──── MCP (stdio) ──►  mcp-gateway ──► enabled non-memory MCPs
-   (installed CLIs; private Linux logins)               └►  Memory MCP (direct)
+   claude  ·  codex  ·  opencode  ── stdio bridge ──► host supervisor ──► mcp-gateway ──► enabled MCPs
+   (sandboxed harnesses)                                                 └► Memory MCP (direct)
 ```
+
+The sandboxed harness reaches capabilities through a small stdio bridge over a private socket.
+MCP servers and CLI capabilities run **on the host** with your environment; agent-written scripts stay sandboxed.
+That is how a model MCP can use its own dependencies and extras (see [Host capabilities](#host-capabilities-mcp-servers-and-clis)).
 
 Enabled, available non-memory capabilities are routed through one internal `mcp-gateway --mode proxy`.
 The model calls `search_tools` with the request, receives matching tool schemas, then executes through `call_tool`.
@@ -387,10 +391,31 @@ JSON is skipped with a warning. Changes to the legacy profile after import are n
 On Linux, the next turn starts a new private harness session rather than resuming an imported host session.
 The visible transcript and original host history remain intact.
 
+### Host capabilities (MCP servers and CLIs)
+
+MCP servers and CLI capabilities run **on the host**, not inside the harness sandbox. The desktop starts a host
+supervisor in the app process; discovery registers each capability's real `uv run --project ...` command there,
+with the user's environment. That is what lets a model MCP use its project environment and extras (for example
+`uv sync --extra mlx`, needed for Apple Silicon acceleration). The sandboxed harness receives only a small bridge
+command: it connects to a private Unix socket (granted by exact path in the Seatbelt/bubblewrap policy) and
+forwards stdio to the host process. Agent-written scripts still run through the harness's own shell and private
+Python runtime, inside the sandbox.
+
+Host execution is the default for every discovered capability on macOS and Linux. A manifest can opt back into
+in-sandbox execution with `"runtime": "sandbox"` (for trusted, dependency-free tools); on Windows, where there is
+no native confinement, the direct command is used. The supervisor only launches commands registered by id during
+discovery — a bridge cannot ask it to run an arbitrary executable. Host capabilities inherit your HOME, credentials
+and uv configuration, so only enable capabilities you trust.
+
+The bridge is language-agnostic: any executable that speaks MCP over stdio, or any CLI that reads argv and writes
+files, connects the same way. See the [CLI guide](docs/adding-a-cli.md#5-other-languages-typescript-bun-node-go)
+for compiled Bun binaries and `bun run`/`node`/`python` scripts, and the
+[MCP guide](docs/adding-an-mcp-server.md#make-the-sdk-server-a-desktop-capability) for non-Python servers.
+
 ### Linux harness sandbox
 
-On Linux, sandboxing is **mandatory** for the whole harness, including persistent Codex app-server/model discovery,
-the MCP router and its descendants, and independently executed startup-context commands.
+On Linux, sandboxing is **mandatory** for the harness itself, including persistent Codex app-server and model
+discovery. MCP servers, the router and startup-context commands run on the host through the bridge above.
 [Bubblewrap](https://github.com/containers/bubblewrap) provides the namespace/filesystem boundary;
 distro [pasta](https://passt.top/builds/latest/web/passt.1.html) supplies internet access through a private network namespace.
 `setpriv` from `util-linux` clears the trusted networking helper's setup capabilities before the inner workload sandbox starts.
@@ -438,8 +463,8 @@ On Windows, no sandbox is available; existing execution behavior is not a securi
 
 ### macOS harness sandbox
 
-On macOS, sandboxing is **mandatory** for the same processes as on Linux (harness, Codex app-server, MCP router
-and startup-context commands). macOS has no mount, PID or network
+On macOS, sandboxing is **mandatory** for the harness itself (harness and Codex app-server); capabilities run on
+the host through the bridge described above. macOS has no mount, PID or network
 namespaces, so confinement is one deny-by-default [Seatbelt](https://developer.apple.com/library/archive/documentation/Security/Conceptual/AppSandboxDesignGuide/AboutAppSandbox/AboutAppSandbox.html)
 profile applied with the system's `/usr/bin/sandbox-exec`. The kernel enforces it on the harness and everything it
 spawns, and a child can only tighten it. Seatbelt is the mechanism behind Apple's App Sandbox and Chromium's renderer
@@ -456,7 +481,7 @@ What the agent gets, and what differs from Linux:
 | Temp files | Private `/tmp` | `HOME/tmp`. The per-user temp directory shared with the host is never writable, so a hostile agent cannot poison the caches other tools keep there |
 | Internet and DNS | Through a private network namespace | Allowed |
 | Host loopback services (databases, dev servers) | Unreachable | Unreachable for Claude Code, Codex and Python, which also cannot run their own local servers because macOS has a single network stack. **OpenCode is the exception**: its private server listens on a random loopback port, so its profile may use loopback except for every port a host process was already listening on and OpenCode's own background-service port (that server is unsandboxed and holds your provider credentials). A host service that starts *after* an OpenCode run begins, and root-owned listeners the snapshot cannot see, are not covered |
-| Host Unix sockets | Denied | Denied, except the DNS resolver |
+| Host Unix sockets | Denied | Denied, except the DNS resolver and the app's host-capability bridge socket |
 | Environment | Cleared and rebuilt | Cleared and rebuilt |
 | Skills | Read-only mounts at each harness's native path | Read-only snapshot listed in the prompt |
 | If the app is force-killed | Agent processes die with it | macOS has no parent-death signal: processes stop when a turn ends or the app quits normally, but after a force-kill a stray one can linger until you stop it in Activity Monitor |
@@ -483,8 +508,9 @@ in **Capability settings**. Sign in and run the runtime the same way (`vulcanus-
 
 ### First run
 
-1. On Linux or macOS, wait for the header's **Sandbox** badge (the runtime prepares itself at launch), then sign in with the
-   sandbox CLI commands above, which **Capability settings** shows ready to copy.
+1. On Linux or macOS, the header's **Sandbox** badge is for the agent's own scripts. Wait for it if you plan to let the
+   agent write code, then sign in with the sandbox CLI commands above (**Capability settings** shows copyable ones).
+   MCP servers and CLI capabilities run on the host and do not use that private Python runtime.
 2. **Choose folder** in the board's toolbar. This is where the agent works and what the board shows.
 3. Pick a model in the dropdown under the message box. It is sectioned by agent; choosing a model from a different
    agent starts a new chat.
@@ -508,11 +534,11 @@ still works for those. Files go to the system trash, and nothing is ever overwri
 
 | You see | Cause and fix |
 |---|---|
-| A capability says **Unavailable** | Install its command on PATH or point its documented override environment variable at its project directory; desktop Linux and macOS builds bundle uv. Check sandbox readiness and use **Refresh** in Capability settings. |
+| A capability says **Unavailable** | Install its command on your login PATH (or use `args`/`overrideEnv` in its manifest); desktop Linux and macOS builds bundle uv as a fallback. Host capabilities do not depend on sandbox readiness. Use **Refresh** in Capability settings. |
 | "Couldn't load models. Retry" for an agent | Check sandbox readiness in Capability settings on Linux and macOS, then sign in with `vulcanus-ui sandbox claude`, `vulcanus-ui sandbox codex login` or `vulcanus-ui sandbox opencode auth login` and retry. Host logins are not imported. |
 | Audio or video says "playback unavailable", or a particular format won't play | Install the GStreamer plugin sets listed above for development/direct binaries, then restart the app. For `.deb`/Fedora `.rpm`, install via `apt`/`dnf` so codec dependencies resolve. For AppImage, rebuild with the needed codecs installed on the build system. |
-| First use of a tool is slow | The model is downloading and is cached afterwards. Linux and macOS desktop runs use private sandbox caches rather than your host Hugging Face login/cache. |
-| The agent says it has no `search_tools`, or a capability says **Prepare this server first** | The sandbox keeps project folders read-only and never installs into them, so every MCP project must be prepared once from the repository root: `uv sync --project packages/mcp-toolkit` (the router), `apps/mcp`, `apps/memory-mcp` and `apps/charts-mcp`. The app reports the exact command instead of starting a router that cannot run. |
+| First use of a tool is slow | The model is downloading and is cached afterwards. Host capabilities use your normal Hugging Face cache and login; scripts the agent writes use the private sandbox cache. |
+| The agent says it has no `search_tools`, or a capability says **Prepare this server first** | This only affects capabilities with `"runtime": "sandbox"` in their manifest (the default is `"host"`). Sandboxed projects are read-only and need a one-time `uv sync --project ...` from the repository root: `packages/mcp-toolkit`, `apps/mcp`, `apps/memory-mcp`, `apps/charts-mcp`. Host capabilities install their own dependencies and extras on demand. |
 | Linux sandbox is not ready | Install distro `bubblewrap`, `passt` and `util-linux`, ensure Linux TUN is present at `/dev/net/tun`, then prepare the runtime in Capability settings. If namespaces are denied, use a supported host policy; never disable kernel/LSM protections or retry unconfined. |
 
 ## Develop

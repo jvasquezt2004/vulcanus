@@ -408,7 +408,10 @@ impl MacSandbox {
         if let Some(workspace) = &workspace { writable.push(workspace.clone()); }
         let local = if harness == "opencode" { LocalProviders::from_host() } else { LocalProviders::default() };
         if harness == "opencode" { write_opencode_providers(&profile, local.config.as_ref())?; }
-        let (text, params) = render(&grants, &writable, Loopback::snapshot(harness, &local.ports)?.as_ref())?;
+        // Host-run capabilities are reached through the app's Unix socket bridge.
+        // Grant this exact socket; the rest of the host's Unix sockets stay denied.
+        let bridge = root.parent().map(|data| data.join("bridge/bridge.sock")).filter(|path| path.exists());
+        let (text, params) = render(&grants, &writable, Loopback::snapshot(harness, &local.ports)?.as_ref(), bridge.as_deref())?;
 
         let cwd = match source.get_current_dir() {
             Some(dir) => {
@@ -569,12 +572,17 @@ fn lsof_ports(lsof: &str) -> BTreeSet<u16> {
 const STATE_DIRS: [&str; 7] = ["configs", "skills", "runtime", "profiles", "memory", "control", "provision"];
 
 /// Appends the variable grants to the base profile. Every path is a parameter.
-fn render(read: &BTreeSet<PathBuf>, write: &[PathBuf], loopback: Option<&Loopback>) -> Result<(String, Vec<(String, String)>), String> {
+fn render(read: &BTreeSet<PathBuf>, write: &[PathBuf], loopback: Option<&Loopback>, bridge: Option<&Path>) -> Result<(String, Vec<(String, String)>), String> {
     let mut text = String::from(BASE_PROFILE);
     if let Some(loopback) = loopback { text.push_str(&loopback.rules()); }
     let mut params = Vec::new();
     let mut ancestors = BTreeSet::new();
     let utf8 = |p: &Path| p.to_str().map(str::to_owned).ok_or_else(|| format!("Sandbox paths must be UTF-8: {}", p.display()));
+    if let Some(socket) = bridge {
+        text.push_str("\n; The host capability bridge (exact socket only, later rules still win).\n");
+        text.push_str("(allow network-outbound (remote unix-socket (path-literal (param \"S\"))))\n");
+        params.push(("S".into(), utf8(socket)?));
+    }
     for (index, path) in read.iter().enumerate() {
         let kind = if path.is_dir() { "subpath" } else { "literal" };
         text.push_str(&format!("(allow file-read* ({kind} (param \"R{index}\")))\n"));
@@ -1148,7 +1156,7 @@ mod tests {
         let work = base.join("evil\") (allow file-write* (subpath \"");
         fs::create_dir(&work).unwrap();
         let read: BTreeSet<_> = [tool.clone(), base.join("tools")].into();
-        let (text, params) = render(&read, &[work.clone()], None).unwrap();
+        let (text, params) = render(&read, &[work.clone()], None, None).unwrap();
         assert!(text.starts_with("(version 1)\n(deny default)"));
         assert!(text.contains(r#"(literal (param "R"#) && text.contains(r#"(subpath (param "R"#));
         // Hostile path text can only ever be a parameter value, never policy.
@@ -1364,6 +1372,61 @@ echo confined
         assert!(!home.join("outside").exists());
     }
 
+    /// Kernel-enforced proof that the sandbox can reach the host bridge. The
+    /// sandboxed process is the real app binary running its hidden bridge command.
+    #[tokio::test]
+    #[ignore = "requires the built app binary, a real sandbox-exec and the host supervisor"]
+    async fn sandboxed_bridge_reaches_the_host_supervisor() {
+        use crate::host::{HostLaunch, Supervisor};
+        use std::sync::Arc;
+
+        let f = fixture();
+        // The supervisor and the sandbox profile must agree on the socket path.
+        let data = f.sandbox.root.parent().unwrap().to_owned();
+        let cancel = CancellationToken::new();
+        let supervisor = Arc::new(Supervisor::new(&data, cancel.clone()));
+        supervisor.register("echo", HostLaunch {
+            command: PathBuf::from("/bin/echo"),
+            args: vec!["from".into()],
+            cwd: None,
+        });
+        let server = supervisor.clone();
+        let task = tokio::spawn(async move { server.serve().await });
+        for _ in 0..100 {
+            if supervisor.socket().exists() { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let socket_dir = supervisor.socket().parent().unwrap().to_owned();
+        let app = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug/vulcanus-ui");
+        assert!(app.is_file(), "build the app first: cargo build --manifest-path src-tauri/Cargo.toml");
+
+        let mut input = Command::new(&app);
+        input.args([crate::host::SUBCOMMAND, &supervisor.socket().to_string_lossy(), "echo", "host"])
+            .env("PATH", &f.path)
+            .current_dir(&f.workspace)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let command = f.sandbox.command_with_skills(input, "python", Some(&f.workspace), &[socket_dir], None).unwrap();
+        let output = capture(command, &cancel, Duration::from_secs(30)).await.unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "from host");
+        cancel.cancel();
+        task.await.unwrap();
+    }
+
+    #[test]
+    fn bridge_socket_rule_is_compiled_as_a_parameter() {
+        let socket = PathBuf::from("/tmp/vulcanus-bridge-test.sock");
+        let (text, params) = render(&BTreeSet::new(), &[], None, Some(&socket)).unwrap();
+        assert!(text.contains("(remote unix-socket (path-literal (param \"S\")))"));
+        assert!(params.iter().any(|(key, value)| key == "S" && value == socket.to_str().unwrap()));
+        let mut command = std::process::Command::new(SANDBOX_EXEC);
+        command.arg("-p").arg(&text);
+        for (key, value) in &params { command.arg("-D").arg(format!("{key}={value}")); }
+        command.arg("/usr/bin/true");
+        assert!(command.status().unwrap().success(), "the kernel must accept the bridge profile");
+    }
+
     #[test]
     fn listener_snapshot_reads_loopback_and_wildcard_tcp_listeners() {
         let netstat = "Active Internet connections (including servers)\n\
@@ -1435,7 +1498,7 @@ udp4       0      0  *.5353                 *.*\n";
     #[test]
     fn opencode_loopback_rules_open_it_then_deny_each_host_port() {
         let loopback = Loopback { denied: BTreeSet::from([8000, 49374]) };
-        let (text, _) = render(&BTreeSet::new(), &[], Some(&loopback)).unwrap();
+        let (text, _) = render(&BTreeSet::new(), &[], Some(&loopback), None).unwrap();
         let open = text.find("(allow network-outbound (remote ip \"localhost:*\"))").unwrap();
         let base = text.find("(deny network-outbound (remote ip \"localhost:*\"))").unwrap();
         let denied = text.find("(deny network-outbound (remote ip \"localhost:49374\"))").unwrap();
@@ -1443,7 +1506,7 @@ udp4       0      0  *.5353                 *.*\n";
         assert!(text.contains("(deny network-outbound (remote ip \"localhost:8000\"))"));
         assert!(text.contains("(allow network-bind (local ip \"localhost:*\"))"));
         // Other profiles never get the exception.
-        let (plain, _) = render(&BTreeSet::new(), &[], None).unwrap();
+        let (plain, _) = render(&BTreeSet::new(), &[], None, None).unwrap();
         assert!(!plain.contains("network-bind") && !plain.contains("network-inbound"));
         assert!(!plain.contains("(allow network-outbound (remote ip \"localhost:*\"))"));
     }

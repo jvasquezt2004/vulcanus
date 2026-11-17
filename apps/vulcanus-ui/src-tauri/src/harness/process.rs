@@ -92,12 +92,24 @@ impl Environment {
                 }
             }
         }
-        which::which_in(
+        self.which_host(bin).await
+    }
+    /// Resolve on the user's login PATH first. Host-run capabilities need a real uv
+    /// that can sync their project (and its extras); fall back to the bundled one
+    /// only when the user has none on PATH (packaged installs).
+    pub async fn which_host(&self, bin: &str) -> Option<PathBuf> {
+        let found = which::which_in(
             bin,
             Some(self.path().await),
             std::env::current_dir().unwrap_or_default(),
         )
-        .ok()
+        .ok();
+        if found.is_some() || bin != "uv" {
+            return found;
+        }
+        self.resource_dir.as_ref()
+            .map(|resource| resource.join("sandbox-runtime/uv"))
+            .filter(|bundled| bundled.is_file())
     }
     pub async fn command(&self, bin: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut cmd = Command::new(bin);

@@ -155,7 +155,9 @@ During development, the desktop uses `uv run --project` for a project with a `py
 
 For an already packaged desktop, place a JSON manifest in the `capabilities/` directory beside its `settings.json`, and install the command on `PATH`; use **Refresh** in Capability settings. On Linux, the desktop uses `$XDG_DATA_HOME/dev.vulcanus.ui/capabilities/` (normally `~/.local/share/dev.vulcanus.ui/capabilities/`). User manifests take precedence over repository and bundled manifests with the same ID. Only add manifests for commands you trust: enabled capabilities are started by the selected agent.
 
-On Linux, the entire harness, gateway, MCP descendants and separately launched startup-context commands run inside the mandatory native sandbox. A server sees the selected workspace and private per-harness state, plus explicit read-only tool/runtime grants; host HOME, authentication and service sockets are not inherited. Internet access uses private networking, not a domain filter. Prepare the managed Python runtime in Capability settings and authenticate through `vulcanus-ui sandbox`, not host login files. Server installations/runtime data must remain outside the writable workspace; overlapping grants are rejected. See the [desktop sandbox guide](../README.md#linux-harness-sandbox) for dependencies, login commands and limitations. This does not sandbox external MCP clients or provide macOS/Windows containment.
+On macOS and Linux, the server runs **on the host**: the desktop registers its real launch command with the host supervisor, and the sandboxed harness talks to it through a small stdio bridge over a private Unix socket. The server therefore gets the user's real environment, PATH, uv configuration and installed extras (`uv sync --extra mlx` works), and its files do not need to be readable from inside the sandbox. Only add manifests for commands you trust. A manifest can set `"runtime": "sandbox"` to keep the old in-sandbox behavior for a dependency-free tool; without it, host execution is the default. On Windows there is no native sandbox and the direct command is used.
+
+The harness itself stays confined (see the [desktop sandbox guide](../README.md#linux-harness-sandbox)): agent-written scripts run in its shell and private Python runtime. Startup-context commands use the same host path as their server. Generated gateway configs stay outside the workspace. This does not sandbox external MCP clients.
 
 ## 5. Connect an MCP client
 
@@ -377,9 +379,12 @@ Use **Refresh** in Capability settings and keep **Statistics** enabled. The desk
 
 Do not copy memory-specific fields unless your executable implements their contracts:
 
-- `overrideEnv`: optional name of an environment variable containing the Python **project directory**, used instead of the discovered project path. This is not a tool-exposure mode.
+- `runtime`: `"host"` (default, recommended) runs the server on the host through the bridge; `"sandbox"` keeps it inside the harness sandbox for a dependency-free tool.
+- `extras`: optional list of uv extras to install for a Python project, for example `["mlx"]`. Passed as `--extra <name>` to the host `uv run`, so platform markers in `pyproject.toml` decide what is actually installed.
+- `args`: fixed argv appended to the launched command, useful for non-Python servers (`"command": "bun"`, `"args": ["run", "./src/index.ts"]`). `./` and `../` entries resolve against the capability's project directory.
+- `overrideEnv`: optional name of an environment variable containing the project directory, used instead of the discovered project path. This is not a tool-exposure mode.
 - `projectArgs`: optional argument prefix followed by the selected working directory. For example, `["--project"]` appends `--project /selected/workspace`; only add it if your server accepts that flag. This is separate from uv's own `--project` option.
-- `startupContext: true`: on a new agent session, the desktop separately runs the launch command with `--startup-context` (inside the same mandatory boundary on Linux), expects bounded stdout context and a successful exit, then injects it as untrusted past data. It does not make tools direct or relay MCP prompts. Leave it unset for this example.
+- `startupContext: true`: on a new agent session, the desktop separately runs the launch command with `--startup-context` (on the host for host capabilities, inside the sandbox for `runtime: "sandbox"`), expects bounded stdout context and a successful exit, then injects it as untrusted past data. It does not make tools direct or relay MCP prompts. Leave it unset for this example.
 
 To distribute this independent example as an installed command, run `uv tool install ./apps/stats-mcp` from the repository root. For a desktop already packaged without its manifest, also install a user capability manifest as described in section 4, then **Refresh**.
 

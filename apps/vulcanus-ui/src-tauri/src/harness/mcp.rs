@@ -29,9 +29,22 @@ pub(super) struct Manifest {
     pub name: String,
     pub description: String,
     pub command: String,
+    /// "host" (default) runs the capability on the host through the bridge;
+    /// "sandbox" keeps the old in-sandbox execution for trusted, dependency-free tools.
+    pub runtime: Option<String>,
+    /// uv extras to install for a Python project, e.g. ["mlx"] for Apple Silicon.
+    pub extras: Option<Vec<String>>,
+    /// Fixed argv appended to the command (e.g. ["run", "./src/cli.ts"] for bun).
+    /// "./" and "../" entries resolve against the capability's project directory.
+    pub args: Option<Vec<String>>,
     pub override_env: Option<String>,
     pub project_args: Option<Vec<String>>,
     pub startup_context: Option<bool>,
+}
+impl Manifest {
+    pub(super) fn host_runtime(&self) -> bool {
+        self.runtime.as_deref() != Some("sandbox")
+    }
 }
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Launch {
@@ -42,7 +55,10 @@ pub(super) struct Launch {
 #[derive(Clone, Debug)]
 pub(super) struct Server {
     pub manifest: Manifest,
+    /// What the harness starts: a bridge stub in host mode, the real command otherwise.
     pub launch: Option<Launch>,
+    /// The real host command, registered with the supervisor in host mode.
+    pub host_launch: Option<Launch>,
     pub reason: Option<String>,
     pub enabled: bool,
 }
@@ -94,6 +110,8 @@ pub(super) struct RoutingPlan {
     selection: Selection,
     downstream: Vec<Launch>,
     router: Option<Launch>,
+    #[serde(skip)]
+    router_host: Option<Launch>,
 }
 pub(super) struct Prepared {
     pub selection: Selection,
@@ -163,7 +181,12 @@ impl RoutingPlan {
             selection,
             downstream,
             router,
+            router_host: None,
         })
+    }
+    /// The real host command for the router, to register with the supervisor.
+    pub fn router_host(&self) -> Option<&Launch> {
+        self.router_host.as_ref()
     }
     pub fn fingerprint(&self) -> String {
         // Include logical gateway options, never its per-process temporary config path.
@@ -248,58 +271,73 @@ pub(super) async fn routing(
     env: &Environment,
     servers: &[Server],
     cwd: &str,
+    bridge: Option<(PathBuf, PathBuf, String)>,
 ) -> Result<RoutingPlan, String> {
-    if !servers
+    let host_mode = crate::sandbox::ENFORCED && bridge.is_some();
+    let mut plan = if !servers
         .iter()
         .any(|s| s.manifest.kind == Kind::Mcp && s.enabled && s.launch.is_some() && s.manifest.id != "memory")
     {
-        return RoutingPlan::new(servers, cwd, None);
-    }
-    for start in [
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
-        std::env::current_dir().ok(),
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_owned)),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let Some(project) = find_apps(&start)
-            .and_then(|apps| apps.parent().map(|root| root.join("packages/mcp-toolkit")))
-            .filter(|project| project.join("pyproject.toml").is_file())
-        else {
-            continue;
-        };
-        let Some(uv) = env.which("uv").await else {
-            continue;
-        };
-        // Without its own environment `uv run --no-sync` cannot create one in the read-only sandbox,
-        // the router would exit at startup and the agent would be told to use a `search_tools` it lacks.
-        if crate::sandbox::ENFORCED && !project.join(".venv/bin/mcp-gateway").is_file() {
-            return Err(format!("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project {}", project.display()));
-        }
-        let mut args = vec!["run".into()];
-        if crate::sandbox::ENFORCED {
-            args.push("--no-sync".into());
-        }
-        args.extend(["--project".into(), project.to_string_lossy().into_owned(), "mcp-gateway".into()]);
-        return RoutingPlan::new(
-            servers,
-            cwd,
-            Some(Launch {
+        RoutingPlan::new(servers, cwd, None)?
+    } else {
+        let mut found = None;
+        for start in [
+            Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+            std::env::current_dir().ok(),
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(Path::to_owned)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let Some(project) = find_apps(&start)
+                .and_then(|apps| apps.parent().map(|root| root.join("packages/mcp-toolkit")))
+                .filter(|project| project.join("pyproject.toml").is_file())
+            else {
+                continue;
+            };
+            let Some(uv) = (if host_mode { env.which_host("uv").await } else { env.which("uv").await }) else {
+                continue;
+            };
+            if crate::sandbox::ENFORCED && !host_mode && !project.join(".venv/bin/mcp-gateway").is_file() {
+                return Err(format!("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project {}", project.display()));
+            }
+            let mut args = vec!["run".into()];
+            if crate::sandbox::ENFORCED && !host_mode {
+                args.push("--no-sync".into());
+            }
+            args.extend(["--project".into(), project.to_string_lossy().into_owned(), "mcp-gateway".into()]);
+            found = Some(RoutingPlan::new(servers, cwd, Some(Launch {
                 name: "vulcanus-router".into(),
                 command: uv.to_string_lossy().into_owned(),
                 args,
-            }),
-        );
+            }))?);
+            break;
+        }
+        match found {
+            Some(plan) => plan,
+            None => {
+                let command = if host_mode { env.which_host("mcp-gateway").await } else { env.which("mcp-gateway").await };
+                RoutingPlan::new(servers, cwd, command.map(|command| Launch {
+                    name: "vulcanus-router".into(),
+                    command: command.to_string_lossy().into_owned(),
+                    args: Vec::new(),
+                }))?
+            }
+        }
+    };
+    if host_mode {
+        if let (Some(real), Some((exe, socket, subcommand))) = (plan.router.take(), &bridge) {
+            plan.router_host = Some(real);
+            plan.router = Some(Launch {
+                name: "vulcanus-router".into(),
+                command: exe.to_string_lossy().into_owned(),
+                args: vec![subcommand.clone(), socket.to_string_lossy().into_owned(), "vulcanus-router".into()],
+            });
+        }
     }
-    let router = env.which("mcp-gateway").await.map(|command| Launch {
-        name: "vulcanus-router".into(),
-        command: command.to_string_lossy().into_owned(),
-        args: Vec::new(),
-    });
-    RoutingPlan::new(servers, cwd, router)
+    Ok(plan)
 }
 fn find_apps(start: &Path) -> Option<PathBuf> {
     start
@@ -328,6 +366,15 @@ fn manifest(path: &Path) -> Option<Manifest> {
         return None;
     }
     // JSON null is invalid for optional manifest fields, just as in the JS validator.
+    if value.get("runtime").is_some_and(|v| !matches!(v.as_str(), Some("host" | "sandbox"))) {
+        return None;
+    }
+    if value.get("extras").is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(|item| item.as_str().is_some_and(|name| !name.is_empty())))) {
+        return None;
+    }
+    if value.get("args").is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(|item| item.as_str().is_some_and(|arg| !arg.is_empty())))) {
+        return None;
+    }
     if value.get("overrideEnv").is_some_and(|v| !v.is_string())
         || value.get("startupContext").is_some_and(|v| !v.is_boolean())
         || value
@@ -369,6 +416,8 @@ pub(super) async fn discover(
     data_dir: &Path,
     cwd: Option<&str>,
     settings: &Value,
+    // (bridge executable, supervisor socket, hidden subcommand); None where no OS sandbox is enforced.
+    bridge: Option<(PathBuf, PathBuf, String)>,
 ) -> Vec<Server> {
     let mut roots = vec![];
     // Development discovery does not depend on the launcher's current directory.
@@ -405,6 +454,7 @@ pub(super) async fn discover(
         collect(&root, false, &mut seen, &mut found);
     }
     let mut servers = vec![];
+    let host_available = crate::sandbox::ENFORCED && bridge.is_some();
     for (manifest, project) in found {
         let project = manifest
             .override_env
@@ -413,14 +463,19 @@ pub(super) async fn discover(
             .filter(|p| !p.is_empty())
             .map(PathBuf::from)
             .unwrap_or(project);
+        // Host capabilities use the user's real uv (which can sync extras); sandboxed
+        // ones use the bundled uv with --no-sync against a pre-prepared .venv.
+        let host_mode = host_available && manifest.host_runtime();
         let pyproject = project.join("pyproject.toml");
         let uv = if pyproject.exists() {
-            env.which("uv").await
+            if host_mode { env.which_host("uv").await } else { env.which("uv").await }
         } else {
             None
         };
         let command = if uv.is_some() {
             uv.clone()
+        } else if host_mode {
+            env.which_host(&manifest.command).await
         } else {
             env.which(&manifest.command).await
         };
@@ -431,17 +486,41 @@ pub(super) async fn discover(
         let (mut launch, mut reason) = match command {
             Some(command) => {
                 let mut args = if uv.is_some() {
-                    vec![
-                        "run".into(),
+                    let mut args = vec!["run".into()];
+                    // Host uv can install extras on demand (macOS MLX, optional codecs, ...).
+                    // Platform markers in pyproject decide which ones apply on this machine.
+                    if host_mode {
+                        for extra in manifest.extras.as_deref().unwrap_or_default() {
+                            args.push("--extra".into());
+                            args.push(extra.clone());
+                        }
+                    }
+                    args.extend([
                         "--project".into(),
                         project.to_string_lossy().into_owned(),
                         manifest.command.clone(),
-                    ]
+                    ]);
+                    args
                 } else {
                     vec![]
                 };
-                if uv.is_some() && crate::sandbox::ENFORCED {
+                if uv.is_some() && crate::sandbox::ENFORCED && !host_mode {
                     args.insert(1, "--no-sync".into());
+                }
+                // Fixed argv for interpreters and non-Python tools (bun run ./src/cli.ts,
+                // node ./dist/cli.js, python ./tool.py). Relative paths are anchored to
+                // the capability's project so the manifest works in a checkout or bundle.
+                if let Some(fixed) = manifest.args.as_deref() {
+                    let base = if project.is_dir() { project.as_path() } else { project.parent().unwrap_or(&project) };
+                    for arg in fixed {
+                        args.push(if arg.starts_with("./") || arg.starts_with("../") {
+                            let joined = base.join(arg);
+                            let normalized: PathBuf = joined.components().collect(); // drops "./" components
+                            normalized.to_string_lossy().into_owned()
+                        } else {
+                            arg.clone()
+                        });
+                    }
                 }
                 if let (Some(cwd), Some(project_args)) = (cwd, manifest.project_args.as_ref()) {
                     args.extend(project_args.clone());
@@ -471,16 +550,31 @@ pub(super) async fn discover(
                 )
             }
         };
-        // The sandbox keeps projects read-only and runs `uv run --no-sync`, so an unprepared
-        // project can never start. Say so up front instead of failing silently mid-turn.
-        if crate::sandbox::ENFORCED && uv.is_some() && !project.join(".venv/bin").join(&manifest.command).is_file() {
+        // Only sandboxed capabilities need a pre-synced .venv: the sandbox cannot write
+        // to projects and runs `uv run --no-sync`. Host capabilities let uv sync normally.
+        if crate::sandbox::ENFORCED && !host_mode && uv.is_some() && !project.join(".venv/bin").join(&manifest.command).is_file() {
             launch = None;
             let what = if manifest.kind == Kind::Cli { "CLI" } else { "server" };
             reason = Some(format!("Prepare this {what} first: uv sync --project {}", project.display()));
         }
+        let mut host_launch = None;
+        if host_mode {
+            if let (Some(real), Some((exe, socket, subcommand))) = (launch.take(), &bridge) {
+                // The real argv stays in the supervisor registry. The bridge only names
+                // the capability; the agent's own trailing args are forwarded separately.
+                let args = vec![subcommand.clone(), socket.to_string_lossy().into_owned(), manifest.id.clone()];
+                host_launch = Some(real);
+                launch = Some(Launch {
+                    name: manifest.id.clone(),
+                    command: exe.to_string_lossy().into_owned(),
+                    args,
+                });
+            }
+        }
         servers.push(Server {
             manifest,
             launch,
+            host_launch,
             reason,
             enabled,
         });
@@ -536,6 +630,9 @@ mod tests {
                 name: id.into(),
                 description: String::new(),
                 command: id.into(),
+                runtime: None,
+                extras: None,
+                args: None,
                 override_env: None,
                 project_args: None,
                 startup_context: None,
@@ -545,6 +642,7 @@ mod tests {
                 command: format!("/commands/{id}"),
                 args: vec!["--workspace".into(), "/work".into()],
             }),
+            host_launch: None,
             reason: None,
             enabled,
         }
@@ -601,6 +699,9 @@ mod tests {
             name: "Missing".into(),
             description: "".into(),
             command: "missing".into(),
+            runtime: None,
+            extras: None,
+            args: None,
             override_env: None,
             project_args: Some(vec!["--project".into()]),
             startup_context: Some(true),
@@ -609,6 +710,7 @@ mod tests {
             &[Server {
                 manifest,
                 launch: None,
+                host_launch: None,
                 reason: Some("not installed".into()),
                 enabled: false,
             }],
@@ -778,6 +880,85 @@ mod tests {
         assert_eq!(found[0].0.name, "First");
         assert_eq!(found[0].0.kind, Kind::Mcp);
     }
+    #[cfg(unix)]
+    async fn discover_with_bridge(runtime: Option<&str>, extras: Option<&str>) -> Vec<Server> {
+        use tokio::fs;
+        let data = tempfile::tempdir().unwrap();
+        let resource = tempfile::tempdir().unwrap();
+        fs::create_dir_all(data.path().join("capabilities")).await.unwrap();
+        let mut manifest = json!({"id":"demo","name":"Demo","description":"d","command":"sh"});
+        if let Some(runtime) = runtime { manifest["runtime"] = json!(runtime); }
+        if let Some(extras) = extras { manifest["extras"] = json!([extras]); }
+        fs::write(data.path().join("capabilities/demo.json"), manifest.to_string()).await.unwrap();
+        let env = Environment::new(PathBuf::from("/nonexistent-resources"));
+        let bridge = Some((PathBuf::from("/tmp/bridge-app"), PathBuf::from("/tmp/bridge.sock"), "__bridge".to_owned()));
+        // Keep the tempdirs alive until discovery has read them.
+        let servers = discover(&env, resource.path(), data.path(), Some("/work"), &json!({}), bridge).await;
+        drop(data);
+        drop(resource);
+        servers
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn host_capabilities_get_a_bridge_stub_and_a_registered_real_launch() {
+        let servers = discover_with_bridge(None, None).await;
+        let demo = servers.iter().find(|s| s.manifest.id == "demo").unwrap();
+        let stub = demo.launch.as_ref().unwrap();
+        assert_eq!(stub.command, "/tmp/bridge-app");
+        assert_eq!(stub.args, vec!["__bridge", "/tmp/bridge.sock", "demo"]);
+        let real = demo.host_launch.as_ref().unwrap();
+        assert!(real.command.ends_with("sh"), "{}", real.command);
+        assert!(real.args.is_empty());
+        assert!(demo.reason.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn runtime_sandbox_opt_out_keeps_the_direct_launch() {
+        let servers = discover_with_bridge(Some("sandbox"), None).await;
+        let demo = servers.iter().find(|s| s.manifest.id == "demo").unwrap();
+        assert_ne!(demo.launch.as_ref().unwrap().command, "/tmp/bridge-app");
+        assert!(demo.host_launch.is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn host_capabilities_pass_uv_extras_to_the_real_launch() {
+        // The demo has no pyproject, so no uv args are built. Use a real project
+        // path instead by checking the repo's vulcanus manifest through discovery.
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let apps = root.join("../../").canonicalize().unwrap();
+        let env = Environment::new(root.clone()); // bundled uv is the fallback on PATH-less test runs
+        let bridge = Some((PathBuf::from("/tmp/bridge-app"), PathBuf::from("/tmp/bridge.sock"), "__bridge".to_owned()));
+        let settings = json!({});
+        let servers = discover(&env, Path::new("/nonexistent-resources"), &apps.join("mcp"), None, &settings, bridge).await;
+        let vulcanus = servers.iter().find(|s| s.manifest.id == "vulcanus").unwrap();
+        assert_eq!(vulcanus.manifest.extras.as_deref(), Some(&["mlx".to_owned()][..]));
+        let real = vulcanus.host_launch.as_ref().unwrap();
+        assert!(real.args.windows(2).any(|pair| pair == ["--extra", "mlx"]), "{:?}", real.args);
+        assert!(!real.args.iter().any(|arg| arg == "--no-sync"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn fixed_args_resolve_relative_paths_against_the_project() {
+        use tokio::fs;
+        let data = tempfile::tempdir().unwrap();
+        fs::create_dir_all(data.path().join("capabilities")).await.unwrap();
+        fs::write(data.path().join("capabilities/ts.json"), json!({
+            "id": "ts-cli", "kind": "cli", "name": "TS", "description": "d",
+            "command": "/bin/sh", "args": ["-c", "./src/cli.ts"]
+        }).to_string()).await.unwrap();
+        let env = Environment::new(PathBuf::from("/nonexistent-resources"));
+        let bridge = Some((PathBuf::from("/tmp/bridge-app"), PathBuf::from("/tmp/bridge.sock"), "__bridge".to_owned()));
+        let servers = discover(&env, Path::new("/nonexistent-resources"), data.path(), Some("/work"), &json!({}), bridge).await;
+        let cli = servers.iter().find(|s| s.manifest.id == "ts-cli").unwrap();
+        let real = cli.host_launch.as_ref().unwrap();
+        let expected = data.path().join("capabilities/src/cli.ts").to_string_lossy().into_owned();
+        assert_eq!(real.args, vec!["-c".to_owned(), expected]);
+    }
+
     #[test]
     fn generic_manifest_selects_cli_over_legacy_mcp_and_rejects_invalid_kinds() {
         let dir = tempfile::tempdir().unwrap();
@@ -845,7 +1026,7 @@ mod tests {
         let cancel = CancellationToken::new();
         assert_eq!(sandbox.prepare(env.path().await, &cancel).await.unwrap()["ready"], true);
         let cwd = workspace.to_str().unwrap();
-        let servers = discover(&env, &resources, &data, Some(cwd), &json!({})).await;
+        let servers = discover(&env, &resources, &data, Some(cwd), &json!({}), None).await;
         let charts = servers.iter().find(|s| s.manifest.id == "charts").unwrap();
         assert_eq!(charts.manifest.kind, Kind::Cli);
         let launch = charts.launch.as_ref().expect("Run uv sync --project apps/charts-mcp first");
@@ -883,11 +1064,11 @@ mod tests {
         let workspace = std::env::var("VULCANUS_LIVE_WORKSPACE").expect("set VULCANUS_LIVE_WORKSPACE");
         let env = Environment::new(resources.path().to_owned());
         let sandbox = crate::sandbox::Sandbox::new(data.clone(), resources.path().to_owned());
-        let servers = discover(&env, resources.path(), &data, Some(&workspace), &json!({})).await;
+        let servers = discover(&env, resources.path(), &data, Some(&workspace), &json!({}), None).await;
         for s in &servers {
             eprintln!("discovered {:<10} kind={:?} enabled={} launch={:?} reason={:?}", s.manifest.id, s.manifest.kind, s.enabled, s.launch.as_ref().map(|l| (&l.command, &l.args)), s.reason);
         }
-        let plan = routing(&env, &servers, &workspace).await.unwrap();
+        let plan = routing(&env, &servers, &workspace, None).await.unwrap();
         let paths = plan.runtime_paths();
         let prepared = plan.prepare(&sandbox.config_dir().unwrap()).unwrap();
         eprintln!("opencode config the app would pass:\n{}", serde_json::to_string_pretty(&prepared.selection.opencode()).unwrap());
