@@ -53,6 +53,22 @@ progress to the client.
 
 Loading takes from a fraction of a second to a few seconds, so load once and reuse the instance.
 
+## Apple Silicon acceleration
+
+`Model.graph()` is the single entry point for every ONNX graph. On an Apple Silicon Mac it picks, in order:
+
+1. Cached MLX weights (`.safetensors`, created with `onnx2mlx`) in `~/.cache/vulcanus/mlx/`. Uhm, Clear
+   and Who's speaker-voice graph convert cleanly and their outputs match ONNX Runtime within the
+   precision of the source weights. The callable is rebuilt on load because a serialized `.mlxfn`
+   bakes GPU stream ids that are only valid in the thread that created it.
+2. The MLX execution provider (`onnxruntime-ep-mlx`) for graphs whose operators `onnx2mlx` cannot handle
+   (`MatMulNBits`, `DequantizeLinear`, `STFT`, `LSTM`), falling back to CPU per subgraph.
+3. Plain ONNX Runtime CPU elsewhere.
+
+The first-start pass is in `vulcanus_redact.mlx.prepare_mlx_startup()` (started from `vulcanus.mcp.main`);
+`VULCANUS_MLX=0` disables it. The `mlx` optional extra supplies `mlx`, `onnx`, `onnx2mlx` and
+`onnxruntime-ep-mlx` on macOS/arm64; GPU acceleration still uses the provider if only that package is installed.
+
 ## Where the weights and code come from
 
 Most models are Desert Ant Labs' (source-available license: free below 100,000 monthly active devices per platform,

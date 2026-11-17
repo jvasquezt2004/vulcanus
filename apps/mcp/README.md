@@ -33,6 +33,23 @@ Each model, its size and its limits are described in [docs/README.md](docs/READM
 - Disk space for the models you use. They are downloaded **on first use**, from 1 MB up to about 640 MB each.
 - Optional: `ffmpeg` and `ffprobe`, needed for M4A, AAC, WebM, MP4 and video input and for `create_video_clips`
   ([audio formats](docs/audio.md))
+- Optional on Apple Silicon: the `mlx` extra (`uv sync --extra mlx`) for GPU-accelerated inference
+
+## Apple Silicon (MLX)
+
+On an Apple Silicon Mac the server detects the hardware at startup and enables acceleration in two ways:
+
+- **Converted weights.** Graphs that `onnx2mlx` can convert (Uhm, Clear and Who's speaker-voice graph)
+  have their weights saved as MLX safetensors in `~/.cache/vulcanus/mlx/`. The one-time setup runs in the
+  background so MCP initialization never waits for it; each model also converts its graph the first time
+  it is loaded if needed. The MLX callable is rebuilt on load so tools can use it from any thread.
+- **MLX execution provider.** The remaining ONNX graphs (quantized models, Voz) stay as ONNX but run their
+  supported subgraphs on the GPU through ONNX Runtime's `MLXExecutionProvider`, with CPU fallback.
+
+Detection uses `sys.platform == "darwin"` and `platform.machine() == "arm64"`. Set `VULCANUS_MLX=0` to
+force CPU/ONNX Runtime, or `VULCANUS_MLX=1` to force the MLX path. Without the extra, the provider is
+still registered when available; with neither installed everything runs on ONNX Runtime/LiteRT as before.
+Converted artifacts are keyed by MLX and `onnx2mlx` versions, so an upgrade rebuilds them automatically.
 
 ## Run it
 

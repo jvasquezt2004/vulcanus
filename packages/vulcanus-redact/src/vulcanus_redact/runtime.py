@@ -56,6 +56,42 @@ class OrtRunner:
         return dict(zip(names, results, strict=True))
 
 
+class MlxRunner:
+    """An ONNX graph rebuilt as an MLX callable from cached converted weights.
+
+    Same named-array contract as OrtRunner: inputs arrive in graph order and are
+    cast to the dtypes the graph declared. Rebuilding on load (instead of importing
+    a serialized `.mlxfn`) keeps the function bound to the loading thread's streams.
+    """
+
+    def __init__(
+        self,
+        function: Any,
+        *,
+        input_names: Sequence[str],
+        output_names: Sequence[str],
+        input_shapes: Mapping[str, tuple[int | str | None, ...]] | None = None,
+        dtypes: Mapping[str, str] | None = None,
+    ):
+        self.function = function
+        self.input_names = list(input_names)
+        self.output_names = list(output_names)
+        self.input_shapes = dict(input_shapes or {})
+        self._dtypes = dict(dtypes or {})
+
+    def __call__(self, inputs: Mapping[str, object], outputs: Sequence[str] | None = None) -> dict[str, Array]:
+        import mlx.core as mx  # optional, Apple Silicon only
+
+        args = [mx.array(np.asarray(inputs[name], dtype=np.dtype(self._dtypes.get(name, "float32")))) for name in self.input_names]
+        result = self.function(*args)
+        arrays = list(result) if isinstance(result, (list, tuple)) else [result]
+        mx.eval(*arrays)
+        if len(self.output_names) != len(arrays):
+            raise ValueError(f"graph returned {len(arrays)} outputs, expected {len(self.output_names)}")
+        values = {name: np.asarray(array) for name, array in zip(self.output_names, arrays, strict=True)}
+        return {name: values[name] for name in outputs} if outputs is not None else values
+
+
 def _short(name: str) -> str:
     """TFLite names its tensors "serving_default_<name>" (inputs) and "..._output" (outputs)."""
     return name.removeprefix("serving_default_").removesuffix("_output")

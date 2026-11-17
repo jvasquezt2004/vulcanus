@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Self, Sequence
 
 from vulcanus_redact.assets import Assets, fetch
+from vulcanus_redact.mlx import mlx_for
 from vulcanus_redact.runtime import LiteRtRunner, OrtRunner, Runner
 
 
@@ -74,8 +75,16 @@ class Model:
         """Load graphs and sidecar files. Runs once, after the assets exist."""
 
     def graph(self, name: str) -> Runner:
-        """Load one graph (`.onnx` or `.tflite`) from the assets with this model's threads."""
+        """Load one graph (`.onnx`, `.tflite`, or converted MLX weights) from the assets.
+
+        On Apple Silicon an ONNX graph runs as MLX when a converted copy exists (or
+        can be made from the file just downloaded); otherwise ONNX Runtime gets the
+        MLX execution provider, falling back to CPU for unsupported operators.
+        """
         path = self.assets.path(name)
         if path.suffix == ".tflite":
             return LiteRtRunner(path, num_threads=self.num_threads)
-        return OrtRunner(path, providers=self.providers, num_threads=self.num_threads)
+        runner, providers = mlx_for(path, self.assets, self.providers)
+        if runner is not None:
+            return runner
+        return OrtRunner(path, providers=providers, num_threads=self.num_threads)

@@ -1,5 +1,7 @@
 import logging
+import platform
 import re
+import sys
 import threading
 
 import bm25s
@@ -7,11 +9,28 @@ import numpy as np
 
 log = logging.getLogger("vulcanus_mcp")
 RRF_K = 60
+_EP_REGISTERED = False
 
 # About 100 languages, because agents search with the user's own words. A 470 MB download, and up to 0.8 GB of memory once loaded.
 MODEL = "intfloat/multilingual-e5-small"
 _model = None
 _model_lock = threading.Lock()
+
+
+def _providers():
+    """Run the search embedding model on the MLX GPU when this is an Apple Silicon Mac."""
+    global _EP_REGISTERED
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        return None
+    try:
+        import onnxruntime_ep_mlx
+
+        if not _EP_REGISTERED:
+            onnxruntime_ep_mlx.register_execution_provider_library()
+            _EP_REGISTERED = True
+        return ["MLXExecutionProvider", "CPUExecutionProvider"]
+    except Exception:  # optional extra, or an incompatible ORT: search still works on CPU
+        return None
 
 
 def model():
@@ -25,7 +44,7 @@ def model():
 
             TextEmbedding.add_custom_model(model=MODEL, pooling=PoolingType.MEAN, normalization=True, sources=ModelSource(hf=MODEL),
                                            dim=384, model_file="onnx/model.onnx")
-            _model = TextEmbedding(MODEL)
+            _model = TextEmbedding(MODEL, providers=_providers())
         return _model
 
 
