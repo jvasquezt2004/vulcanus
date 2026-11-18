@@ -23,7 +23,10 @@ let package = Package(
         .target(
             name: "VulcanusUI",
             dependencies: ["VulcanusCore", .product(name: "Textual", package: "textual")],
-            resources: [.copy("Resources/vulcanus-statue.webp"), .copy("Resources/BodoniModa.ttf"), .copy("Resources/BodoniModa-OFL.txt")]
+            resources: [
+                .copy("Resources/statue-light.jpg"), .copy("Resources/statue-dark.jpg"), .copy("Resources/FunnelDisplay.ttf"),
+                .copy("Resources/FunnelDisplay-OFL.txt"),
+            ]
         ),
         .testTarget(name: "VulcanusCoreTests", dependencies: ["VulcanusCore"]),
         .testTarget(name: "VulcanusUITests", dependencies: ["VulcanusUI"]),

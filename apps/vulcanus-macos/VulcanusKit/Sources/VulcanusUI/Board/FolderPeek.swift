@@ -83,8 +83,8 @@ private struct PeekPaper: View {
     var body: some View {
         content
             .frame(width: FolderPeek.size.width, height: FolderPeek.size.height, alignment: .topLeading)
-            .clipped()
             .background(entry.kind == .folder ? Brand.slateDeep : Brand.paper)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .shadow(color: Color(.sRGB, red: 0.03, green: 0.06, blue: 0.12, opacity: 0.22), radius: 2, y: 1)
             .task(id: "\(entry.path):\(entry.mtimeMs)") { await load() }
     }

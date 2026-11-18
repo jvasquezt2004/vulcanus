@@ -47,14 +47,15 @@ It is not another chat client and not a harness. It mounts on top of the harness
 
 ## Brand Commitments
 
-The user pinned an aesthetic: a surreal classical-statue collage in the vein of the supplied reference poster, with a statue of Vulcan (Roman god of the forge) as a low-opacity background image generated for this app.
+The user pinned a modern, clean look (2026-11-18), "something like desertant.com, not literally": a studio canvas, softly rounded cards, a modern grotesk with a mono beside it, and generous space. The statue of Vulcan (Roman god of the forge) remains the brand: a marble bust photographed on a seamless studio backdrop (one photograph per appearance, generated for this app), standing on the right of the board at full strength. This replaces the earlier classical-statue paper collage (torn paper, Bodoni), which the user retired.
 
-On macOS the app is "more native, but still our style" (confirmed by the user): window structure, toolbars, menus, sheets and Liquid Glass are native, while the brand lives in the statue behind the board, the torn-paper board and title labels, Bodoni display moments, the slate tint and the scarce ember signal. Future design work keeps that line.
+Choices the user made: background photo "C" (dark slate with forge light) and its light-mode twin; cards keep a slight hand-placed tilt; Funnel Display replaces Bodoni for display moments; Liquid Glass shows on the card rims and the floating chrome on macOS, with text kept on solid surfaces so it stays legible. On macOS the app stays "more native": window structure, toolbars, menus and sheets are native. The ember stays the one signal, now as the forge light (running, new, send).
 
 ## Evidence on Hand
 
-- Reference poster supplied by the user (classical bust collage). Copied to `.impeccable/references/statue-collage.png` for future sessions.
-- The Vulcanus statue background is in `apps/vulcanus-ui/src/mainview/assets/` (bundled into the macOS app as a resource of `VulcanusUI`).
+- Look reference supplied by the user: https://desertant.com (sets the craft bar and the spirit, not the composition).
+- The studio photographs of Vulcan are `apps/vulcanus-macos/VulcanusKit/Sources/VulcanusUI/Resources/statue-light.jpg` and `statue-dark.jpg` (the app icon is cropped from the dark one). The Tauri app still carries the earlier collage statue in `apps/vulcanus-ui/src/mainview/assets/` until it is ported.
+- The earlier collage reference poster is in `.impeccable/references/statue-collage.png` (retired direction).
 - No logo, testimonials or usage data exist; do not invent any.
 
 ## Product Principles

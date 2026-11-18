@@ -25,7 +25,8 @@ struct ThreadView: View {
                     }
                     Color.clear.frame(height: 1).id(ThreadView.bottom)
                 }
-                .frame(maxWidth: 720)
+                // A reading measure (about 70 characters of body text), whatever the column's width.
+                .frame(maxWidth: 640)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
@@ -51,7 +52,9 @@ struct UserBubble: View {
             .textSelection(.enabled)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(Brand.slate.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Brand.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: Brand.shadow.opacity(0.08), radius: 1, y: 1)
+            .shadow(color: Brand.shadow.opacity(0.08), radius: 10, y: 4)
             .frame(maxWidth: 520, alignment: .trailing)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityLabel("You said: \(text)")

@@ -140,11 +140,10 @@ enum BoardLayout {
         return columns
     }
 
-    /// Per-name tilt (−2.6° … +2.6°), left nudge (0–19 pt) and paper variant: a file looks the
-    /// same every time.
-    static func tilt(_ name: String) -> Double { Double(Brand.hash(name) % 521) / 100 - 2.6 }
-    static func nudge(_ name: String) -> CGFloat { CGFloat((Brand.hash(name) >> 7) % 20) }
-    static func paper(_ name: String) -> Int { Int((Brand.hash(name) >> 3) % 6) }
+    /// Per-name tilt (−1.5° … +1.5°) and left nudge (0–11 pt): a file looks the same every
+    /// time, and the board stays a little hand-placed.
+    static func tilt(_ name: String) -> Double { Double(Brand.hash(name) % 301) / 100 - 1.5 }
+    static func nudge(_ name: String) -> CGFloat { CGFloat((Brand.hash(name) >> 7) % 12) }
 }
 
 enum Format {

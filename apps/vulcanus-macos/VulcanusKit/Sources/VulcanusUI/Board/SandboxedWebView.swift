@@ -126,3 +126,107 @@ final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
         tasks.removeValue(forKey: ObjectIdentifier(task))?.cancel()
     }
 }
+
+/// Pictures of the folder's web pages for their board cards. One offscreen, sealed web view (the
+/// same sandboxing as the viewer's) loads each page at 720 CSS px, waits for it to settle,
+/// photographs it and moves on; nothing live stays on the board. Cached per file version.
+@MainActor
+final class PageSnapshots: NSObject, WKNavigationDelegate {
+    static let shared = PageSnapshots()
+
+    private var cache: [String: NSImage] = [:]
+    private var queue: [(key: String, workspace: Workspace, path: String, done: (NSImage?) -> Void)] = []
+    private var busy = false
+    private var window: NSWindow?
+    private var view: WKWebView?
+    private let handler = PageSchemeHandler()
+    private var finished: CheckedContinuation<Void, Never>?
+
+    func image(workspace: Workspace, path: String, version: Int64) async -> NSImage? {
+        let key = "\(path):\(version)"
+        if let cached = cache[key] { return cached }
+        return await withCheckedContinuation { continuation in
+            queue.append((key, workspace, path, { continuation.resume(returning: $0) }))
+            if !busy { Task { await drain() } }
+        }
+    }
+
+    private func drain() async {
+        busy = true
+        defer { busy = false }
+        while !queue.isEmpty {
+            let job = queue.removeFirst()
+            if let cached = cache[job.key] {
+                job.done(cached)
+                continue
+            }
+            let image = await shoot(job.workspace, job.path)
+            if let image { cache[job.key] = image }
+            job.done(image)
+        }
+        // Nothing waiting: let the web view go.
+        window?.orderOut(nil)
+        window = nil
+        view = nil
+    }
+
+    private func shoot(_ workspace: Workspace, _ path: String) async -> NSImage? {
+        handler.workspace = workspace
+        let view = self.view ?? makeView()
+        var components = URLComponents()
+        components.scheme = SandboxedWebView.scheme
+        components.host = "page"
+        components.path = "/" + path
+        guard let url = components.url else { return nil }
+        await withCheckedContinuation { continuation in
+            finished = continuation
+            view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+        }
+        // Give scripts (charts) a moment to draw.
+        try? await Task.sleep(for: .milliseconds(450))
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = view.bounds
+        return try? await view.takeSnapshot(configuration: configuration)
+    }
+
+    private func makeView() -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.setURLSchemeHandler(handler, forURLScheme: SandboxedWebView.scheme)
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        let size = CGSize(width: 720, height: 490)
+        let view = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
+        view.navigationDelegate = self
+        // Off screen, never shown: a web view only renders inside a window.
+        let window = NSWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: size.width, height: size.height), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderBack(nil)
+        self.window = window
+        self.view = view
+        return view
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        finished?.resume()
+        finished = nil
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+        finished?.resume()
+        finished = nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        finished?.resume()
+        finished = nil
+    }
+
+    /// Only the page itself; links and redirects go nowhere.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let url = action.request.url else { return .cancel }
+        return url.scheme == SandboxedWebView.scheme || url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc" ? .allow : .cancel
+    }
+}

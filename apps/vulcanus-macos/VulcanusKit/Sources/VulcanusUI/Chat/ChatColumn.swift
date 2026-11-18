@@ -19,6 +19,8 @@ struct ChatColumn: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The studio's own canvas: the window reads as one room, the photograph on the board side.
+        .background(Brand.desk)
         // The composer floats over the conversation, which scrolls beneath its glass.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Composer(
@@ -34,8 +36,8 @@ struct ChatColumn: View {
     }
 }
 
-/// What the chat shows before the first message: a Bodoni title, one quiet sentence and the
-/// starter prompts.
+/// What the chat shows before the first message: a Funnel Display title, one quiet sentence and
+/// the starter prompts.
 struct EmptyThread: View {
     @Environment(AppModel.self) private var model
     var onStarter: (String) -> Void

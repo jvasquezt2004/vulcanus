@@ -4,7 +4,7 @@ import QuickLookThumbnailing
 import SwiftUI
 import VulcanusCore
 
-/// One file or folder pinned to the board as a paper clipping with a torn edge.
+/// One file or folder on the board as a softly rounded card, tinted by its kind, with a glass rim.
 struct ClippingView: View {
     @Environment(\.boardDensity) private var density
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -28,17 +28,17 @@ struct ClippingView: View {
     private var isFolder: Bool { entry.kind == .folder }
     private var tilt: Double { BoardLayout.tilt(entry.name) }
 
+    /// Corner radius of the card at this size.
+    private var radius: CGFloat { density == .large ? 20 : density == .medium ? 16 : 13 }
+
     var body: some View {
-        paper
-            .overlay(alignment: .topLeading) {
-                if !isFolder { KindTab(entry: entry).offset(x: 8, y: -15).allowsHitTesting(false) }
-            }
-            .overlay(alignment: .topTrailing) { stamp }
+        card
+            .overlay(alignment: .topLeading) { stamp }
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.16, 1, 0.3, 1, duration: Motion.s(0.35)), value: writing)
             .modifier(Handling(tilt: tilt, hovering: hovering, dropActive: dropActive, fresh: fresh, landed: landed, cut: cut))
             .modifier(Bump(trigger: bump, enabled: !reduceMotion))
             // The card's resting frame is the target: hover and clicks start at its edge, not at the
-            // paper margin, shadow or stamp, and the lifted card never slides out from under the pointer.
+            // margin, shadow or stamp, and the lifted card never slides out from under the pointer.
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .padding(.leading, BoardLayout.nudge(entry.name))
@@ -69,65 +69,88 @@ struct ClippingView: View {
 
     @ViewBuilder private var stamp: some View {
         if fresh && !writing {
-            NewStamp().offset(x: 12, y: -12).allowsHitTesting(false)
+            NewStamp().offset(x: -6, y: -9).allowsHitTesting(false)
                 .transition(reduceMotion ? .opacity : .scale(scale: 1.6).combined(with: .opacity))
         }
     }
 
-    private var paper: some View {
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: density == .small ? 6 : 8) {
             ClippingBody(entry: entry, workspace: workspace)
-                .overlay { if writing && !reduceMotion { InkSheen().allowsHitTesting(false) } }
             Caption(entry: entry, workspace: workspace, writing: writing, settleCount: !reduceMotion, selected: selected)
         }
-        .padding(.horizontal, density.padding)
-        .padding(.top, isFolder ? density.padding * 2 : density.padding)
-        .padding(.bottom, density.padding)
+        // Inside the glass rim.
+        .padding(.horizontal, density.padding + 2)
+        .padding(.top, isFolder ? density.padding + 8 : density.padding + 2)
+        .padding(.bottom, density.padding + 2)
         .frame(width: BoardLayout.width(entry.kind, density), alignment: .leading)
         .foregroundStyle(isFolder ? Brand.onSlate : Brand.ink)
-        .background(alignment: .topLeading) {
-            if isFolder {
-                // The folder's tab: a small torn strip on the top-left.
-                TornPaper(variant: (Int(Brand.hash(entry.name) >> 5) + 2) % 6)
-                    .fill(Brand.slate)
-                    .frame(width: 64, height: 16)
-                    .offset(x: 8, y: -12)
-                    .allowsHitTesting(false)
-            }
-        }
         .overlay {
-            // Selection follows the torn edge and the tilt; ember stays reserved for new files.
+            // Selection rings the card (and tilts with it); ember stays reserved for the forge light.
             if selected || dropActive {
-                TornPaper(variant: BoardLayout.paper(entry.name))
-                    .stroke(Brand.tint, style: StrokeStyle(lineWidth: 2.5, lineJoin: .round, dash: dropActive && !selected ? [6, 4] : []))
-                    .padding(-11)
+                RoundedRectangle(cornerRadius: radius + 4, style: .continuous)
+                    .strokeBorder(Brand.tint, style: StrokeStyle(lineWidth: 2.5, dash: dropActive && !selected ? [6, 4] : []))
+                    .padding(-4)
                     .allowsHitTesting(false)
             }
         }
-        .paperBacking(isFolder ? Brand.slate : Brand.paper, variant: BoardLayout.paper(entry.name))
+        .glassCard(Brand.tone(entry.kind), radius: radius, rim: density == .small ? 3 : 4)
         .background {
-            // A tint wash under the paper's edge, so a selection reads at a glance across the board.
+            // A tint wash around the card, so a selection reads at a glance across the board.
             if selected {
-                TornPaper(variant: BoardLayout.paper(entry.name))
-                    .fill(Brand.tint.opacity(0.28))
-                    .padding(-13)
+                RoundedRectangle(cornerRadius: radius + 6, style: .continuous)
+                    .fill(Brand.tint.opacity(0.2))
+                    .padding(-7)
                     .allowsHitTesting(false)
             }
         }
+        .background { ForgeGlow(writing: writing, fresh: fresh, radius: radius) }
         .background(alignment: .topLeading) {
             if isFolder {
                 FolderPeek(folder: entry, workspace: workspace, hovering: hovering, dropActive: dropActive, newest: $newest)
             }
         }
         .background {
-            // Soft contact shadow that fades in on hover.
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(.sRGB, red: 0.03, green: 0.06, blue: 0.12, opacity: 0.34))
-                .padding(EdgeInsets(top: 6, leading: -4, bottom: -16, trailing: -4))
-                .blur(radius: 14)
+            // A deeper, softer shadow as the pointer lifts the card.
+            shape
+                .fill(Brand.shadow.opacity(0.22))
+                .padding(EdgeInsets(top: 10, leading: 2, bottom: -10, trailing: 2))
+                .blur(radius: 16)
                 .opacity(hovering ? 1 : 0)
                 .allowsHitTesting(false)
         }
+    }
+}
+
+/// The forge light: a file the agent is writing glows warm from beneath like metal just out of
+/// the fire, then holds a low glow while it is new (until the person opens it).
+struct ForgeGlow: View {
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { Motion.reduced(systemReduceMotion) }
+    let writing: Bool
+    let fresh: Bool
+    let radius: CGFloat
+    @State private var breathe = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(Brand.ember)
+            .padding(EdgeInsets(top: 6, leading: 0, bottom: -6, trailing: 0))
+            .blur(radius: writing ? 18 : 14)
+            .opacity(writing ? (breathe && !reduceMotion ? 0.85 : 0.55) : fresh ? 0.32 : 0)
+            .animation(.easeOut(duration: Motion.s(0.6)), value: writing)
+            .animation(.easeOut(duration: Motion.s(0.6)), value: fresh)
+            .onChange(of: writing, initial: true) { _, writing in
+                guard writing, !reduceMotion else {
+                    breathe = false
+                    return
+                }
+                withAnimation(.easeInOut(duration: Motion.s(1.1)).repeatForever(autoreverses: true)) { breathe = true }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -170,8 +193,8 @@ private struct Bump: ViewModifier {
     }
 }
 
-/// The file's kind as an index tab stuck to the paper's corner: its extension in mono capitals on
-/// slate, so a recording, a transcript and a report read apart before their names do.
+/// The file's kind as a small pill on the card's corner: its extension in mono capitals, so a
+/// recording, a transcript and a report read apart before their names do.
 struct KindTab: View {
     let entry: DirEntry
 
@@ -182,16 +205,13 @@ struct KindTab: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-            .tracking(0.8)
-            .foregroundStyle(Brand.onSlate)
+            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+            .tracking(0.9)
+            .foregroundStyle(Brand.ink.opacity(0.8))
             .padding(.horizontal, 7)
-            .padding(.top, 3)
-            .padding(.bottom, 4)
-            .background {
-                TornPaper(variant: (Int(Brand.hash(entry.name) >> 9)) % 6).fill(Brand.slate)
-            }
-            .rotationEffect(.degrees(-2))
+            .padding(.vertical, 3)
+            .background(Brand.paper.opacity(0.88), in: Capsule())
+            .overlay(Capsule().strokeBorder(Brand.ink.opacity(0.1), lineWidth: 0.5))
             .accessibilityHidden(true)
     }
 }
@@ -227,41 +247,19 @@ final class MediaFacts {
     }
 }
 
-/// The NEW stamp: ember, mono, tilted, the board's one loud mark.
+/// The NEW stamp: an ember pill in mono capitals, the board's one loud mark.
 struct NewStamp: View {
     var body: some View {
         Text("NEW")
-            .font(.system(size: 12, weight: .bold, design: .monospaced))
+            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
             .tracking(1)
             .foregroundStyle(Brand.onEmber)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Brand.ember)
-            .rotationEffect(.degrees(6))
-            .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Brand.ember, in: Capsule())
+            .rotationEffect(.degrees(-4))
+            .shadow(color: Brand.shadow.opacity(0.2), radius: 3, y: 2)
             .accessibilityHidden(true)
-    }
-}
-
-/// Wet ink: a slate sheen sweeping across the file while it is still being written.
-struct InkSheen: View {
-    @State private var sweep = false
-
-    var body: some View {
-        GeometryReader { proxy in
-            LinearGradient(
-                colors: [Brand.tint.opacity(0), Brand.tint.opacity(0.22), Brand.tint.opacity(0)], startPoint: .leading, endPoint: .trailing
-            )
-            .frame(width: proxy.size.width * 0.6)
-            .rotationEffect(.degrees(14))
-            .offset(x: sweep ? proxy.size.width * 1.1 : -proxy.size.width * 0.7)
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-        }
-        .clipped()
-        .onAppear {
-            withAnimation(.easeInOut(duration: Motion.s(1.3)).repeatForever(autoreverses: false)) { sweep = true }
-        }
-        .accessibilityHidden(true)
     }
 }
 
@@ -288,8 +286,9 @@ struct Caption: View {
         VStack(alignment: .leading, spacing: 3) {
             // Two lines before anything is cut, and then from the middle, so the end of the name
             // (a number, a date, the extension) stays readable.
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(entry.name)
-                .font(.system(size: density == .large ? 13 : density == .medium ? 12.5 : 11.5, weight: .medium))
+                .font(.system(size: density == .large ? 13 : density == .medium ? 12.5 : 11.5, weight: .semibold))
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .fixedSize(horizontal: false, vertical: true)
@@ -302,6 +301,9 @@ struct Caption: View {
                     }
                 }
                 .padding(.horizontal, selected ? -5 : 0)
+                Spacer(minLength: 0)
+                if entry.kind != .folder && density != .small { KindTab(entry: entry) }
+            }
             Group {
                 if density == .small && !writing && entry.kind != .folder {
                     // Small tiles are a thumbnail and a name, as in Finder's icon view.
@@ -371,25 +373,37 @@ struct ClippingBody: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: density == .small ? 44 : 64, alignment: .leading)
-            .background(Brand.ink.opacity(0.06))
+            .background(Brand.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: density == .small ? 7 : 10, style: .continuous))
         }
     }
 }
 
-/// A web page from the folder as a small live preview inside its clipping (laid out at 720 CSS
-/// pixels, zoomed down). It ignores the pointer, so the clipping selects, drags and opens like any
-/// other; opening it shows the full interactive page in the viewer.
+/// A web page from the folder as a picture inside its card (laid out at 720 CSS pixels, taken
+/// again whenever the file changes). The card selects, drags and opens like any other; opening it
+/// shows the full interactive page in the viewer.
 struct HtmlPreview: View {
     @Environment(\.boardDensity) private var density
     let entry: DirEntry
     let workspace: Workspace
+    @State private var image: NSImage?
 
     var body: some View {
         let width = BoardLayout.width(.html, density) - 2 * density.padding
-        SandboxedWebView(workspace: workspace, path: entry.path, interactive: false, pageZoom: width / 720)
-            .frame(width: width, height: (width * 0.68).rounded())
-            .background(Color.white)
-            .accessibilityLabel("Live preview of \(entry.name)")
+        ZStack {
+            Color.white
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                    .frame(width: width, height: (width * 0.68).rounded(), alignment: .top)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: width, height: (width * 0.68).rounded())
+        .clipShape(RoundedRectangle(cornerRadius: density == .small ? 7 : 11, style: .continuous))
+        .task(id: "\(entry.path):\(entry.mtimeMs)") {
+            let next = await PageSnapshots.shared.image(workspace: workspace, path: entry.path, version: entry.mtimeMs)
+            withAnimation(.easeOut(duration: 0.2)) { image = next }
+        }
+        .accessibilityLabel("Preview of \(entry.name)")
     }
 }
 
@@ -432,6 +446,7 @@ struct QuickLookThumbnail: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(width: width, height: height)
                     .background(entry.kind == .pdf ? Color.white : Color.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: density == .small ? 7 : 11, style: .continuous))
             } else if failed {
                 Label(".\(entry.ext) could not be shown", systemImage: "doc")
                     .font(Brand.mono(12))
@@ -479,7 +494,7 @@ struct TextExcerpt: View {
             .frame(maxWidth: .infinity, minHeight: density == .small ? 44 : 56, maxHeight: density == .large ? 144 : density == .medium ? 100 : 64, alignment: .topLeading)
             .clipped()
             .padding(density == .small ? 5 : 8)
-            .background(Brand.ink.opacity(0.06))
+            .background(Brand.ink.opacity(0.045), in: RoundedRectangle(cornerRadius: density == .small ? 7 : 10, style: .continuous))
             .mask {
                 LinearGradient(stops: [.init(color: .black, location: 0.82), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
                     .overlay {
@@ -606,6 +621,6 @@ struct AudioStrip: View {
             }
         }
         .padding(density == .small ? 7 : 10)
-        .background(Brand.ink.opacity(0.06))
+        .background(Brand.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: density == .small ? 7 : 11, style: .continuous))
     }
 }

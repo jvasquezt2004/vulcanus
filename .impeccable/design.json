@@ -1,109 +1,427 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-06T00:00:00Z",
+  "generatedAt": "2026-11-18T00:00:00Z",
   "title": "Design System: Vulcanus Desktop",
   "extensions": {
     "colorMeta": {
-      "paper": { "role": "neutral", "displayName": "Cool Paper", "canonical": "oklch(0.975 0.006 245)", "tonalRamp": ["oklch(0.2 0.006 245)","oklch(0.32 0.006 245)","oklch(0.45 0.006 245)","oklch(0.6 0.006 245)","oklch(0.75 0.006 245)","oklch(0.86 0.006 245)","oklch(0.93 0.006 245)","oklch(0.975 0.006 245)"] },
-      "ink": { "role": "neutral", "displayName": "Slate Ink", "canonical": "oklch(0.2 0.025 255)", "tonalRamp": ["oklch(0.15 0.025 255)","oklch(0.2 0.025 255)","oklch(0.3 0.025 255)","oklch(0.4 0.025 255)","oklch(0.5 0.025 255)","oklch(0.65 0.025 255)","oklch(0.8 0.025 255)","oklch(0.95 0.025 255)"] },
-      "slate": { "role": "primary", "displayName": "Foundry Slate", "canonical": "oklch(0.5 0.055 248)", "tonalRamp": ["oklch(0.15 0.055 248)","oklch(0.25 0.055 248)","oklch(0.36 0.055 248)","oklch(0.5 0.055 248)","oklch(0.6 0.055 248)","oklch(0.72 0.055 248)","oklch(0.84 0.055 248)","oklch(0.95 0.055 248)"] },
-      "slate-deep": { "role": "primary", "displayName": "Deep Slate", "canonical": "oklch(0.36 0.05 250)", "tonalRamp": ["oklch(0.15 0.05 250)","oklch(0.25 0.05 250)","oklch(0.36 0.05 250)","oklch(0.46 0.05 250)","oklch(0.58 0.05 250)","oklch(0.7 0.05 250)","oklch(0.83 0.05 250)","oklch(0.95 0.05 250)"] },
-      "ember": { "role": "secondary", "displayName": "Ember Signal", "canonical": "oklch(0.7 0.17 52)", "tonalRamp": ["oklch(0.15 0.17 52)","oklch(0.28 0.17 52)","oklch(0.4 0.17 52)","oklch(0.55 0.17 52)","oklch(0.7 0.17 52)","oklch(0.8 0.17 52)","oklch(0.88 0.17 52)","oklch(0.95 0.17 52)"] }
+      "desk": {
+        "role": "neutral",
+        "displayName": "Studio Backdrop",
+        "canonical": "color(srgb 0.812 0.780 0.757)",
+        "tonalRamp": [
+          "oklch(0.18 0.012 55)",
+          "oklch(0.28 0.012 55)",
+          "oklch(0.4 0.012 55)",
+          "oklch(0.52 0.012 55)",
+          "oklch(0.64 0.012 55)",
+          "oklch(0.76 0.012 55)",
+          "oklch(0.87 0.012 55)",
+          "oklch(0.95 0.012 55)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Clean Sheet",
+        "canonical": "color(srgb 0.985 0.982 0.976)",
+        "tonalRamp": [
+          "oklch(0.18 0.004 80)",
+          "oklch(0.28 0.004 80)",
+          "oklch(0.4 0.004 80)",
+          "oklch(0.52 0.004 80)",
+          "oklch(0.64 0.004 80)",
+          "oklch(0.76 0.004 80)",
+          "oklch(0.87 0.004 80)",
+          "oklch(0.95 0.004 80)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "color(srgb 0.071 0.078 0.094)",
+        "tonalRamp": [
+          "oklch(0.18 0.01 265)",
+          "oklch(0.28 0.01 265)",
+          "oklch(0.4 0.01 265)",
+          "oklch(0.52 0.01 265)",
+          "oklch(0.64 0.01 265)",
+          "oklch(0.76 0.01 265)",
+          "oklch(0.87 0.01 265)",
+          "oklch(0.95 0.01 265)"
+        ]
+      },
+      "slate": {
+        "role": "primary",
+        "displayName": "Studio Slate",
+        "canonical": "color(srgb 0.306 0.376 0.451)",
+        "tonalRamp": [
+          "oklch(0.18 0.04 250)",
+          "oklch(0.28 0.04 250)",
+          "oklch(0.4 0.04 250)",
+          "oklch(0.52 0.04 250)",
+          "oklch(0.64 0.04 250)",
+          "oklch(0.76 0.04 250)",
+          "oklch(0.87 0.04 250)",
+          "oklch(0.95 0.04 250)"
+        ]
+      },
+      "slate-deep": {
+        "role": "primary",
+        "displayName": "Deep Slate",
+        "canonical": "color(srgb 0.165 0.212 0.267)",
+        "tonalRamp": [
+          "oklch(0.18 0.035 252)",
+          "oklch(0.28 0.035 252)",
+          "oklch(0.4 0.035 252)",
+          "oklch(0.52 0.035 252)",
+          "oklch(0.64 0.035 252)",
+          "oklch(0.76 0.035 252)",
+          "oklch(0.87 0.035 252)",
+          "oklch(0.95 0.035 252)"
+        ]
+      },
+      "tint": {
+        "role": "primary",
+        "displayName": "Control Tint",
+        "canonical": "color(srgb 0.165 0.247 0.341)",
+        "tonalRamp": [
+          "oklch(0.18 0.05 252)",
+          "oklch(0.28 0.05 252)",
+          "oklch(0.4 0.05 252)",
+          "oklch(0.52 0.05 252)",
+          "oklch(0.64 0.05 252)",
+          "oklch(0.76 0.05 252)",
+          "oklch(0.87 0.05 252)",
+          "oklch(0.95 0.05 252)"
+        ]
+      },
+      "ember": {
+        "role": "secondary",
+        "displayName": "Forge Ember",
+        "canonical": "color(srgb 0.925 0.478 0.180)",
+        "tonalRamp": [
+          "oklch(0.18 0.15 50)",
+          "oklch(0.28 0.15 50)",
+          "oklch(0.4 0.15 50)",
+          "oklch(0.52 0.15 50)",
+          "oklch(0.64 0.15 50)",
+          "oklch(0.76 0.15 50)",
+          "oklch(0.87 0.15 50)",
+          "oklch(0.95 0.15 50)"
+        ]
+      },
+      "tone-image": {
+        "role": "neutral",
+        "displayName": "Sage (image)",
+        "canonical": "color(srgb 0.898 0.910 0.878)",
+        "tonalRamp": [
+          "oklch(0.18 0.015 125)",
+          "oklch(0.28 0.015 125)",
+          "oklch(0.4 0.015 125)",
+          "oklch(0.52 0.015 125)",
+          "oklch(0.64 0.015 125)",
+          "oklch(0.76 0.015 125)",
+          "oklch(0.87 0.015 125)",
+          "oklch(0.95 0.015 125)"
+        ]
+      },
+      "tone-video": {
+        "role": "neutral",
+        "displayName": "Blue-grey (video)",
+        "canonical": "color(srgb 0.886 0.898 0.914)",
+        "tonalRamp": [
+          "oklch(0.18 0.01 255)",
+          "oklch(0.28 0.01 255)",
+          "oklch(0.4 0.01 255)",
+          "oklch(0.52 0.01 255)",
+          "oklch(0.64 0.01 255)",
+          "oklch(0.76 0.01 255)",
+          "oklch(0.87 0.01 255)",
+          "oklch(0.95 0.01 255)"
+        ]
+      },
+      "tone-audio": {
+        "role": "neutral",
+        "displayName": "Clay (audio)",
+        "canonical": "color(srgb 0.945 0.902 0.871)",
+        "tonalRamp": [
+          "oklch(0.18 0.02 55)",
+          "oklch(0.28 0.02 55)",
+          "oklch(0.4 0.02 55)",
+          "oklch(0.52 0.02 55)",
+          "oklch(0.64 0.02 55)",
+          "oklch(0.76 0.02 55)",
+          "oklch(0.87 0.02 55)",
+          "oklch(0.95 0.02 55)"
+        ]
+      },
+      "tone-pdf": {
+        "role": "neutral",
+        "displayName": "Sand (pdf)",
+        "canonical": "color(srgb 0.949 0.929 0.882)",
+        "tonalRamp": [
+          "oklch(0.18 0.025 85)",
+          "oklch(0.28 0.025 85)",
+          "oklch(0.4 0.025 85)",
+          "oklch(0.52 0.025 85)",
+          "oklch(0.64 0.025 85)",
+          "oklch(0.76 0.025 85)",
+          "oklch(0.87 0.025 85)",
+          "oklch(0.95 0.025 85)"
+        ]
+      },
+      "tone-other": {
+        "role": "neutral",
+        "displayName": "Stone (other)",
+        "canonical": "color(srgb 0.925 0.918 0.906)",
+        "tonalRamp": [
+          "oklch(0.18 0.006 75)",
+          "oklch(0.28 0.006 75)",
+          "oklch(0.4 0.006 75)",
+          "oklch(0.52 0.006 75)",
+          "oklch(0.64 0.006 75)",
+          "oklch(0.76 0.006 75)",
+          "oklch(0.87 0.006 75)",
+          "oklch(0.95 0.006 75)"
+        ]
+      }
     },
     "typographyMeta": {
-      "display": { "displayName": "Display (Bodoni Moda)", "purpose": "Wordmark, board title, empty-state titles only." },
-      "body": { "displayName": "UI (Geist)", "purpose": "All working text." },
-      "label-mono": { "displayName": "Data (Geist Mono)", "purpose": "Paths, sizes, ages, durations, versions, code, NEW stamp." }
+      "display": {
+        "displayName": "Display (Funnel Display)",
+        "purpose": "Board title and wordmark only."
+      },
+      "display-md": {
+        "displayName": "Display medium",
+        "purpose": "Empty-state titles."
+      },
+      "body": {
+        "displayName": "UI (SF Pro)",
+        "purpose": "All working text."
+      },
+      "caption-title": {
+        "displayName": "Card name",
+        "purpose": "File name on a card, two lines, middle truncation."
+      },
+      "label-mono": {
+        "displayName": "Data (SF Mono)",
+        "purpose": "Paths, sizes, ages, durations, versions, code."
+      },
+      "kind-pill": {
+        "displayName": "Kind pill",
+        "purpose": "File extension on the card."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "NEW pill only."
+      }
     },
     "shadows": [
-      { "name": "clip-rest", "value": "drop-shadow(0 1px 1.5px oklch(0.2 0.04 255 / 0.28)) drop-shadow(0 6px 10px oklch(0.2 0.04 255 / 0.16))", "purpose": "Paper clipping at rest; follows the torn mask." },
-      { "name": "clip-lift", "value": "drop-shadow(0 2px 2px oklch(0.2 0.04 255 / 0.3)) drop-shadow(0 12px 18px oklch(0.2 0.04 255 / 0.2))", "purpose": "Hover/focus lift, with rotate to 0 and translate -3px." }
+      {
+        "name": "card-rest",
+        "value": "0 1px 3px rgb(8 13 23 / 0.10), 0 8px 32px rgb(8 13 23 / 0.12)",
+        "purpose": "Every card, empty-state card; user bubbles at 8%."
+      },
+      {
+        "name": "card-lift",
+        "value": "0 10px 32px rgb(8 13 23 / 0.22)",
+        "purpose": "Fades in under a hovered card."
+      },
+      {
+        "name": "paper-small",
+        "value": "0 1px 4px rgb(8 15 31 / 0.22)",
+        "purpose": "Folder-stack papers and the NEW pill."
+      },
+      {
+        "name": "forge-glow",
+        "value": "ember card shape, 6px lower, blur 18px, opacity 0.55-0.85 (writing) / blur 14px, 0.32 (new)",
+        "purpose": "The forge light, drawn beneath the card."
+      }
     ],
     "motion": [
-      { "name": "ease-out-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "All clipping motion." },
-      { "name": "clip-drop", "value": "0.5s ease-out-expo backwards; from opacity 0, translate 0 -22px, scale 1.07", "purpose": "New file arrival. Disabled under prefers-reduced-motion." },
-      { "name": "clip-hover", "value": "0.18s ease-out-expo", "purpose": "Lift and straighten." }
+      {
+        "name": "ease-drop",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Drop-in (0.5s), hover (0.18s), caption state (0.35s)."
+      },
+      {
+        "name": "ease-dive",
+        "value": "cubic-bezier(0.2, 0.7, 0.2, 1)",
+        "purpose": "Folder dive in (0.5s); outgoing board clears 0.2s ease-out."
+      },
+      {
+        "name": "ease-fly",
+        "value": "cubic-bezier(0.45, 0, 0.2, 1)",
+        "purpose": "File flying into a folder (0.45s)."
+      },
+      {
+        "name": "fall",
+        "value": "0.28s ease-in; rotate 16deg, translate 18px 150px, scale 0.9",
+        "purpose": "Trashed file."
+      },
+      {
+        "name": "forge-breath",
+        "value": "1.1s ease-in-out infinite alternate",
+        "purpose": "Writing glow; off under reduced motion."
+      },
+      {
+        "name": "pulse",
+        "value": "0.8s ease-in-out infinite alternate, opacity 1 to 0.35",
+        "purpose": "Running dots."
+      },
+      {
+        "name": "peek-spring",
+        "value": "spring 0.35s, bounce 0.2",
+        "purpose": "Folder-stack rise and fan."
+      },
+      {
+        "name": "reduced",
+        "value": "0.2s ease-in-out fades",
+        "purpose": "All board motion under Reduce Motion."
+      }
     ],
     "breakpoints": [
-      { "name": "split", "value": "900px" }
+      {
+        "name": "board-narrow",
+        "value": "640pt board width"
+      },
+      {
+        "name": "history-tucks",
+        "value": "1180pt window width"
+      }
     ]
   },
   "components": [
     {
-      "name": "Clipping",
+      "name": "Board card",
       "kind": "card",
-      "refersTo": "clipping",
-      "description": "A file pinned to the board as tilted paper with a caption.",
-      "html": "<div class=\"ds-clip\"><div class=\"ds-clip-body\"><p class=\"ds-clip-name\">summary-notes.md</p><p class=\"ds-clip-meta\">41 B · just now</p></div></div>",
-      "css": ".ds-clip{width:208px;background:var(--paper,#f6f8fb);color:var(--ink,#161b24);padding:10px;rotate:-1.4deg;filter:drop-shadow(0 1px 1.5px rgba(20,28,45,.28)) drop-shadow(0 6px 10px rgba(20,28,45,.16));transition:rotate .18s cubic-bezier(.16,1,.3,1),translate .18s cubic-bezier(.16,1,.3,1)}.ds-clip:hover,.ds-clip:focus-within{rotate:0deg;translate:0 -3px}.ds-clip-name{margin:8px 0 0;font:500 13px/1.25 'Geist Variable',system-ui,sans-serif}.ds-clip-meta{margin:2px 0 0;font:12px/1.25 'Geist Mono Variable',ui-monospace,monospace;color:var(--muted-foreground,#4a5568)}"
+      "refersTo": "card",
+      "description": "A file as a solid panel in its kind's tone inside a thin glass rim, tilted by a hash of its name.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-panel\"><div class=\"ds-card-thumb\"></div><div class=\"ds-card-row\"><span class=\"ds-card-name\">interview-5.txt</span><span class=\"ds-kind\">TXT</span></div><p class=\"ds-card-meta\">117 B · 14h ago</p></div></div>",
+      "css": ".ds-card{width:208px;padding:4px;border-radius:20px;background:rgba(251,250,249,.55);border:.75px solid rgba(255,255,255,.45);backdrop-filter:blur(12px) saturate(1.4);box-shadow:0 1px 3px rgba(8,13,23,.10),0 8px 32px rgba(8,13,23,.12);rotate:-0.9deg;transition:rotate .18s cubic-bezier(.16,1,.3,1),translate .18s cubic-bezier(.16,1,.3,1),scale .18s cubic-bezier(.16,1,.3,1)}.ds-card:hover{rotate:-0.27deg;translate:0 -5px;scale:1.014}.ds-card:focus-visible{outline:2.5px solid #2a3f57;outline-offset:4px}.ds-card-panel{background:#fbfaf9;border-radius:16px;padding:12px;color:#121418}.ds-card-thumb{height:72px;border-radius:10px;background:rgba(18,20,24,.045)}.ds-card-row{display:flex;align-items:baseline;gap:6px;margin-top:8px}.ds-card-name{flex:1;font:600 13px/1.25 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}.ds-card-meta{margin:3px 0 0;font:12px/1.25 ui-monospace,'SF Mono',Menlo,monospace;opacity:.65}.ds-kind{font:500 9.5px/1 ui-monospace,'SF Mono',Menlo,monospace;letter-spacing:.9px;padding:3px 7px;border-radius:999px;background:rgba(251,250,249,.88);border:.5px solid rgba(18,20,24,.1);color:rgba(18,20,24,.8)}"
     },
     {
-      "name": "NEW stamp",
+      "name": "Folder card",
+      "kind": "card",
+      "refersTo": "card-folder",
+      "description": "Slate folder card with its newest papers peeking out of the top edge.",
+      "html": "<div class=\"ds-folder\"><i class=\"ds-peek\"></i><i class=\"ds-peek ds-peek-2\"></i><div class=\"ds-folder-panel\"><svg width=\"30\" height=\"24\" viewBox=\"0 0 30 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"><path d=\"M2 5a2 2 0 0 1 2-2h7l3 3h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z\"/></svg><p class=\"ds-folder-name\">json_data</p><p class=\"ds-folder-meta\">7 items</p></div></div>",
+      "css": ".ds-folder{position:relative;width:196px;margin-top:30px;padding:4px;border-radius:20px;background:rgba(78,96,115,.55);border:.75px solid rgba(255,255,255,.45);box-shadow:0 1px 3px rgba(8,13,23,.10),0 8px 32px rgba(8,13,23,.12);rotate:0.6deg}.ds-peek{position:absolute;left:112px;top:-30px;width:74px;height:70px;border-radius:8px;background:#fbfaf9;box-shadow:0 1px 4px rgba(8,15,31,.22);rotate:4deg;z-index:-1;transition:top .35s}.ds-peek-2{left:68px;rotate:-3deg}.ds-folder:hover .ds-peek{top:-40px}.ds-folder-panel{background:#4e6073;color:#f8f8f9;border-radius:16px;padding:20px 12px 12px}.ds-folder-name{margin:8px 0 0;font:600 13px/1.25 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}.ds-folder-meta{margin:3px 0 0;font:12px/1.25 ui-monospace,'SF Mono',Menlo,monospace;opacity:.95}"
+    },
+    {
+      "name": "Forge light",
+      "kind": "custom",
+      "refersTo": "card",
+      "description": "The card being written glows ember from beneath and breathes; it holds a low glow while new.",
+      "html": "<div class=\"ds-forge\"><div class=\"ds-forge-panel\">report.md<br><span>writing…</span></div></div>",
+      "css": ".ds-forge{position:relative;width:208px;border-radius:20px}.ds-forge::before{content:'';position:absolute;inset:6px 0 -6px;border-radius:20px;background:#ec7a2e;filter:blur(18px);opacity:.55;animation:ds-breathe 1.1s ease-in-out infinite alternate;z-index:-1}@keyframes ds-breathe{to{opacity:.85}}@media (prefers-reduced-motion:reduce){.ds-forge::before{animation:none}}.ds-forge-panel{background:#fbfaf9;color:#121418;border-radius:20px;padding:14px;font:600 13px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}.ds-forge-panel span{font:400 12px ui-monospace,'SF Mono',Menlo,monospace;opacity:.65}"
+    },
+    {
+      "name": "NEW pill",
       "kind": "chip",
       "refersTo": "tag-new",
-      "description": "The one marker for a freshly created file.",
+      "description": "The one loud mark for a fresh file: ember capsule, mono capitals, tilted -4°.",
       "html": "<span class=\"ds-new\">NEW</span>",
-      "css": ".ds-new{display:inline-block;rotate:6deg;background:var(--ember,#e8833a);color:var(--ember-foreground,#161b24);padding:4px 10px;font:700 12px/1 'Geist Mono Variable',ui-monospace,monospace;letter-spacing:.025em}"
+      "css": ".ds-new{display:inline-block;rotate:-4deg;background:#ec7a2e;color:#121418;padding:3px 8px;border-radius:999px;font:700 10.5px/1 ui-monospace,'SF Mono',Menlo,monospace;letter-spacing:1px;box-shadow:0 2px 6px rgba(8,13,23,.2)}"
     },
     {
-      "name": "Title label",
-      "kind": "custom",
-      "refersTo": "label-title",
-      "description": "Slate strip carrying the board title in Bodoni, with a mono breadcrumb.",
-      "html": "<div class=\"ds-label\"><h2>forge-notes</h2><p>/home/dev/forge-notes</p></div>",
-      "css": ".ds-label{display:inline-block;background:var(--slate-deep,#2d4058);color:#fbfcfe;padding:16px 24px;rotate:-.8deg}.ds-label h2{margin:0;font:500 2.4rem/1.05 'Bodoni Moda Variable','Bodoni 72',serif;letter-spacing:-.01em}.ds-label p{margin:6px 0 0;font:11.5px 'Geist Mono Variable',ui-monospace,monospace;color:#e9eef5}"
+      "name": "Board title",
+      "kind": "nav",
+      "refersTo": "board-title",
+      "description": "Folder name in Funnel Display on the canvas with a mono breadcrumb of drop targets.",
+      "html": "<div class=\"ds-title\"><h2>videos</h2><nav><a href=\"#\">Documents</a> / <a href=\"#\" aria-current=\"page\">videos</a></nav></div>",
+      "css": ".ds-title{color:#121418}.ds-title h2{margin:0;font:600 46px/1 'Funnel Display',system-ui,sans-serif;letter-spacing:-1.2px}.ds-title nav{margin-top:6px;font:12px ui-monospace,'SF Mono',Menlo,monospace;color:rgba(18,20,24,.7)}.ds-title a{color:inherit;text-decoration:none;padding:2px 4px;border-radius:5px}.ds-title a:hover,.ds-title a:focus-visible{background:rgba(42,63,87,.22);outline:none}.ds-title a[aria-current]{font-weight:600;color:#121418}"
     },
     {
-      "name": "Send Button",
+      "name": "Send button",
       "kind": "button",
       "refersTo": "button-send",
-      "description": "The only ember button; disabled it falls back to a neutral secondary.",
-      "html": "<button class=\"ds-send\" aria-label=\"Send\">&#8593;</button>",
-      "css": ".ds-send{width:28px;height:28px;border:0;border-radius:8px;background:var(--ember,#e8833a);color:var(--ember-foreground,#161b24);cursor:pointer}.ds-send:hover{background:color-mix(in oklch,var(--ember,#e8833a) 85%,transparent)}.ds-send:focus-visible{outline:2px solid var(--ring,#3d6a9e);outline-offset:2px}.ds-send:disabled{background:var(--secondary,#e4e9f0);color:rgba(22,27,36,.5);border:1px solid var(--border,#d4dce6);cursor:default}"
+      "description": "The ember control; disabled it loses the ember.",
+      "html": "<button class=\"ds-send\" aria-label=\"Send\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 14 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M7 12V2M3 6l4-4 4 4\"/></svg></button>",
+      "css": ".ds-send{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:999px;background:#ec7a2e;color:#121418;cursor:pointer;transition:filter .15s}.ds-send:hover{filter:brightness(1.06)}.ds-send:focus-visible{outline:2px solid #2a3f57;outline-offset:2px}.ds-send:disabled{background:rgba(18,20,24,.08);color:rgba(18,20,24,.4);cursor:default}"
     },
     {
-      "name": "Primary Button",
+      "name": "Primary button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Slate-deep action button.",
-      "html": "<button class=\"ds-btn\">Choose folder</button>",
-      "css": ".ds-btn{height:32px;padding:0 10px;border:1px solid transparent;border-radius:10px;background:var(--primary,#2d4058);color:var(--primary-foreground,#f8fafc);font:500 14px 'Geist Variable',system-ui,sans-serif;cursor:pointer}.ds-btn:hover{background:color-mix(in oklch,var(--primary,#2d4058) 80%,transparent)}.ds-btn:active{transform:translateY(1px)}.ds-btn:focus-visible{outline:2px solid var(--ring,#3d6a9e);outline-offset:2px}"
+      "description": "Prominent glass tinted with the slate control tint.",
+      "html": "<button class=\"ds-btn\">Choose Folder…</button>",
+      "css": ".ds-btn{height:28px;padding:0 14px;border:0;border-radius:999px;background:#2a3f57;color:#f7fafc;font:500 13px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;cursor:pointer;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.3)}.ds-btn:hover{background:#334b67}.ds-btn:focus-visible{outline:2px solid #2a3f57;outline-offset:2px}"
+    },
+    {
+      "name": "Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "Glass panel floating over the chat with an ember caret.",
+      "html": "<div class=\"ds-composer\"><textarea placeholder=\"Ask the agent…\"></textarea><div class=\"ds-composer-foot\"><span>Model</span></div></div>",
+      "css": ".ds-composer{width:420px;padding:12px;border-radius:22px;background:rgba(251,250,249,.6);backdrop-filter:blur(20px) saturate(1.5);border:.5px solid rgba(18,20,24,.12)}.ds-composer textarea{width:100%;min-height:40px;border:0;background:transparent;resize:none;font:13px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#121418;caret-color:#ec7a2e;outline:none}.ds-composer:focus-within{border-color:rgba(42,63,87,.5)}.ds-composer-foot{font:12px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:rgba(18,20,24,.6)}"
     }
   ],
   "narrative": {
-    "northStar": "The Pinned Desk",
-    "overview": "A desk covered in cool paper and slate card, pinned over a pale marble statue of Vulcan that sits low behind everything. The folder the agent works in is the desk: each file is a torn clipping, tilted by hand, and new work drops onto it. The chat is a plain, quiet column beside it. Dark mode is the same desk after hours: deep slate ink, marble paper, the statue dimmed. Ember is the single signal color: new, running, send.",
+    "northStar": "Studio Sweep",
+    "overview": "Vulcan is photographed like a product on a seamless studio backdrop, and the board is the empty side of that photograph. The canvas is the backdrop's own colour (warm taupe by day, deep slate by night), so the window runs straight into the photo with no seam. The bust stands on the right of the board at full strength; the folder's name is set large in Funnel Display on the open space to its left, and the files sit beneath it as softly rounded cards, each tinted by what it is.\n\nThe system has two registers. Window structure is native: sidebar, toolbar, menus, sheets and popovers are the platform's own, with Liquid Glass on macOS 26 and the system material before it. The board is the brand: kind-tinted cards with a thin glass rim around a solid panel, a slight hand-placed tilt, and the forge light. The chat column sits on the same canvas so the window reads as one room.\n\nEmber is the single signal and appears as the forge light: the card the agent is writing glows warm from beneath and breathes; a new file keeps a low glow and a NEW pill until it is opened; Send and the running pulse are ember. Everything else is ink, canvas, card tones and the slate tint.",
     "keyCharacteristics": [
-      "Cool blue-grey neutrals tinted toward hue 245-255.",
-      "Slate for structure, paper for content, ink for text, ember for signals only.",
-      "Depth comes from the paper clippings; controls stay flat and tonal.",
-      "Three type voices, each with a narrow job.",
-      "Motion is one gesture: a clipping drops onto the board."
+      "The canvas is the photograph's backdrop colour; the statue is the brand and is never dimmed.",
+      "Cards are solid panels tinted by file kind, with a thin Liquid Glass rim; text never sits on glass or on the photo.",
+      "One display face (Funnel Display) for the board title, wordmark and empty states; the system UI face for working text; monospace for anything copied or compared.",
+      "Ember means running, new and send, nothing else.",
+      "Every change on the board has a visible path."
     ],
     "rules": [
-      { "name": "The Scarce Ember Rule", "body": "Ember appears only for new, running, and send.", "section": "colors" },
-      { "name": "The Cool Tint Rule", "body": "Every neutral carries hue 245-255.", "section": "colors" },
-      { "name": "The Display Is Rare Rule", "body": "Bodoni is the wordmark, the board title, and empty-state titles only.", "section": "typography" },
-      { "name": "The Mono Is Data Rule", "body": "Paths, sizes, durations, timestamps, versions and code are Geist Mono.", "section": "typography" },
-      { "name": "The Shadow Follows The Tear Rule", "body": "Shadows on paper are drop-shadow filters on the masked element, never box-shadow rectangles.", "section": "elevation" }
+      {
+        "name": "The Forge Light Rule",
+        "body": "Ember appears only for running, new and send. It is never a hover, selection, link or decoration colour. Selection is the slate tint.",
+        "section": "colors"
+      },
+      {
+        "name": "The Seamless Backdrop Rule",
+        "body": "The canvas colour is the photograph's backdrop. Change one and the other must be resampled; a visible seam between board and photo is a defect.",
+        "section": "colors"
+      },
+      {
+        "name": "The Kind Reads First Rule",
+        "body": "Each file kind keeps its own tone in both appearances. Do not add a kind tone that is closer to another kind than the existing ones are to each other.",
+        "section": "colors"
+      },
+      {
+        "name": "The Display Is Rare Rule",
+        "body": "Funnel Display is the board title, the wordmark and empty-state titles. Never a button, label, pill, badge or data.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Is Data Rule",
+        "body": "Anything a person might copy or compare (paths, sizes, durations, dates, versions, extensions, code) is monospace. Mono is not decoration for headings.",
+        "section": "typography"
+      },
+      {
+        "name": "The Solid Under Glass Rule",
+        "body": "Glass is an edge, never a reading surface on the board: the rim is 4pt (3pt at Small) around a solid panel in the card's tone. Text sits on the solid panel.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Light From Below Rule",
+        "body": "The forge glow is drawn beneath the card and spills out under its lower edge. It never tints the card face or the text.",
+        "section": "elevation"
+      }
     ],
     "dos": [
-      "Do reserve ember for new, running and send.",
-      "Do put a ragged-paper backing on anything that floats over the statue and carries text.",
-      "Do mask only the backing layer; keep text and thumbnails above it.",
-      "Do set paths, sizes, ages and code in Geist Mono; wordmark, board title and empty-state titles in Bodoni.",
-      "Do derive tilt and paper variant from a hash of the item's name.",
-      "Do keep light and dark on the same hues.",
-      "Do honor prefers-reduced-motion for any new board animation."
+      "Do reserve ember for running, new and send, and show at most one ember mark per card.",
+      "Do put every piece of board text on a solid panel (card tone, clean sheet) or on the open canvas left of the statue.",
+      "Do keep glass to edges and floating chrome; on cards it is a 4pt rim around a solid panel.",
+      "Do tint each card by its kind and keep that mapping identical in both appearances.",
+      "Do derive tilt, nudge and folder-paper angle from a hash of the item's name, so a file looks the same every time.",
+      "Do set paths, sizes, ages, extensions and code in monospace; set the board title, wordmark and empty-state titles in Funnel Display.",
+      "Do keep window structure native (split view, toolbar, menus, sheets, popovers).",
+      "Do honour Reduce Motion for any new board animation, and give every change on the board a path."
     ],
     "donts": [
-      "Don't use ember for hover, selection, links, decoration, or any second status.",
-      "Don't set Bodoni on buttons, labels, badges, tabs or data.",
-      "Don't apply ragged edges, rotation or drop-shadow stacks to chat messages, inputs, menus or toolbars.",
-      "Don't use box-shadow rectangles on clippings, or tile the board into an aligned grid of equal cards.",
-      "Don't use pure black or white surfaces; tint neutrals to hue 245-255.",
-      "Don't place text directly on the statue without a paper or slate backing.",
-      "Don't hardcode harness or model names in the UI."
+      "Don't use ember for hover, selection, links, decoration or any second status; selection is the slate tint.",
+      "Don't dim, blur, tint or crop the statue to make room; move the content instead.",
+      "Don't place text on the statue or on a glass surface without a solid backing.",
+      "Don't set Funnel Display on buttons, labels, pills, badges or data.",
+      "Don't tilt chat messages, inputs, menus or toolbars; the hand-placed tilt belongs to board cards.",
+      "Don't tile the board into an aligned grid of equal cards, or centre it; it is left-aligned under its title.",
+      "Don't use pure black for shadows or surfaces; shadows are cast in the deep ink.",
+      "Don't hardcode harness or model names in the UI; they come from the harnesses."
     ]
   }
 }

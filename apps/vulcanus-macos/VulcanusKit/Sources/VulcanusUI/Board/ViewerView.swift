@@ -227,8 +227,7 @@ struct AudioCard: View {
         .padding(.horizontal, 32)
         .padding(.vertical, 36)
         .frame(maxWidth: 460)
-        .paperBacking(variant: 3, bleed: 12)
-        .rotationEffect(.degrees(-0.6))
+        .cardBacking(radius: 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Brand.slate.opacity(0.15))
         .onAppear {

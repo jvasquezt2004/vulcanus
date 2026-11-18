@@ -90,10 +90,9 @@ final class BoardCamera {
         CGRect(x: rect.minX * zoom + contentOffset(at: zoom), y: rect.minY * zoom, width: rect.width * zoom, height: rect.height * zoom)
     }
 
-    /// Where the scaled board starts inside the document (it is centered horizontally).
-    private func contentOffset(at zoom: CGFloat) -> CGFloat {
-        (documentSize(at: zoom).width - contentSize.width * zoom) / 2
-    }
+    /// Where the scaled board starts inside the document: at its left edge, under the folder's
+    /// title, on the empty side of the studio photograph (Vulcan stands on the right).
+    private func contentOffset(at zoom: CGFloat) -> CGFloat { 0 }
 
     /// Fits the board's width to the panel; shrinks for height only down to 70%, beyond that the
     /// board scrolls. Never enlarges past 100%.
@@ -104,7 +103,7 @@ final class BoardCamera {
         let byHeight = max(0.7, (viewport.height - topInset - 50) / max(contentSize.height, 1))
         let target = min(max(min(1, byWidth, byHeight), Self.minZoom), 1)
         // The top inset keeps the first row clear of the title label.
-        let x = max(0, (documentSize(at: target).width - viewport.width) / 2)
+        let x: CGFloat = 0
         let end = CGPoint(x: x, y: -topInset)
         // With Reduce Motion the camera always cuts straight to the fitted view.
         guard animated, !Motion.reduced(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), abs(target - zoom) > 0.005 || hypot(end.x - origin.x, end.y - origin.y) > 2 else {
@@ -228,7 +227,7 @@ struct ZoomCanvas<Backdrop: View, Content: View>: NSViewRepresentable {
         let size = camera.contentSize
         host.rootView = wrap(
             AnyView(
-                ZStack(alignment: .top) {
+                ZStack(alignment: .topLeading) {
                     backdrop.frame(maxWidth: .infinity, maxHeight: .infinity)
                     content
                         .fixedSize()
@@ -242,7 +241,7 @@ struct ZoomCanvas<Backdrop: View, Content: View>: NSViewRepresentable {
                         .scaleEffect(zoom, anchor: .topLeading)
                         .frame(width: size.width * zoom, height: size.height * zoom, alignment: .topLeading)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             ))
         coordinator.layout()
     }
@@ -338,35 +337,5 @@ final class BoardScrollView: NSScrollView {
     override func smartMagnify(with event: NSEvent) {
         // Two-finger double-tap fits the board, like the 0 key.
         MainActor.assumeIsolated { camera?.fit() }
-    }
-}
-
-/// The 64-point board grid in ink-slate at 14%, moving and scaling with the camera.
-struct BoardGrid: View {
-    let camera: BoardCamera
-
-    var body: some View {
-        Canvas { context, size in
-            let step = 64 * camera.zoom
-            guard step >= 6 else { return }
-            let dx = (-camera.origin.x).truncatingRemainder(dividingBy: step)
-            let dy = (-camera.origin.y - camera.topInset).truncatingRemainder(dividingBy: step)
-            var path = Path()
-            var x = dx < 0 ? dx + step : dx
-            while x < size.width {
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: size.height))
-                x += step
-            }
-            var y = dy < 0 ? dy + step : dy
-            while y < size.height {
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: size.width, y: y))
-                y += step
-            }
-            context.stroke(path, with: .color(Brand.ink.opacity(0.14)), lineWidth: 1)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }

@@ -74,6 +74,8 @@ struct Composer: View {
         }
         .padding(12)
         .glassSurface(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        // While the agent works, the composer sits on the forge light, as the file it writes does.
+        .background { ForgeGlow(writing: busy, fresh: false, radius: 22) }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
         .onAppear { focused = true }

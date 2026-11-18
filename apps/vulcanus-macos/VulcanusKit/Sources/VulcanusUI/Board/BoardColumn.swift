@@ -3,8 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 import VulcanusCore
 
-/// The working folder as a live board, pinned over the statue of Vulcan: a pannable, zoomable
-/// surface of paper clippings with explorer behavior, a viewer, and the folder's title label.
+/// The working folder as a live board on the empty side of the studio photograph of Vulcan: a
+/// pannable, zoomable surface of cards with explorer behavior, a viewer, and the folder's title.
 struct BoardColumn: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -34,7 +34,6 @@ struct BoardColumn: View {
         return ZStack(alignment: .topLeading) {
             StatueBackground()
             if hasContent {
-                BoardGrid(camera: camera)
                 ZoomCanvas(
                     camera: camera, zoom: camera.zoom,
                     backdrop: BoardBackdrop(camera: camera, board: board, actions: actions),
@@ -195,7 +194,8 @@ struct BoardContent: View {
     @ViewBuilder private var folder: some View {
         let entries = board.entries
         let density = board.density
-        let columns = BoardLayout.columnCount(entries: entries.count, viewportWidth: viewportWidth, density: density)
+        // Columns are counted within the photograph's empty side, so the cards stop short of Vulcan.
+        let columns = BoardLayout.columnCount(entries: entries.count, viewportWidth: viewportWidth * 0.66, density: density)
         let placement = placement(columns)
         if !entries.isEmpty {
             let slots = BoardLayout.distribute(entries, columns: columns, placed: &placement.placed, density: density).enumerated()
@@ -649,8 +649,8 @@ struct FolderMenu: View {
 
 // MARK: - Chrome
 
-/// The signature label: the folder's name in Bodoni on a torn slate strip, with a breadcrumb in
-/// mono beneath (each segment is a drop target), tilted by hand. Legible over any part of the statue.
+/// The folder's name set large in Funnel Display straight on the studio backdrop, with its path as
+/// a mono breadcrumb beneath (each segment is a drop target). It sits on the photo's empty side.
 struct BoardTitle: View {
     let root: String
     let path: String
@@ -669,15 +669,15 @@ struct BoardTitle: View {
             label.fixedSize()
             label.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .rotationEffect(.degrees(-0.8), anchor: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Working folder")
     }
 
     private var label: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(segments.last ?? rootName)
-                .font(Brand.display(34))
+                .font(Brand.display(46))
+                .tracking(-1.2)
                 .lineLimit(1)
                 .contentTransition(.opacity)
             HStack(spacing: 2) {
@@ -695,22 +695,22 @@ struct BoardTitle: View {
                     Text("agent working")
                 }
             }
-            .font(Brand.mono(11.5))
-            .opacity(0.9)
+            .font(Brand.mono(12))
+            .foregroundStyle(Brand.ink.opacity(0.74))
+            .padding(.leading, 2)
         }
-        .foregroundStyle(Brand.onSlate)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
-        .paperBacking(Brand.slateDeep, variant: 2, bleed: 0)
+        .foregroundStyle(Brand.ink)
+        .padding(.vertical, 4)
     }
 
     private func crumb(_ title: String, target: String, last: Bool) -> some View {
         Button(title) { onEnter(target) }
             .buttonStyle(.plain)
             .fontWeight(last ? .semibold : .regular)
+            .foregroundStyle(last ? Brand.ink : Brand.ink.opacity(0.74))
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
-            .background(dropTarget == target ? Color.white.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 4))
+            .background(dropTarget == target ? Brand.tint.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 5))
             .onDrop(
                 of: [.fileURL],
                 isTargeted: Binding(get: { dropTarget == target }, set: { targeted($0 ? target : nil) })
@@ -840,7 +840,7 @@ struct BoardState: View {
                 })
             } else if board.loading && board.listing == nil {
                 Text("Reading folder…").font(Brand.mono(12)).foregroundStyle(Brand.ink.opacity(0.7))
-                    .padding(.horizontal, 14).padding(.vertical, 8).paperBacking(variant: 4, bleed: 4)
+                    .padding(.horizontal, 14).padding(.vertical, 8).cardBacking(radius: 12)
             } else {
                 card(BrandEmptyState(title: "Nothing pinned yet", description: Text("Files the agent creates in this folder will drop onto the board.")))
             }
@@ -849,7 +849,7 @@ struct BoardState: View {
     }
 
     private func card(_ content: some View) -> some View {
-        content.foregroundStyle(Brand.ink).frame(maxWidth: 360).paperBacking(variant: 4, bleed: 12)
+        content.foregroundStyle(Brand.ink).frame(maxWidth: 380).cardBacking(radius: 26)
     }
 }
 
