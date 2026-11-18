@@ -38,28 +38,23 @@ extension View {
         }
     }
 
-    /// A board card with a Liquid Glass rim: the glass shows only as a thin edge (picking up the
-    /// photograph behind it) around a solid panel in the card's tone, so text stays crisp.
-    /// Before macOS 26 the rim is a translucent band with a light hairline.
-    func glassCard(_ tone: Color, radius: CGFloat, rim: CGFloat = 4) -> some View {
+    /// A board card in tinted Liquid Glass: the tint is strong enough that text on it stays crisp,
+    /// while the photograph behind still shows faintly through and the edge catches the light.
+    /// Before macOS 26, the tint as a near-solid fill with a soft highlight along the edge.
+    func tintedGlassCard(_ tint: Color, strength: Double, radius: CGFloat) -> some View {
         background {
-            ZStack {
-                let outer = RoundedRectangle(cornerRadius: radius, style: .continuous)
-                Group {
-                    if #available(macOS 26, *), !GlassDebug.fallback {
-                        Color.clear.glassEffect(Glass.regular.tint(tone.opacity(0.35)), in: outer)
-                    } else {
-                        outer.fill(tone.opacity(0.55))
-                            .overlay(outer.strokeBorder(Color.white.opacity(0.45), lineWidth: 0.75))
-                    }
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            Group {
+                if #available(macOS 26, *), !GlassDebug.fallback {
+                    Color.clear.glassEffect(Glass.regular.tint(tint.opacity(strength)), in: shape)
+                } else {
+                    shape.fill(tint.opacity(min(1, strength + 0.1)))
+                        .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
                 }
-                .shadow(color: Brand.shadow.opacity(0.10), radius: 1.5, y: 1)
-                .shadow(color: Brand.shadow.opacity(0.12), radius: 16, y: 8)
-                RoundedRectangle(cornerRadius: max(radius - rim, 2), style: .continuous)
-                    .fill(tone)
-                    .padding(rim)
             }
-            // Decoration only: the rim never catches clicks meant for a neighbor.
+            .shadow(color: Brand.shadow.opacity(0.10), radius: 1.5, y: 1)
+            .shadow(color: Brand.shadow.opacity(0.14), radius: 16, y: 8)
+            // Decoration only: the card's edge never catches clicks meant for a neighbor.
             .allowsHitTesting(false)
         }
     }

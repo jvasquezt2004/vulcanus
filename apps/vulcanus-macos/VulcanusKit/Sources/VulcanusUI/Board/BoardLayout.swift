@@ -65,7 +65,11 @@ extension EnvironmentValues {
 
 /// Board geometry and formatting, ported from `masonry.ts`, `clipping.tsx` and `files.ts`.
 enum BoardLayout {
+    /// Videos are landscape: their card spans two columns so the whole frame shows.
+    static func span(_ kind: FileKind) -> Int { kind == .video ? 2 : 1 }
+
     static func width(_ kind: FileKind, _ density: BoardDensity = .large) -> CGFloat {
+        if span(kind) == 2 { return 2 * density.columnWidth + density.gap }
         let large: CGFloat =
             switch kind {
             case .folder: 196
@@ -89,7 +93,7 @@ enum BoardLayout {
             case .folder: 110
             case .image: 220
             case .audio: 114
-            case .video: 176
+            case .video: 290
             case .pdf: 270
             case .text: 156
             case .archive: 104
@@ -123,19 +127,29 @@ enum BoardLayout {
         var columns = Array(repeating: [DirEntry](), count: count)
         var heights = Array(repeating: CGFloat(0), count: count)
         var arrivals: [DirEntry] = []
+        // A wide card occupies its column and the next one.
+        func wide(_ entry: DirEntry) -> Bool { span(entry.kind) == 2 && count > 1 }
+        func add(_ entry: DirEntry, at column: Int) {
+            let cells = wide(entry) ? [column, column + 1] : [column]
+            let top = cells.map { heights[$0] }.max() ?? 0
+            for cell in cells { heights[cell] = top + estimate(entry.kind, density) + density.spacing }
+        }
         for entry in entries {
-            guard let column = placed[entry.path], column < count else {
+            guard let stored = placed[entry.path], stored < count else {
                 arrivals.append(entry)
                 continue
             }
+            let column = wide(entry) ? min(stored, count - 2) : stored
             columns[column].append(entry)
-            heights[column] += estimate(entry.kind, density) + density.spacing
+            add(entry, at: column)
         }
         for entry in arrivals {
-            let target = heights.indices.min { heights[$0] < heights[$1] } ?? 0
+            let candidates = wide(entry) ? Array(0..<(count - 1)) : Array(heights.indices)
+            func top(_ column: Int) -> CGFloat { wide(entry) ? max(heights[column], heights[column + 1]) : heights[column] }
+            let target = candidates.min { top($0) < top($1) } ?? 0
             placed[entry.path] = target
             if first { columns[target].append(entry) } else { columns[target].insert(entry, at: 0) }
-            heights[target] += estimate(entry.kind, density) + density.spacing
+            add(entry, at: target)
         }
         return columns
     }
@@ -213,27 +227,38 @@ struct MasonryLayout: Layout {
         return CGSize(width: BoardLayout.boardWidth(columns: columns, density: density), height: frames.map(\.maxY).max() ?? 0)
     }
 
+    /// How many columns a card covers (wide video cards: two).
+    struct Span: LayoutValueKey {
+        static let defaultValue = 1
+    }
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (subview, frame) in zip(subviews, place(subviews)) {
             subview.place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
-                proposal: ProposedViewSize(width: density.columnWidth, height: nil))
+                proposal: ProposedViewSize(width: frame.width, height: nil))
         }
     }
 
+    /// Cards are placed in board order (each column's top-to-bottom order); a wide card starts
+    /// below the taller of its two columns and pushes both down.
     private func place(_ subviews: Subviews) -> [CGRect] {
         var heights = (0..<columns).map { $0 % 2 == 1 ? density.oddOffset : 0 }
         var started = Array(repeating: false, count: columns)
         return subviews.map { subview in
-            let column = min(max(subview[Column.self], 0), columns - 1)
-            let size = subview.sizeThatFits(ProposedViewSize(width: density.columnWidth, height: nil))
+            let wide = subview[Span.self] == 2 && columns > 1
+            let column = min(max(subview[Column.self], 0), columns - (wide ? 2 : 1))
+            let cells = wide ? [column, column + 1] : [column]
+            let width = wide ? 2 * density.columnWidth + density.gap : density.columnWidth
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            var top = cells.map { heights[$0] }.max() ?? 0
             // A card collapsing as it leaves (height 0) takes no gap either.
             if size.height > 0 {
-                if started[column] { heights[column] += density.spacing }
-                started[column] = true
+                if cells.contains(where: { started[$0] }) { top += density.spacing }
+                for cell in cells { started[cell] = true }
             }
-            let frame = CGRect(x: CGFloat(column) * (density.columnWidth + density.gap), y: heights[column], width: size.width, height: size.height)
-            heights[column] += size.height
+            let frame = CGRect(x: CGFloat(column) * (density.columnWidth + density.gap), y: top, width: size.width, height: size.height)
+            for cell in cells { heights[cell] = top + size.height }
             return frame
         }
     }

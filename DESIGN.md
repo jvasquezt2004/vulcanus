@@ -20,16 +20,20 @@ colors:
   tint-dark: "#84a2bf"
   on-tint: "#f7fafc"
   on-tint-dark: "#0f1724"
-  tone-image: "#e5e8e0"
-  tone-image-dark: "#323f3a"
-  tone-video: "#e2e5e9"
-  tone-video-dark: "#2e3a49"
-  tone-audio: "#f1e6de"
-  tone-audio-dark: "#453733"
-  tone-pdf: "#f2ede1"
-  tone-pdf-dark: "#423e34"
-  tone-other: "#eceae7"
-  tone-other-dark: "#363a3f"
+  folder-teal: "#1f525a"
+  folder-teal-dark: "#2b6c76"
+  folder-navy: "#25324a"
+  folder-navy-dark: "#3a4d70"
+  folder-moss: "#485233"
+  folder-moss-dark: "#626e45"
+  folder-plum: "#5d3544"
+  folder-plum-dark: "#7a4a5e"
+  folder-slate-blue: "#3b526d"
+  folder-slate-blue-dark: "#516e8f"
+  folder-forest: "#2a4a3e"
+  folder-forest-dark: "#3c6857"
+  folder-umber: "#5a4131"
+  folder-umber-dark: "#7a5943"
   shadow: "#080d17"
 typography:
   display:
@@ -81,7 +85,6 @@ rounded:
   capsule: "999px"
 spacing:
   card-pad: "10px"
-  card-rim: "4px"
   column-gap: "34px"
   rhythm: "36px"
   board-side: "48px"
@@ -166,7 +169,7 @@ Ember is the single signal and appears as the forge light: the card the agent is
 
 **Key Characteristics:**
 - The canvas is the photograph's backdrop colour; the statue is the brand and is never dimmed.
-- Cards are solid panels tinted by file kind, with a thin Liquid Glass rim; text never sits on glass or on the photo.
+- Cards are tinted Liquid Glass: files in warm ivory (the backdrop's own family, lighter), folders in deep cloth colours that stand out against it. The tint is strong enough that text stays crisp; text never sits on the bare photo.
 - One display face (Funnel Display) for the board title, wordmark and empty states; the system UI face for working text; monospace for anything copied or compared.
 - Ember means running, new and send, nothing else.
 - Every change on the board has a visible path.
@@ -176,8 +179,8 @@ Ember is the single signal and appears as the forge light: the card the agent is
 A warm studio taupe and cool night slate, near-black ink, six muted kind tones and one ember. Values in the frontmatter are normative and are written as sRGB hex from `Brand.swift`; each `-dark` entry is the Dark Mode value of the same token.
 
 ### Primary
-- **Studio Slate** (`slate`): folder cards. The only saturated structural surface on the board; text on it is `on-slate` (6.1:1 light, 7.9:1 dark).
-- **Deep Slate** (`slate-deep`): the selected folder's name pill, the audio and viewer play buttons, folder papers in the folder stack, the viewer's scrubber.
+- **Studio Slate** (`slate`): structure in the chrome (no longer folder cards: folders wear their own cloth colour, see Folder cloth). Text on slate and on folder cloth is `on-slate`.
+- **Deep Slate** (`slate-deep`): the selected folder's name pill, the audio and viewer play buttons, subfolder papers in the folder stack take their own cloth colour, the viewer's scrubber.
 - **Control Tint** (`tint`): the app's accent for controls, selection rings and washes, the drag-select box, breadcrumb drop targets, primary and Stop buttons. Lifted to a pale blue-grey in Dark Mode so selections stay legible; text on it is `on-tint` (10.3:1 light, 6.8:1 dark).
 
 ### Secondary (the signal)
@@ -187,7 +190,7 @@ A warm studio taupe and cool night slate, near-black ink, six muted kind tones a
 - **Studio Backdrop** (`desk`): the canvas of the board and the chat column. Sampled from the photographs so the board and photo meet without an edge.
 - **Clean Sheet** (`paper`): text and HTML cards, user message bubbles, empty-state cards, the kind pill.
 - **Ink** (`ink`): all text on canvas and cards (11:1 on the light canvas, 12.8:1 on the dark). Secondary text is ink at reduced opacity or the system secondary colour.
-- **Kind tones** (`tone-image` sage, `tone-video` blue-grey, `tone-audio` clay, `tone-pdf` sand, `tone-other` stone): the card panel for each kind, so a recording, a picture and a report read apart before their names do. Text and HTML use `paper`; folders use `slate`.
+- **Folder cloth** (`folder-teal`, `folder-navy`, `folder-moss`, `folder-plum`, `folder-slate-blue`, `folder-forest`, `folder-umber`): every folder takes one, chosen by its name; a sibling that would repeat a colour already on the board takes the next free one, so neighbours always differ (colours repeat only past seven folders). No orange in the set: that is the forge light. Files are `paper` (warm ivory); their kind reads from the thumbnail and the kind pill.
 - **Shadow** (`shadow`): the deep ink all shadows are cast in; never pure black.
 - **Errors** use the system red (8% fill, 25% hairline) and are the only red.
 
@@ -196,7 +199,9 @@ A warm studio taupe and cool night slate, near-black ink, six muted kind tones a
 
 **The Seamless Backdrop Rule.** The canvas colour is the photograph's backdrop. Change one and the other must be resampled; a visible seam between board and photo is a defect.
 
-**The Kind Reads First Rule.** Each file kind keeps its own tone in both appearances. Do not add a kind tone that is closer to another kind than the existing ones are to each other.
+**File faces.** Each file card is designed around its content, inside a 5pt band of the card's own glass (3pt at Small). Every piece of glass on a file card (the band, caption bars, kind pills, play discs) wears one tint, `glass-veil` (ivory at 80%), so it looks the same over any picture and text stays crisp; folders keep their cloth colours. **Pictures** (images, video posters, PDF first pages, web-page snapshots) fill the card edge to edge at their own shape, never cropped (video cards span two columns so the whole 16:9 frame shows), with the name and details on a Liquid Glass caption bar over the lower third, the kind pill and the video play disc as small glass pieces on the picture; **documents** read as a page on near-solid ivory: a short first line becomes the title (Markdown marks stripped), then the opening lines in the system face (mono for code and data), fading out; **recordings** show their real waveform (40 peaks read from the file) beside a deep-slate play disc, the played part in ember. Archives and other files keep the plain layout.
+
+**The Folders Carry The Colour Rule.** Colour on the board belongs to folders (containers you go into); files stay ivory so the board reads calm. Do not tint files by kind, and do not add a folder colour closer to another than the existing ones are to each other.
 
 ## Typography
 
@@ -244,7 +249,7 @@ Smaller sizes also choose more columns for the same file count. Order: **As It H
 
 ## Elevation & Depth
 
-Hybrid, and quiet. Native chrome uses the platform's materials. On the board, depth is a soft two-layer contact shadow under every card, a thin glass rim, and light: the forge glow rises from beneath a card, it does not sit on top.
+Hybrid, and quiet. Native chrome uses the platform's materials. On the board, depth is a soft two-layer contact shadow under every card, the tinted glass of the card itself, and light: the forge glow rises from beneath a card, it does not sit on top.
 
 ### Shadow Vocabulary
 - **Card at rest** (`0 1px 3px rgb(8 13 23 / 0.10), 0 8px 32px rgb(8 13 23 / 0.12)`): every card, user bubble and empty-state card (user bubbles at 8% for both layers).
@@ -253,7 +258,7 @@ Hybrid, and quiet. Native chrome uses the platform's materials. On the board, de
 - **Forge glow** (the card shape in ember, 6pt lower, blurred 18pt while writing and 14pt while new): see Components.
 
 ### Named Rules
-**The Solid Under Glass Rule.** Glass is an edge, never a reading surface on the board: the rim is 4pt (3pt at Small) around a solid panel in the card's tone. Text sits on the solid panel.
+**The Tint Carries The Text Rule.** A card's glass is tinted strongly enough to read as its colour (files at 86% ivory, folders at 80% cloth), so the photograph only shows faintly through and text holds its contrast. Before macOS 26 the tint becomes a near-solid fill with a soft top-lit hairline.
 
 **The Light From Below Rule.** The forge glow is drawn beneath the card and spills out under its lower edge. It never tints the card face or the text.
 
@@ -264,7 +269,7 @@ Soft continuous corners everywhere on the board, scaled with the card: card 20 /
 ## Components
 
 ### Board card (signature)
-A file or folder as a soft rounded card. **Panel** in the kind's tone, inside a **Liquid Glass rim** tinted with the same tone at 35% (before macOS 26: the tone at 55% with a 0.75pt white hairline at 45%). Padding is the size's padding plus 2pt inside the rim; folders add 8pt on top. Content: a thumbnail suited to the kind (Quick Look image, video poster with a 36pt ink play disc, PDF first page on white, a faded mono text excerpt in an ink 4.5% well, an audio strip with a deep-slate play button and ember progress line, a picture of the HTML page, laid out at 720 CSS px in a sealed offscreen web view and taken again when the file changes; nothing live sits on the board), then the caption: name and kind pill on one line, mono detail line beneath at 65% (95% on folders). Folders show a light folder symbol and their item count. The whole card is one open target; its resting frame is the hit area, so lifts, glows and rings never steal a neighbour's pointer.
+A file or folder as a soft rounded card of **tinted Liquid Glass**: warm ivory for files, the folder's cloth colour for folders (before macOS 26: the tint at 96% / 90% with a top-lit white hairline fading from 50% to 8%). Padding is the size's padding plus 2pt inside the rim; folders add 8pt on top. Content: a thumbnail suited to the kind (Quick Look image, video poster with a 36pt ink play disc, PDF first page on white, a faded mono text excerpt in an ink 4.5% well, an audio strip with a deep-slate play button and ember progress line, a picture of the HTML page, laid out at 720 CSS px in a sealed offscreen web view and taken again when the file changes; nothing live sits on the board), then the caption: name and kind pill on one line, mono detail line beneath at 65% (95% on folders). Folders show a light folder symbol and their item count. The whole card is one open target; its resting frame is the hit area, so lifts, glows and rings never steal a neighbour's pointer.
 
 - **Hover:** tilt eases to 30% of its rest angle, scale 1.014, lift 5pt, lifted shadow fades in (0.18s).
 - **Selected:** 2.5pt tint ring, a 20% tint wash around the card, and the name on a tint pill in `on-tint` (folders: deep-slate pill, `on-slate` text), as in Finder.

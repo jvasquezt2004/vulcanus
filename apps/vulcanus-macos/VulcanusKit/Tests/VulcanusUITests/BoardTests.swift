@@ -54,7 +54,18 @@ func entry(_ name: String, _ kind: FileKind = .text, mtime: Int64 = 0) -> DirEnt
         #expect(BoardLayout.columnCount(entries: 12, viewportWidth: 4000, density: .large) == 4)
         #expect(BoardLayout.columnCount(entries: 12, viewportWidth: 4000, density: .small) == 8)
         #expect(BoardLayout.columnCount(entries: 200, viewportWidth: 4000, density: .small) == 12)
-        #expect(BoardLayout.width(.video, .medium) == 170 && BoardLayout.width(.video, .small) == 112)
+        #expect(BoardLayout.width(.text, .medium) == 158 && BoardLayout.width(.text, .small) == 112)
+    }
+
+    @Test func videoCardsSpanTwoColumnsWithoutOverlapping() {
+        // Two columns of equal estimates: the wide card starts below both and pushes both down.
+        #expect(BoardLayout.width(.video, .large) == 2 * BoardDensity.large.columnWidth + BoardDensity.large.gap, "\(BoardLayout.width(.video, .large))")
+        var placed: [String: Int] = [:]
+        let columns = BoardLayout.distribute(
+            [entry("a"), entry("b"), DirEntry(name: "clip.mp4", path: "clip.mp4", kind: .video, ext: "mp4", size: 1, mtimeMs: 0), entry("c")], columns: 3, placed: &placed)
+        let video = placed["clip.mp4"]!
+        #expect(video <= 1)
+        #expect(columns[video].contains { $0.name == "clip.mp4" })
     }
 
     @Test func formatsLikeTheTauriApp() {

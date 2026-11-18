@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import SwiftUI
 import VulcanusCore
 
@@ -18,8 +19,9 @@ enum Brand {
     /// The canvas: the studio backdrop's own colour (sampled from the photographs), so the board
     /// runs seamlessly into the photo.
     static let desk = dynamic((0.812, 0.780, 0.757), (0.122, 0.161, 0.200))
-    /// Card surface (text, pages, empty states): a clean sheet lifted off the canvas.
-    static let paper = dynamic((0.985, 0.982, 0.976), (0.176, 0.212, 0.255))
+    /// Card surface (files, message bubbles, empty states): a warm ivory sheet, the backdrop's own
+    /// family made lighter, so files sit calmly on the canvas.
+    static let paper = dynamic((0.988, 0.978, 0.962), (0.184, 0.212, 0.247))
     static let ink = dynamic((0.071, 0.078, 0.094), (0.937, 0.937, 0.929))
     /// Structure: folder cards.
     static let slate = dynamic((0.306, 0.376, 0.451), (0.247, 0.310, 0.376))
@@ -36,18 +38,41 @@ enum Brand {
     /// deep ink on the pale dark-mode tint, so it holds 4.5:1 in both.
     static let onTint = dynamic((0.97, 0.98, 0.99), (0.06, 0.09, 0.14))
 
-    /// Each kind of file has its own muted card tone, so a recording, a picture and a transcript
-    /// read apart across the board before their names do.
-    static func tone(_ kind: FileKind) -> Color {
-        switch kind {
-        case .folder: slate
-        case .image: dynamic((0.898, 0.910, 0.878), (0.196, 0.247, 0.227))
-        case .video: dynamic((0.886, 0.898, 0.914), (0.180, 0.227, 0.286))
-        case .audio: dynamic((0.945, 0.902, 0.871), (0.271, 0.216, 0.200))
-        case .pdf: dynamic((0.949, 0.929, 0.882), (0.259, 0.243, 0.204))
-        case .text, .html: paper
-        case .archive, .other: dynamic((0.925, 0.918, 0.906), (0.212, 0.227, 0.247))
+    /// Folders are the board's colour: each takes one of seven deep, muted cloth tones (chosen by
+    /// its name, so a folder always keeps its colour), standing out against the pale backdrop the
+    /// way the files' ivory sits with it. No orange: that is the forge light's.
+    static let folderTones: [Color] = [
+        dynamic((0.122, 0.322, 0.353), (0.169, 0.424, 0.463)),  // deep teal
+        dynamic((0.145, 0.196, 0.290), (0.227, 0.302, 0.439)),  // ink navy
+        dynamic((0.282, 0.322, 0.200), (0.384, 0.431, 0.271)),  // moss
+        dynamic((0.365, 0.208, 0.267), (0.478, 0.290, 0.369)),  // plum
+        dynamic((0.231, 0.322, 0.427), (0.318, 0.431, 0.561)),  // slate blue
+        dynamic((0.165, 0.290, 0.243), (0.235, 0.408, 0.341)),  // forest
+        dynamic((0.353, 0.255, 0.192), (0.478, 0.349, 0.263)),  // umber
+    ]
+
+    /// The colour a folder prefers, from its name.
+    static func folderToneIndex(_ name: String) -> Int {
+        Int((hash(name) >> 11) % UInt32(folderTones.count))
+    }
+
+    static func folderTone(_ name: String) -> Color { folderTones[folderToneIndex(name)] }
+
+    /// Colours for the folders on one board: each takes the colour its name prefers unless a
+    /// sibling (earlier by name) already has it, then the next free one, so neighbours always
+    /// differ while a folder keeps its colour as long as its siblings do.
+    static func folderTones(for names: [String]) -> [String: Int] {
+        var taken = Set<Int>()
+        var assigned: [String: Int] = [:]
+        for name in names.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+            var index = folderToneIndex(name)
+            if taken.count < folderTones.count {
+                while taken.contains(index) { index = (index + 1) % folderTones.count }
+            }
+            taken.insert(index)
+            assigned[name] = index
         }
+        return assigned
     }
 
     /// Funnel Display (bundled, SIL Open Font License): the wordmark, the board title and
@@ -82,6 +107,23 @@ enum Brand {
     /// Vulcan on the studio backdrop, one photograph per appearance.
     static let statue: NSImage? = Bundle.module.url(forResource: "statue-light", withExtension: "jpg").flatMap(NSImage.init(contentsOf:))
     static let statueDark: NSImage? = Bundle.module.url(forResource: "statue-dark", withExtension: "jpg").flatMap(NSImage.init(contentsOf:))
+    /// The same photographs blurred far past recognition: the studio's light across the canvas.
+    static let statueGlow: NSImage? = statue.flatMap { blurred($0) }
+    static let statueGlowDark: NSImage? = statueDark.flatMap { blurred($0) }
+
+    /// A small, heavily blurred copy (made once; the blur is baked in, not drawn every frame).
+    private static func blurred(_ image: NSImage) -> NSImage? {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let small = CIImage(cgImage: cg).transformed(by: CGAffineTransform(scaleX: 0.25, y: 0.25))
+        let extent = small.extent
+        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
+        filter.setValue(small.clampedToExtent(), forKey: kCIInputImageKey)
+        filter.setValue(22, forKey: kCIInputRadiusKey)
+        guard let output = filter.outputImage?.cropped(to: extent),
+            let result = CIContext().createCGImage(output, from: extent)
+        else { return nil }
+        return NSImage(cgImage: result, size: extent.size)
+    }
 
     /// Stable small hash of a name (FNV-1a over UTF-16, as `hashName` in the Tauri app), for a
     /// repeatable tilt per file.
@@ -109,6 +151,10 @@ extension View {
 }
 
 extension Brand {
+    /// The one tint every piece of glass on a file card wears (its edge, caption bars, kind pills,
+    /// play discs), strong enough that what is behind never changes its colour and text stays crisp.
+    static let glassVeil = paper.opacity(0.8)
+
     /// The colour shadows are cast in (a deep ink, never pure black).
     static let shadow = Color(.sRGB, red: 0.03, green: 0.05, blue: 0.09)
 }
@@ -121,6 +167,26 @@ struct StatueBackground: View {
     var body: some View {
         ZStack {
             Brand.desk
+            // The studio's light: the photograph enlarged and blurred far past recognition, laid
+            // softly across the whole canvas. It reads as gentle pools of light and shade (the
+            // forge's warmth in dark mode) and gives the cards' glass something to bend.
+            if let glow = scheme == .dark ? Brand.statueGlowDark : Brand.statueGlow {
+                GeometryReader { proxy in
+                    Image(nsImage: glow)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: proxy.size.width * 1.5, height: proxy.size.height * 1.2)
+                        // Fade out before the enlarged image ends, so the light has no edge.
+                        .mask {
+                            LinearGradient(stops: [.init(color: .black, location: 0.45), .init(color: .clear, location: 0.98)], startPoint: .leading, endPoint: .trailing)
+                        }
+                        .offset(x: -proxy.size.width * 0.82, y: -proxy.size.height * 0.05)
+                        .opacity(scheme == .dark ? 0.7 : 0.6)
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                        .clipped()
+                }
+            }
             if let statue = (scheme == .dark ? Brand.statueDark : Brand.statue) ?? Brand.statueDark {
                 GeometryReader { proxy in
                     // Vulcan keeps to the right third of the panel: the photo is sized so its

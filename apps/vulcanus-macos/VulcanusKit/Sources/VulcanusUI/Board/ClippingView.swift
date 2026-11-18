@@ -19,6 +19,8 @@ struct ClippingView: View {
     var writing = false
     /// Changes each time the folder takes in new files; the card bumps once.
     var bump = 0
+    /// For folders: its colour among its siblings (see `Brand.folderTones(for:)`).
+    var toneIndex: Int?
 
     @State private var hovering = false
     @State private var landed = false
@@ -76,15 +78,23 @@ struct ClippingView: View {
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: density == .small ? 6 : 8) {
-            ClippingBody(entry: entry, workspace: workspace)
-            Caption(entry: entry, workspace: workspace, writing: writing, settleCount: !reduceMotion, selected: selected)
+    @ViewBuilder private var face: some View {
+        if !isFolder && FileFace.handles(entry.kind) {
+            FileFace(entry: entry, workspace: workspace, writing: writing, selected: selected, settleCount: !reduceMotion, radius: radius)
+        } else {
+            VStack(alignment: .leading, spacing: density == .small ? 6 : 8) {
+                ClippingBody(entry: entry, workspace: workspace)
+                Caption(entry: entry, workspace: workspace, writing: writing, settleCount: !reduceMotion, selected: selected)
+            }
+            // Inside the glass rim.
+            .padding(.horizontal, density.padding + 2)
+            .padding(.top, isFolder ? density.padding + 8 : density.padding + 2)
+            .padding(.bottom, density.padding + 2)
         }
-        // Inside the glass rim.
-        .padding(.horizontal, density.padding + 2)
-        .padding(.top, isFolder ? density.padding + 8 : density.padding + 2)
-        .padding(.bottom, density.padding + 2)
+    }
+
+    private var card: some View {
+        face
         .frame(width: BoardLayout.width(entry.kind, density), alignment: .leading)
         .foregroundStyle(isFolder ? Brand.onSlate : Brand.ink)
         .overlay {
@@ -96,7 +106,10 @@ struct ClippingView: View {
                     .allowsHitTesting(false)
             }
         }
-        .glassCard(Brand.tone(entry.kind), radius: radius, rim: density == .small ? 3 : 4)
+        // Folders in their own deep tinted glass; files in warm ivory frosted glass.
+        .tintedGlassCard(
+            isFolder ? toneIndex.map { Brand.folderTones[$0] } ?? Brand.folderTone(entry.name) : Brand.paper, strength: isFolder ? 0.62 : 0.8,
+            radius: radius)
         .background {
             // A tint wash around the card, so a selection reads at a glance across the board.
             if selected {
@@ -197,6 +210,8 @@ private struct Bump: ViewModifier {
 /// recording, a transcript and a report read apart before their names do.
 struct KindTab: View {
     let entry: DirEntry
+    /// On a picture: a glass pill.
+    var glass = false
 
     private var label: String {
         if !entry.ext.isEmpty { return String(entry.ext.uppercased().prefix(5)) }
@@ -210,9 +225,21 @@ struct KindTab: View {
             .foregroundStyle(Brand.ink.opacity(0.8))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Brand.paper.opacity(0.88), in: Capsule())
-            .overlay(Capsule().strokeBorder(Brand.ink.opacity(0.1), lineWidth: 0.5))
+            .modifier(KindPillBackground(glass: glass))
             .accessibilityHidden(true)
+    }
+}
+
+private struct KindPillBackground: ViewModifier {
+    let glass: Bool
+
+    func body(content: Content) -> some View {
+        if glass {
+            content.glassBar(in: Capsule(), tint: Brand.glassVeil)
+        } else {
+            content.background(Brand.paper.opacity(0.88), in: Capsule())
+                .overlay(Capsule().strokeBorder(Brand.ink.opacity(0.1), lineWidth: 0.5))
+        }
     }
 }
 
@@ -272,6 +299,8 @@ struct Caption: View {
     var settleCount = false
     /// Selected: the name sits on a tint pill, as in Finder.
     var selected = false
+    /// The kind pill beside the name (faces that show it elsewhere turn it off).
+    var showsKind = true
     @State private var shownChildren: Int?
 
     private var shown: DirEntry {
@@ -302,7 +331,7 @@ struct Caption: View {
                 }
                 .padding(.horizontal, selected ? -5 : 0)
                 Spacer(minLength: 0)
-                if entry.kind != .folder && density != .small { KindTab(entry: entry) }
+                if showsKind && entry.kind != .folder && density != .small { KindTab(entry: entry) }
             }
             Group {
                 if density == .small && !writing && entry.kind != .folder {

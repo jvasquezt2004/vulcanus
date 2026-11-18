@@ -198,19 +198,26 @@ struct BoardContent: View {
         let columns = BoardLayout.columnCount(entries: entries.count, viewportWidth: viewportWidth * 0.66, density: density)
         let placement = placement(columns)
         if !entries.isEmpty {
-            let slots = BoardLayout.distribute(entries, columns: columns, placed: &placement.placed, density: density).enumerated()
-                .flatMap { index, column in column.map { (column: index, entry: $0) } }
+            let tones = Brand.folderTones(for: entries.filter { $0.kind == .folder }.map(\.name))
+            // Board order, each card with its column: rows interleave so a wide card is placed after
+            // the cards above it in both of its columns.
+            let arranged = BoardLayout.distribute(entries, columns: columns, placed: &placement.placed, density: density)
+            let slots = arranged.enumerated()
+                .flatMap { index, column in column.enumerated().map { (row: $0.offset, column: index, entry: $0.element) } }
+                .sorted { ($0.row, $0.column) < ($1.row, $1.column) }
+                .map { (column: $0.column, entry: $0.entry) }
             MasonryLayout(columns: columns, density: density) {
                 ForEach(slots, id: \.entry.path) { slot in
                     let entry = slot.entry
                     ClippingView(
                         entry: entry, workspace: workspace, fresh: board.fresh.contains(entry.path),
                         selected: board.selection.contains(entry.path), cut: isCut(entry), dropActive: dropTarget == entry.path,
-                        writing: board.writing.contains(entry.path), bump: board.bumps[entry.path] ?? 0
+                        writing: board.writing.contains(entry.path), bump: board.bumps[entry.path] ?? 0, toneIndex: tones[entry.name]
                     )
                     .modifier(ClippingInteraction(entry: entry, board: board, actions: actions, workspace: workspace, dropTarget: $dropTarget))
                     .accessibilityFocused($focused, equals: entry.path)
                     .layoutValue(key: MasonryLayout.Column.self, value: slot.column)
+                    .layoutValue(key: MasonryLayout.Span.self, value: BoardLayout.span(entry.kind))
                     .transition(ClippingPassage.transition(exit(entry), reduceMotion: reduceMotion))
                     // A card flying into a folder passes over the others; one falling or fading
                     // goes under the neighbour sliding into its place.
