@@ -4,9 +4,12 @@
 
 ## Platform
 
-web
+adaptive
 
-(Ships as a Rust/Tauri desktop app in `apps/vulcanus-ui`, hosting a React/Tailwind interface. Linux first. Design language is web, not native.)
+One product, two clients that are maintained side by side:
+
+- **macOS:** a native SwiftUI app in `apps/vulcanus-macos` (macOS 15+, Liquid Glass on macOS 26+). Native structure and controls, brand on the board (see Brand Commitments).
+- **Windows and Linux:** the Rust/Tauri desktop app in `apps/vulcanus-ui`, hosting a React/Tailwind interface. Design language is web, not native. It does not run agents on macOS; the SwiftUI app is the macOS client.
 
 ## Users
 
@@ -38,17 +41,20 @@ It is not another chat client and not a harness. It mounts on top of the harness
 - One model dropdown inside the chat, sectioned by harness. Choosing a model from another harness starts a fresh chat (each harness keeps its own session); the folder view stays.
 - Folder view is an auto-arranged board (no user-managed positions): pan and zoom, newly created files animate in and are marked new, folders can be entered, and a breadcrumb leads back.
 - Previews: images shown, audio playable, PDFs readable, text/code readable, folders enterable. Other files show metadata.
-- Files are served to the webview only from the chosen folder, over a localhost server with a per-launch token.
+- Files are exposed only from the chosen folder. Tauri serves them to its webview over a localhost server with a per-launch token; the macOS app reads validated file URLs with native viewers (AVKit, PDFKit, images) and shows HTML only through a sandboxed web view with no network, storage or app access.
+- Agents run confined: Seatbelt on macOS, bubblewrap on Linux. They can write only the working folder and a private home; capabilities (MCP servers, CLIs) run on the host behind a bridge.
 - Terminology: harness (the external agent CLI), model, effort, run, working folder, board.
 
 ## Brand Commitments
 
 The user pinned an aesthetic: a surreal classical-statue collage in the vein of the supplied reference poster, with a statue of Vulcan (Roman god of the forge) as a low-opacity background image generated for this app.
 
+On macOS the app is "more native, but still our style" (confirmed by the user): window structure, toolbars, menus, sheets and Liquid Glass are native, while the brand lives in the statue behind the board, the torn-paper board and title labels, Bodoni display moments, the slate tint and the scarce ember signal. Future design work keeps that line.
+
 ## Evidence on Hand
 
 - Reference poster supplied by the user (classical bust collage). Copied to `.impeccable/references/statue-collage.png` for future sessions.
-- The Vulcanus statue background is in `apps/vulcanus-ui/src/mainview/assets/`.
+- The Vulcanus statue background is in `apps/vulcanus-ui/src/mainview/assets/` (bundled into the macOS app as a resource of `VulcanusUI`).
 - No logo, testimonials or usage data exist; do not invent any.
 
 ## Product Principles

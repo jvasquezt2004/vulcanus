@@ -1,0 +1,81 @@
+import SwiftUI
+import VulcanusCore
+
+/// The message field with the model and effort pickers and the send/stop button.
+struct Composer: View {
+    @Environment(AppModel.self) private var model
+    @Binding var text: String
+    var busy: Bool
+    var hasMessages: Bool
+    var onSubmit: () -> Void
+    var onStop: () -> Void
+    var onSelectModel: (HarnessID, String) -> Void
+    @FocusState private var focused: Bool
+
+    private var canSend: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !busy && model.disabledReason == nil && !model.modelsLoading
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(model.disabledReason ?? "Ask the agent…")
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .allowsHitTesting(false)
+                }
+                TextEditor(text: $text)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 40, maxHeight: 160)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .focused($focused)
+                    // The caret is ember, as in the Tauri composer.
+                    .tint(Brand.ember)
+                    .disabled(model.disabledReason != nil)
+                    .accessibilityLabel("Message")
+                    .onKeyPress(.return, phases: .down) { press in
+                        // Return sends; Shift-Return (or Option-Return) inserts a new line.
+                        guard press.modifiers.isDisjoint(with: [.shift, .option]) else { return .ignored }
+                        if canSend { onSubmit() }
+                        return .handled
+                    }
+            }
+            HStack(spacing: 2) {
+                ModelPicker(hasMessages: hasMessages, onSelect: onSelectModel)
+                EffortPicker()
+                Spacer()
+                if busy {
+                    Button(action: onStop) {
+                        Image(systemName: "stop.fill")
+                            .frame(width: 18, height: 18)
+                    }
+                    .glassButton(prominent: true, tint: Brand.tint)
+                    .buttonBorderShape(.circle)
+                    .help("Stop")
+                    .keyboardShortcut(".", modifiers: .command)
+                } else {
+                    // Send is the one ember control (the Scarce Ember rule).
+                    Button(action: onSubmit) {
+                        Image(systemName: "arrow.up")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(canSend ? Brand.onEmber : Color.secondary)
+                            .frame(width: 18, height: 18)
+                    }
+                    .glassButton(prominent: true, tint: canSend ? Brand.ember : nil)
+                    .buttonBorderShape(.circle)
+                    .disabled(!canSend)
+                    .help("Send")
+                }
+            }
+            .font(.callout)
+        }
+        .padding(12)
+        .glassSurface(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .onAppear { focused = true }
+    }
+}
