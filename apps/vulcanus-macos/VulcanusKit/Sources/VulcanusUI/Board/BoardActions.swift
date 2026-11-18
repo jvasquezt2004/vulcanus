@@ -55,7 +55,7 @@ struct BoardActions {
 
     func open(_ entry: DirEntry) {
         board.acknowledge(entry.path)
-        if entry.kind == .folder { board.enter(entry.path) } else { board.viewing = entry }
+        if entry.kind == .folder { board.enter(entry.path, from: BoardFrames.shared.center(entry.path)) } else { board.viewing = entry }
     }
 
     func openWithDefaultApp(_ path: String) {
@@ -108,15 +108,24 @@ struct BoardActions {
 
     @discardableResult
     func move(_ paths: [String], to destination: String) async -> [String]? {
-        await perform(
+        // Files leaving this folder fly into the destination's card when it is on the board.
+        if destination != board.path {
+            let onBoard = board.entries.contains { $0.path == destination && $0.kind == .folder }
+            board.depart(paths, as: onBoard ? .into(destination) : .away)
+        }
+        let moved = await perform(
             { try await workspace.move(paths, to: destination) }, paths: { $0 },
             message: { "Moved \(plural($0.count, "item"))\(destination.isEmpty ? " to the top folder" : " to “\(leaf(destination))”")" })
+        if moved == nil { board.stay(paths) }
+        return moved
     }
 
     func trash() async {
         let paths = selectedPaths
         guard !paths.isEmpty else { return }
-        await perform({ try await workspace.trash(paths) }, paths: { _ in [] }, message: { _ in "Moved \(plural(paths.count, "item")) to the Trash" })
+        board.depart(paths, as: .trash)
+        let done = await perform({ try await workspace.trash(paths) }, paths: { _ in [] }, message: { _ in "Moved \(plural(paths.count, "item")) to the Trash" })
+        if done == nil { board.stay(paths) }
     }
 
     func extract(_ entry: DirEntry) async {

@@ -11,6 +11,10 @@ struct SandboxedWebView: NSViewRepresentable {
     let path: String
     /// Changing it reloads the page.
     var reload = 0
+    /// A preview on the board: the pointer passes through to the clipping.
+    var interactive = true
+    /// Page zoom (1 = actual size).
+    var pageZoom: CGFloat = 1
 
     static let scheme = "vulcanus-page"
 
@@ -23,7 +27,7 @@ struct SandboxedWebView: NSViewRepresentable {
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.mediaTypesRequiringUserActionForPlayback = .all
-        let view = WKWebView(frame: .zero, configuration: configuration)
+        let view = PageView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
@@ -32,6 +36,8 @@ struct SandboxedWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
+        (view as? PageView)?.passive = !interactive
+        if view.pageZoom != pageZoom { view.pageZoom = pageZoom }
         let coordinator = context.coordinator
         coordinator.handler.workspace = workspace
         let key = "\(path)#\(reload)"
@@ -48,6 +54,15 @@ struct SandboxedWebView: NSViewRepresentable {
 
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()
+    }
+
+    /// Ignores the pointer when passive, so a board preview never takes clicks, drags or scrolls.
+    final class PageView: WKWebView {
+        var passive = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            passive ? nil : super.hitTest(point)
+        }
     }
 
     @MainActor
@@ -109,65 +124,5 @@ final class PageSchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
         tasks.removeValue(forKey: ObjectIdentifier(task))?.cancel()
-    }
-}
-
-/// HTML renders on the board itself as a wide live card; double-click or the expand button opens
-/// it in the viewer. The header is the handle: the page below owns its own pointer events.
-struct HtmlCard: View {
-    let entry: DirEntry
-    let workspace: Workspace
-    let width: CGFloat
-    var fresh = false
-    var selected = false
-    var cut = false
-    var onExpand: () -> Void
-    @State private var reload = 0
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                    Text("\(Format.meta(entry)) · live preview").font(Brand.mono(11)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if fresh { NewStamp().scaleEffect(0.9) }
-                Button {
-                    reload += 1
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-                .help("Reload the page")
-                Button(action: onExpand) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                }
-                .buttonStyle(.borderless)
-                .help("Open in the viewer")
-            }
-            .foregroundStyle(Brand.ink)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Brand.ink.opacity(0.05))
-            Divider()
-            SandboxedWebView(workspace: workspace, path: entry.path, reload: reload)
-                .frame(height: BoardLayout.htmlHeight)
-        }
-        .background(Brand.paper)
-        .frame(width: width)
-        .paperBacking(variant: BoardLayout.paper(entry.name))
-        .opacity(cut ? 0.5 : 1)
-        // Subtler than small clippings: −1.9° … +1.9°.
-        .rotationEffect(.degrees(Double(Brand.hash(entry.name) % 381) / 100 - 1.9))
-        .overlay {
-            if selected {
-                RoundedRectangle(cornerRadius: 6).stroke(Brand.tint, lineWidth: 2).padding(-10)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Web page \(entry.name)")
     }
 }

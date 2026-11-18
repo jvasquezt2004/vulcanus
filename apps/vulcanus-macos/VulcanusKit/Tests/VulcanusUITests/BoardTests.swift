@@ -18,11 +18,12 @@ func entry(_ name: String, _ kind: FileKind = .text, mtime: Int64 = 0) -> DirEnt
     @Test func clippingsKeepTheirColumnAndArrivalsLandOnTop() {
         var placed: [String: Int] = [:]
         let first = BoardLayout.distribute([entry("a"), entry("b"), entry("c")], columns: 2, placed: &placed)
-        #expect(first.map { $0.map(\.name) } == [["c", "a"], ["b"]])
+        // The first arrangement reads in order: "a" top-left, "c" under it.
+        #expect(first.map { $0.map(\.name) } == [["a", "c"], ["b"]])
         let next = BoardLayout.distribute([entry("new"), entry("a"), entry("b"), entry("c")], columns: 2, placed: &placed)
         // "b" and "c"/"a" stay where they were; the arrival tops the shorter column.
         #expect(next[1].first?.name == "new")
-        #expect(next[0].map(\.name) == ["a", "c"] || next[0].map(\.name) == ["c", "a"])
+        #expect(next[0].map(\.name) == ["a", "c"])
         #expect(placed["a"] == 0 && placed["b"] == 1)
     }
 
@@ -33,11 +34,38 @@ func entry(_ name: String, _ kind: FileKind = .text, mtime: Int64 = 0) -> DirEnt
         #expect(arranged.map(\.name) == ["agent.md", "alpha", "Zeta", "new.txt", "old.txt"])
     }
 
+    @Test func strictOrdersKeepFoldersFirstExceptByDate() {
+        let items = [
+            DirEntry(name: "b.txt", path: "b.txt", kind: .text, ext: "txt", size: 50, mtimeMs: 3),
+            DirEntry(name: "A.png", path: "A.png", kind: .image, ext: "png", size: 900, mtimeMs: 1),
+            DirEntry(name: "zeta", path: "zeta", kind: .folder, ext: "", size: 0, mtimeMs: 2, children: 1),
+            DirEntry(name: "clip.mp4", path: "clip.mp4", kind: .video, ext: "mp4", size: 400, mtimeMs: 4),
+        ]
+        func order(_ sort: BoardSort) -> [String] { BoardModel.arrange(items, fresh: ["b.txt"], sort: sort).map(\.name) }
+        #expect(order(.name) == ["zeta", "A.png", "b.txt", "clip.mp4"])
+        #expect(order(.kind) == ["zeta", "A.png", "clip.mp4", "b.txt"])
+        #expect(order(.size) == ["zeta", "A.png", "clip.mp4", "b.txt"])
+        #expect(order(.date) == ["clip.mp4", "b.txt", "zeta", "A.png"])
+        // Only "as it happens" lifts the agent's new file to the top.
+        #expect(order(.live).first == "b.txt")
+    }
+
+    @Test func smallerClippingsGetMoreColumns() {
+        #expect(BoardLayout.columnCount(entries: 12, viewportWidth: 4000, density: .large) == 4)
+        #expect(BoardLayout.columnCount(entries: 12, viewportWidth: 4000, density: .small) == 8)
+        #expect(BoardLayout.columnCount(entries: 200, viewportWidth: 4000, density: .small) == 12)
+        #expect(BoardLayout.width(.video, .medium) == 170 && BoardLayout.width(.video, .small) == 112)
+    }
+
     @Test func formatsLikeTheTauriApp() {
         #expect(Format.bytes(512) == "512 B")
         #expect(Format.bytes(2048) == "2.0 KB")
         #expect(Format.bytes(245_854_309) == "234 MB")
         #expect(Format.duration(75) == "1:15")
+        #expect(Format.duration(3725) == "1:02:05")
+        let video = DirEntry(name: "talk.mp4", path: "talk.mp4", kind: .video, ext: "mp4", size: 2048, mtimeMs: 0)
+        let lines = Format.metaVariants(video, facts: MediaFacts.Facts(duration: 75))
+        #expect(lines.count == 3 && lines[0].hasPrefix("2.0 KB · 1:15 · ") && lines[1].hasPrefix("1:15 · "))
         let now = Date()
         #expect(Format.ago(now.addingTimeInterval(-5), now: now) == "just now")
         #expect(Format.ago(now.addingTimeInterval(-125), now: now) == "2m ago")

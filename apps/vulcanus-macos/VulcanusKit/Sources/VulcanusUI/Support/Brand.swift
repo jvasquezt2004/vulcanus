@@ -29,6 +29,9 @@ enum Brand {
     static let onEmber = Color(.sRGB, red: 0.0558, green: 0.0885, blue: 0.1304)
     /// The app's control tint: deep slate, lifted in dark mode so selections stay legible.
     static let tint = dynamic((0.1577, 0.2473, 0.3393), (0.483, 0.6121, 0.7376))
+    /// Text on a tint fill (the selected name's pill): near-white on the dark light-mode tint,
+    /// deep ink on the pale dark-mode tint, so it holds 4.5:1 in both.
+    static let onTint = dynamic((0.97, 0.98, 0.99), (0.06, 0.09, 0.14))
 
     /// Bodoni Moda (bundled, SIL Open Font License; optical size follows the point size): the
     /// wordmark, the board title and empty-state titles only. Never a button, label, badge or data.
@@ -181,4 +184,26 @@ extension BrandEmptyState where Actions == EmptyView {
     init(title: String, description: Text? = nil) {
         self.init(title: title, description: description) { EmptyView() }
     }
+}
+
+/// Durations of the board's motion. Debug builds can slow every one of them down
+/// (`VULCANUS_SLOW_MOTION=4`) to film or inspect a transition frame by frame.
+enum Motion {
+    #if DEBUG
+        static let scale = Double(ProcessInfo.processInfo.environment["VULCANUS_SLOW_MOTION"] ?? "") ?? 1
+    #else
+        static let scale = 1.0
+    #endif
+
+    static func s(_ seconds: Double) -> Double { seconds * scale }
+
+    #if DEBUG
+        /// `VULCANUS_REDUCE_MOTION=1` acts as if Reduce Motion were on, to check that path.
+        static let forceReduced = ProcessInfo.processInfo.environment["VULCANUS_REDUCE_MOTION"] == "1"
+    #else
+        static let forceReduced = false
+    #endif
+
+    /// The system's Reduce Motion setting (or the debug override).
+    static func reduced(_ system: Bool) -> Bool { system || forceReduced }
 }

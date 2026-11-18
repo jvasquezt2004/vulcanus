@@ -103,6 +103,12 @@ final class AppModel {
         case .success(let backend):
             phase = .ready(backend)
             settings = (try? backend.settings.load()) ?? .default
+            #if DEBUG
+                // `VULCANUS_SNAPSHOT_CWD=<dir>` shows another folder for this run only (not saved).
+                if let folder = ProcessInfo.processInfo.environment["VULCANUS_SNAPSHOT_CWD"], (try? backend.workspace.setRoot(folder)) != nil {
+                    settings.cwd = folder
+                }
+            #endif
             board.attach(backend.workspace, cwd: settings.cwd)
             refreshHistory()
             #if DEBUG
@@ -111,6 +117,41 @@ final class AppModel {
                 if let tab = ProcessInfo.processInfo.environment["VULCANUS_SNAPSHOT_SETTINGS"] {
                     settingsTab = tab == "skills" ? .skills : tab == "sandbox" ? .sandbox : .capabilities
                     snapshotSettings = true
+                }
+                // Board actions for filmstrips: `up`, `enter:<folder>`, `trash:<path>`,
+                // `move:<path>><folder>`, `select:<a>,<b>` and `write:<new file>` (grows for two seconds).
+                let actions = BoardActions(board: board, workspace: backend.workspace, cwd: settings.cwd) { _ in }
+                let root = settings.cwd
+                Snapshot.action = { [board] action in
+                    let argument = String(action.drop { $0 != ":" }.dropFirst())
+                    switch action.prefix { $0 != ":" } {
+                    case "up": if let parent = board.parent { board.enter(parent) }
+                    case "enter": board.enter(argument, from: BoardFrames.shared.center(argument))
+                    case "select": board.select(argument.split(separator: ",").map(String.init))
+                    case "trash":
+                        board.select([argument])
+                        Task { await actions.trash() }
+                    case "move":
+                        let parts = argument.split(separator: ">").map(String.init)
+                        if parts.count == 2 { Task { await actions.move([parts[0]], to: parts[1]) } }
+                    case "write":
+                        guard let root else { return }
+                        let url = URL(filePath: root).appending(path: argument)
+                        Task.detached {
+                            for line in 0..<8 {
+                                let text = "Line \(line) of a file the agent is still writing.\n"
+                                if let handle = try? FileHandle(forWritingTo: url) {
+                                    handle.seekToEndOfFile()
+                                    handle.write(Data(text.utf8))
+                                    try? handle.close()
+                                } else {
+                                    try? Data(text.utf8).write(to: url)
+                                }
+                                try? await Task.sleep(for: .milliseconds(250))
+                            }
+                        }
+                    default: break
+                    }
                 }
                 // `VULCANUS_SNAPSHOT_VIEW=<path>` opens a file of the working folder in the viewer.
                 if let view = ProcessInfo.processInfo.environment["VULCANUS_SNAPSHOT_VIEW"] {

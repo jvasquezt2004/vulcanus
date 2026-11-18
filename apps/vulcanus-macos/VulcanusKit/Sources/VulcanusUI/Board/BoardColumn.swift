@@ -7,10 +7,14 @@ import VulcanusCore
 /// surface of paper clippings with explorer behavior, a viewer, and the folder's title label.
 struct BoardColumn: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { Motion.reduced(systemReduceMotion) }
     @State private var camera = BoardCamera()
     @State private var naming: NameRequest?
     @State private var breadcrumbDrop: String?
     @State private var width: CGFloat = 800
+    /// Bottom of the floating controls, so a narrow board keeps its content below them.
+    @State private var controlsBottom: CGFloat = 0
 
     /// Narrow boards stack the controls under the title label so they never overlap.
     private var narrow: Bool { width < 640 }
@@ -39,8 +43,17 @@ struct BoardColumn: View {
                         AnyView(BoardKeyboard(board: board, camera: camera, actions: actions) { root }.environment(model))
                     }
                 )
-                .onChange(of: "\(model.settings.cwd ?? ""):\(board.path):\(board.entries.isEmpty)") {
-                    camera.fittedFor = nil
+                // A new folder starts fitted, whatever the person did with the last one: right away
+                // with Reduce Motion, otherwise once the dive into it has played.
+                .onChange(of: board.navigations) {
+                    if !reduceMotion { camera.settle(after: Motion.s(0.55)) }
+                }
+                .onChange(of: board.path) {
+                    if reduceMotion { camera.fit() }
+                }
+                // A new size or order shows the whole board again once the cards have moved.
+                .onChange(of: "\(board.density.rawValue):\(board.sort.rawValue)") {
+                    camera.settle(after: reduceMotion ? 0 : Motion.s(0.45))
                 }
             } else {
                 BoardState(board: board, hasFolder: model.settings.cwd != nil) { model.chooseWorkingFolder() }
@@ -55,8 +68,10 @@ struct BoardColumn: View {
                 .frame(maxWidth: max(240, min(560, width - 56 - (narrow ? 0 : 300))), alignment: .leading)
                 .padding(.leading, 28)
                 .padding(.top, 22)
+                // The label changes with the dive instead of cutting ahead of it.
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .timingCurve(0.2, 0.7, 0.2, 1, duration: Motion.s(0.5)), value: board.path)
             }
-            BoardControls(camera: camera, loading: board.loading, enabled: model.settings.cwd != nil) {
+            BoardControls(camera: camera, board: board, loading: board.loading, enabled: model.settings.cwd != nil) {
                 board.refresh()
             } reveal: {
                 actions.reveal(board.path)
@@ -65,17 +80,18 @@ struct BoardColumn: View {
             .padding(.leading, narrow ? 24 : 16)
             .padding(.trailing, 16)
             .padding(.top, narrow && model.settings.cwd != nil ? 132 : 16)
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named("boardColumn")).maxY }) { controlsBottom = $0 }
             VStack(spacing: 10) {
                 Spacer()
                 if !board.fresh.isEmpty && camera.userMoved && board.viewing == nil {
                     Button("\(board.fresh.count) new \(board.fresh.count == 1 ? "file" : "files") · show") {
-                        camera.fit(animated: true)
+                        camera.fit(animated: !reduceMotion)
                     }
                     .glassButton(prominent: true, tint: Brand.ember)
                     .foregroundStyle(Brand.onEmber)
                 }
                 if let toast = board.toast {
-                    ToastView(toast: toast).transition(.move(edge: .bottom).combined(with: .opacity))
+                    ToastView(toast: toast).transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .frame(maxWidth: .infinity)
@@ -95,7 +111,12 @@ struct BoardColumn: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: board.viewing?.path)
+        .coordinateSpace(.named("boardColumn"))
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        .onChange(of: narrow ? controlsBottom : 0, initial: true) { _, bottom in
+            // The controls sit under the title on a narrow board; the clippings start below both.
+            camera.topInset = max(BoardCamera.defaultTopInset, bottom + 18)
+        }
         .sheet(item: $naming) { request in NameSheet(request: request) }
         .onChange(of: board.entries.count) { camera.follow() }
     }
@@ -111,12 +132,16 @@ struct BoardColumn: View {
 
 /// HTML pages first, as wide live cards; then the masonry columns of clippings.
 struct BoardContent: View {
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { Motion.reduced(systemReduceMotion) }
     let board: BoardModel
     let workspace: Workspace
     let actions: BoardActions
     let viewportWidth: CGFloat
     @State private var memory = Placement()
     @State private var dropTarget: String?
+    /// VoiceOver focus, moved to the first item when a folder opens.
+    @AccessibilityFocusState private var focused: String?
 
     final class Placement {
         var key = ""
@@ -124,49 +149,89 @@ struct BoardContent: View {
     }
 
     var body: some View {
-        let entries = board.entries
-        let pages = entries.filter { $0.kind == .html }
-        let grid = entries.filter { $0.kind != .html }
-        let columns = BoardLayout.columnCount(entries: grid.count, viewportWidth: viewportWidth)
-        let width =
-            pages.isEmpty
-            ? BoardLayout.boardWidth(columns: columns)
-            : max(BoardLayout.boardWidth(columns: columns), min(1800, max(720, viewportWidth - 96)))
-        let placement = placement(columns)
-        VStack(alignment: .leading, spacing: 30) {
-            ForEach(pages) { entry in
-                HtmlCard(
-                    entry: entry, workspace: workspace, width: width, fresh: board.fresh.contains(entry.path),
-                    selected: board.selection.contains(entry.path), cut: isCut(entry)
-                ) { actions.open(entry) }
-                .modifier(ClippingInteraction(entry: entry, board: board, actions: actions, workspace: workspace, dropTarget: $dropTarget))
-            }
-            if !grid.isEmpty {
-                HStack(alignment: .top, spacing: BoardLayout.gap) {
-                    ForEach(Array(BoardLayout.distribute(grid, columns: columns, placed: &placement.placed).enumerated()), id: \.offset) {
-                        index, column in
-                        VStack(alignment: .leading, spacing: BoardLayout.spacing) {
-                            ForEach(column) { entry in
-                                ClippingView(
-                                    entry: entry, workspace: workspace, fresh: board.fresh.contains(entry.path),
-                                    selected: board.selection.contains(entry.path), cut: isCut(entry), dropActive: dropTarget == entry.path
-                                )
-                                .modifier(ClippingInteraction(entry: entry, board: board, actions: actions, workspace: workspace, dropTarget: $dropTarget))
-                            }
-                        }
-                        .frame(width: BoardLayout.columnWidth, alignment: .leading)
-                        .padding(.top, index % 2 == 1 ? BoardLayout.oddOffset : 0)
-                    }
-                }
+        ZStack(alignment: .topLeading) {
+            folder
+                .id(board.path)
+                .transition(FolderPassage.transition(deeper: board.passage.deeper, anchor: passageAnchor, reduceMotion: reduceMotion))
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .timingCurve(0.2, 0.7, 0.2, 1, duration: Motion.s(0.5)), value: board.path)
+        .onChange(of: board.path) { _, path in
+            // Say where we are, then put VoiceOver on the first item (after the dive has played).
+            let name = path.isEmpty ? "Working folder" : String(path.split(separator: "/").last ?? "")
+            let count = board.entries.count
+            AccessibilityNotification.Announcement("\(name), \(count) \(count == 1 ? "item" : "items")").post()
+            let first = board.entries.first?.path
+            Task {
+                try? await Task.sleep(for: .seconds(Motion.s(0.55)))
+                focused = first
             }
         }
-        .frame(width: width, alignment: .leading)
     }
 
-    /// Each clipping keeps its column while the folder and column count hold.
+    /// The passage's point on the board itself (card frames include the canvas padding).
+    private var passageAnchor: CGPoint? {
+        board.passage.anchor.map { CGPoint(x: $0.x - BoardCamera.sideInset, y: $0.y - BoardCamera.contentTop) }
+    }
+
+    private func zIndex(_ entry: DirEntry) -> Double {
+        switch board.departures[entry.path] {
+        case .into: 3
+        case .trash, .away: -1
+        case nil: 0
+        }
+    }
+
+    /// How a clipping leaves, as the action that removes it recorded.
+    private func exit(_ entry: DirEntry) -> ClippingPassage.Exit {
+        switch board.departures[entry.path] {
+        case .trash: return .fall
+        case .into(let folder):
+            guard let from = BoardFrames.shared.center(entry.path), let to = BoardFrames.shared.center(folder) else { return .fade }
+            return .fly(CGSize(width: to.x - from.x, height: to.y - from.y))
+        case .away, nil: return .fade
+        }
+    }
+
+    @ViewBuilder private var folder: some View {
+        let entries = board.entries
+        let density = board.density
+        let columns = BoardLayout.columnCount(entries: entries.count, viewportWidth: viewportWidth, density: density)
+        let placement = placement(columns)
+        if !entries.isEmpty {
+            let slots = BoardLayout.distribute(entries, columns: columns, placed: &placement.placed, density: density).enumerated()
+                .flatMap { index, column in column.map { (column: index, entry: $0) } }
+            MasonryLayout(columns: columns, density: density) {
+                ForEach(slots, id: \.entry.path) { slot in
+                    let entry = slot.entry
+                    ClippingView(
+                        entry: entry, workspace: workspace, fresh: board.fresh.contains(entry.path),
+                        selected: board.selection.contains(entry.path), cut: isCut(entry), dropActive: dropTarget == entry.path,
+                        writing: board.writing.contains(entry.path), bump: board.bumps[entry.path] ?? 0
+                    )
+                    .modifier(ClippingInteraction(entry: entry, board: board, actions: actions, workspace: workspace, dropTarget: $dropTarget))
+                    .accessibilityFocused($focused, equals: entry.path)
+                    .layoutValue(key: MasonryLayout.Column.self, value: slot.column)
+                    .transition(ClippingPassage.transition(exit(entry), reduceMotion: reduceMotion))
+                    // A card flying into a folder passes over the others; one falling or fading
+                    // goes under the neighbour sliding into its place.
+                    .zIndex(zIndex(entry))
+                }
+            }
+            .environment(\.boardDensity, density)
+            // Cards that change place, size or order glide there; arrivals and departures open
+            // and close their gap.
+            .animation(
+                reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: Motion.s(0.5), bounce: 0.12),
+                value: slots.map { "\($0.column):\($0.entry.path)" } + [density.rawValue, board.sort.rawValue])
+        }
+    }
+
+    /// "As it happens", each clipping keeps its column while the folder, size and column count hold
+    /// (a new file lands on top of a column without shoving the rest). Strict orders are laid out
+    /// fresh every time, so the order always holds.
     private func placement(_ columns: Int) -> Placement {
-        let key = "\(board.path):\(columns)"
-        if memory.key != key {
+        let key = "\(board.path):\(columns):\(board.density.rawValue):\(board.sort.rawValue)"
+        if memory.key != key || board.sort != .live {
             memory.key = key
             memory.placed = [:]
         }
@@ -186,6 +251,8 @@ struct ClippingInteraction: ViewModifier {
     let actions: BoardActions
     let workspace: Workspace
     @Binding var dropTarget: String?
+    /// Spring-loading: holding a file over a folder opens it, as in Finder.
+    @State private var springLoad: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
@@ -196,6 +263,7 @@ struct ClippingInteraction: ViewModifier {
             .simultaneousGesture(TapGesture(count: 2).onEnded { actions.open(entry) })
             .onDrag {
                 if !board.selection.contains(entry.path) { board.select([entry.path]) }
+                board.dragging = board.selectedEntries.map(\.path)
                 guard let url = try? workspace.absolute(entry.path) else { return NSItemProvider() }
                 return NSItemProvider(object: url as NSURL)
             }
@@ -210,6 +278,16 @@ struct ClippingInteraction: ViewModifier {
                 }
                 return true
             }
+            .onChange(of: dropTarget == entry.path) { _, targeted in
+                springLoad?.cancel()
+                guard targeted, entry.kind == .folder else { return }
+                springLoad = Task {
+                    try? await Task.sleep(for: .seconds(0.9))
+                    guard !Task.isCancelled, dropTarget == entry.path else { return }
+                    dropTarget = nil
+                    actions.open(entry)
+                }
+            }
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(BoardCamera.space)) }) { frame in
                 BoardFrames.shared.frames[entry.path] = frame
             }
@@ -223,11 +301,21 @@ struct ClippingInteraction: ViewModifier {
     }
 }
 
-/// Clipping frames on the board, for arrow-key navigation.
+/// Clipping frames on the board, for arrow-key navigation and for motion that starts or ends at
+/// a card. Frames of folders left behind are remembered, so coming back out zooms to the right card.
 @MainActor
 final class BoardFrames {
     static let shared = BoardFrames()
     var frames: [String: CGRect] = [:]
+    private(set) var remembered: [String: [String: CGRect]] = [:]
+
+    func remember(_ folder: String) {
+        if !frames.isEmpty { remembered[folder] = frames }
+    }
+
+    func center(_ path: String) -> CGPoint? {
+        frames[path].map { CGPoint(x: $0.midX, y: $0.midY) }
+    }
 }
 
 /// Dropped file URLs that belong to the working folder, as board paths. A dragged item that is
@@ -257,32 +345,88 @@ enum BoardDrop {
             guard path.hasPrefix(root + "/") else { return nil }
             return String(path.dropFirst(root.count + 1))
         }
+        // A drag from the board carries everything that was selected when it began; it is read once.
+        let dragging = board.dragging
+        board.dragging = []
+        if dropped.count == 1, dragging.contains(dropped[0]) { return dragging }
         if dropped.count == 1, board.selection.contains(dropped[0]) { return board.selectedEntries.map(\.path) }
         return dropped
     }
 }
 
-/// Empty board: click deselects, drag pans, right-click acts on the folder.
+/// Empty board: click deselects, drag draws a selection box (⇧ or ⌘ adds to the selection),
+/// ⌥-drag pans, right-click acts on the folder.
 struct BoardBackdrop: View {
     let camera: BoardCamera
     let board: BoardModel
     let actions: BoardActions
     @State private var last: CGPoint?
+    @State private var targeted = false
+    /// The selection box, in document coordinates, while dragging.
+    @State private var marquee: CGRect?
+    /// The selection when the box started (kept when adding with ⇧ or ⌘).
+    @State private var base: Set<String> = []
+    @State private var panning = false
+    /// Where the backdrop sits in the window, to turn the gesture's window points into its own.
+    @State private var origin: CGPoint = .zero
 
     var body: some View {
         Color.clear
             .contentShape(Rectangle())
             .onTapGesture { board.clearSelection() }
+            .overlay(alignment: .topLeading) {
+                if let marquee {
+                    Rectangle()
+                        .fill(Brand.tint.opacity(0.12))
+                        .strokeBorder(Brand.tint.opacity(0.8), lineWidth: 1)
+                        .frame(width: marquee.width, height: marquee.height)
+                        .offset(x: marquee.minX, y: marquee.minY)
+                        .allowsHitTesting(false)
+                }
+            }
             .gesture(
+                // Window coordinates: panning moves the backdrop under the pointer.
                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
                     .onChanged { value in
-                        let previous = last ?? value.startLocation
-                        camera.pan(by: CGSize(width: value.location.x - previous.x, height: value.location.y - previous.y))
-                        last = value.location
+                        if marquee == nil && last == nil {
+                            // Decided once per drag: ⌥ pans, anything else selects.
+                            panning = NSEvent.modifierFlags.contains(.option)
+                            let flags = NSEvent.modifierFlags
+                            base = flags.contains(.shift) || flags.contains(.command) ? board.selection : []
+                        }
+                        if panning {
+                            let previous = last ?? value.startLocation
+                            camera.pan(by: CGSize(width: value.location.x - previous.x, height: value.location.y - previous.y))
+                            // Panning moves the document under the pointer; track in screen terms.
+                            last = value.location
+                        } else {
+                            let start = CGPoint(x: value.startLocation.x - origin.x, y: value.startLocation.y - origin.y)
+                            let now = CGPoint(x: value.location.x - origin.x, y: value.location.y - origin.y)
+                            select(in: CGRect(from: start, to: now))
+                        }
                     }
-                    .onEnded { _ in last = nil }
+                    .onEnded { _ in
+                        last = nil
+                        marquee = nil
+                        panning = false
+                    }
             )
+            .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { origin = $0 }
             .contextMenu { FolderMenu(board: board, actions: actions) }
+            // Files dropped on empty board move into the folder on screen (the one a spring-loaded
+            // folder just opened, or back from a subfolder via Finder).
+            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+                BoardDrop.load(providers) { urls in
+                    let here = board.path
+                    let paths = BoardDrop.paths(urls, workspace: actions.workspace, board: board).filter { path in
+                        let parent = path.contains("/") ? String(path[..<path.lastIndex(of: "/")!]) : ""
+                        return parent != here && here != path && !here.hasPrefix(path + "/")
+                    }
+                    guard !paths.isEmpty else { return }
+                    Task { await actions.move(paths, to: here) }
+                }
+                return true
+            }
     }
 }
 
@@ -331,6 +475,12 @@ struct BoardKeyboard<Content: View>: View {
                 case .upArrow: if let parent = board.parent { board.enter(parent) }
                 default: return .ignored
                 }
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "123"), phases: .down) { press in
+                guard press.modifiers == .command, let density = BoardDensity.allCases.first(where: { String($0.key) == press.characters })
+                else { return .ignored }
+                board.density = density
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "+=-0"), phases: .down) { press in
@@ -382,6 +532,26 @@ struct BoardKeyboard<Content: View>: View {
             if best == nil || score < best!.score { best = (path, score) }
         }
         if let best { board.select([best.path]) }
+    }
+}
+
+extension BoardBackdrop {
+    /// Selects every clipping the box touches, on top of the selection it started from.
+    private func select(in box: CGRect) {
+        marquee = box
+        let start = camera.boardPoint(fromDocument: box.origin)
+        let end = camera.boardPoint(fromDocument: CGPoint(x: box.maxX, y: box.maxY))
+        let area = CGRect(from: start, to: end)
+        let visible = Set(board.entries.map(\.path))
+        let touched = BoardFrames.shared.frames.filter { path, frame in visible.contains(path) && frame.intersects(area) }.map(\.key)
+        let next = base.union(touched)
+        if next != board.selection { board.select(Array(next)) }
+    }
+}
+
+extension CGRect {
+    init(from a: CGPoint, to b: CGPoint) {
+        self.init(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
     }
 }
 
@@ -509,6 +679,7 @@ struct BoardTitle: View {
             Text(segments.last ?? rootName)
                 .font(Brand.display(34))
                 .lineLimit(1)
+                .contentTransition(.opacity)
             HStack(spacing: 2) {
                 if segments.isEmpty {
                     Text(Brand.displayPath(root)).lineLimit(1).truncationMode(.head).textSelection(.enabled)
@@ -553,7 +724,8 @@ struct BoardTitle: View {
 
 /// The ember pulse: something is running.
 struct WorkingDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { Motion.reduced(systemReduceMotion) }
     @State private var pulse = false
 
     var body: some View {
@@ -566,41 +738,87 @@ struct WorkingDot: View {
     }
 }
 
-/// Floating controls over the statue: glass, the specific effect it is for.
+/// Floating controls over the statue, in two glass clusters that read as one group: how the
+/// folder is arranged (refresh, order, size) and how it is viewed (zoom, fit, Finder).
 struct BoardControls: View {
     let camera: BoardCamera
+    let board: BoardModel
     let loading: Bool
     let enabled: Bool
     var refresh: () -> Void
     var reveal: () -> Void
 
     var body: some View {
-        HStack(spacing: 2) {
-            Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
-                .help("Refresh")
-                .symbolEffect(.rotate, isActive: loading)
-            Divider().frame(height: 16).padding(.horizontal, 4)
-            Button("Zoom Out", systemImage: "minus") { camera.zoom(by: 1 / 1.2) }
-                .help("Zoom out (-)")
-            Text("\(Int((camera.zoom * 100).rounded()))%")
-                .font(Brand.mono(11))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .frame(width: 40)
-            Button("Zoom In", systemImage: "plus") { camera.zoom(by: 1.2) }
-                .help("Zoom in (+)")
-            Button("Fit to Window", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { camera.fit(animated: true) }
-                .help("Fit to window (0)")
-            Divider().frame(height: 16).padding(.horizontal, 4)
-            Button("Show in Finder", systemImage: "folder", action: reveal)
-                .help("Show this folder in Finder")
+        // Side by side when there is room, stacked on a narrow board.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                arrange
+                view
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                arrange
+                view
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
         .disabled(!enabled)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .glassSurface(in: Capsule())
+        .glassGroup(spacing: 8)
+    }
+
+    /// Refresh, order and size.
+    private var arrange: some View {
+            HStack(spacing: 2) {
+                Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
+                    .help("Refresh")
+                    .symbolEffect(.rotate, isActive: loading)
+                Menu {
+                    Picker("Order", selection: Binding(get: { board.sort }, set: { board.sort = $0 })) {
+                        ForEach(BoardSort.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label("Order: \(board.sort.title)", systemImage: "arrow.up.arrow.down")
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Order: \(board.sort.title)")
+                Picker("Size", selection: Binding(get: { board.density }, set: { board.density = $0 })) {
+                    ForEach(BoardDensity.allCases) { density in
+                        Label(density.title, systemImage: density.symbol).tag(density)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("Clipping size (⌘1, ⌘2, ⌘3)")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .glassSurface(in: Capsule())
+    }
+
+    /// Zoom, fit and Finder.
+    private var view: some View {
+            HStack(spacing: 2) {
+                Button("Zoom Out", systemImage: "minus") { camera.zoom(by: 1 / 1.2) }
+                    .help("Zoom out (-)")
+                Text("\(Int((camera.zoom * 100).rounded()))%")
+                    .font(Brand.mono(11))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .frame(width: 40)
+                Button("Zoom In", systemImage: "plus") { camera.zoom(by: 1.2) }
+                    .help("Zoom in (+)")
+                Button("Fit to Window", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { camera.fit(animated: true) }
+                    .help("Fit to window (0)")
+                Divider().frame(height: 16).padding(.horizontal, 4)
+                Button("Show in Finder", systemImage: "folder", action: reveal)
+                    .help("Show this folder in Finder")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .glassSurface(in: Capsule())
     }
 }
 
