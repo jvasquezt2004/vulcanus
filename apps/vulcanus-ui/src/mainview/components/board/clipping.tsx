@@ -7,6 +7,7 @@ import { fileUrl, formatAgo, formatBytes, formatDuration } from "@/lib/files";
 import { type Density, GEOMETRY } from "@/lib/board-view";
 import { hashName } from "@/lib/paper";
 import { openPdf, renderPdfPage } from "@/lib/pdf";
+import { api } from "@/lib/rpc";
 import { cn } from "@/lib/utils";
 
 /** Videos are landscape: their card spans two columns so the whole frame shows. */
@@ -103,6 +104,7 @@ export function Clipping({ entry, base, fresh, writing = false, selected, cut, d
 			<div className={cn("clip-card", fresh && "clip-fresh")} style={{ "--r": `${tilt}deg` } as React.CSSProperties}>
 				<span aria-hidden className="clip-shade" />
 				<span aria-hidden className="forge" data-state={writing ? "writing" : fresh ? "new" : undefined} />
+				{isFolder && <FolderPeek entry={entry} base={base} />}
 				<div
 					className="card overflow-hidden"
 					data-folder={isFolder || undefined}
@@ -175,6 +177,64 @@ function KindPill({ entry, glass = false }: { entry: DirEntry; glass?: boolean }
 			{label}
 		</span>
 	);
+}
+
+/**
+ * The folder's newest three entries as small papers standing up out of its top edge, behind the
+ * card, as in a real folder. They fan when the pointer reaches for the folder and open further while
+ * a file is held over it (CSS: .peek). Re-read whenever the folder's contents change.
+ */
+function FolderPeek({ entry, base }: { entry: DirEntry; base: string }) {
+	const [ref, seen] = useInView<HTMLDivElement>();
+	const [newest, setNewest] = React.useState<DirEntry[]>([]);
+	React.useEffect(() => {
+		if (!seen || !entry.children) return setNewest([]);
+		let cancelled = false;
+		api
+			.listDir({ path: entry.path })
+			.then((listing) => !cancelled && setNewest([...listing.entries].sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 3)))
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, [seen, entry.path, entry.children, entry.mtimeMs]);
+	const tones = folderTones(newest.filter((e) => e.kind === "folder").map((e) => e.name));
+	return (
+		<div ref={ref} aria-hidden className="peek pointer-events-none absolute inset-x-0 bottom-full z-0 h-[64px] overflow-hidden">
+			{newest.map((child, i) => (
+				<span
+					key={child.path}
+					className="peek-paper absolute bottom-0 block h-[70px] w-[74px] overflow-hidden rounded-[8px] shadow-[0_1px_2px_rgb(0_0_0/0.18)]"
+					style={{ "--i": i, "--tilt": `${(hashName(child.name) % 1200) / 100 - 6}deg`, left: [112, 68, 26][i], zIndex: 3 - i, background: child.kind === "folder" ? `var(--folder-${tones.get(child.name) ?? 0})` : "var(--paper)" } as React.CSSProperties}
+				>
+					<PeekContent entry={child} base={base} />
+				</span>
+			))}
+		</div>
+	);
+}
+
+function PeekContent({ entry, base }: { entry: DirEntry; base: string }) {
+	const url = fileUrl(base, entry.path);
+	if (entry.kind === "image") return <img src={url} alt="" loading="lazy" draggable={false} className="block size-full object-cover" />;
+	if (entry.kind === "folder") return <FolderIcon className="m-1.5 size-3.5 text-[var(--on-slate)] opacity-80" />;
+	if (entry.kind === "text") return <PeekText url={url} />;
+	return <span className="m-1.5 block font-mono text-[8px] tracking-wider text-foreground/60">{entry.ext ? entry.ext.toUpperCase() : "FILE"}</span>;
+}
+
+function PeekText({ url }: { url: string }) {
+	const [text, setText] = React.useState("");
+	React.useEffect(() => {
+		let cancelled = false;
+		fetch(url, { headers: { Range: "bytes=0-399" } })
+			.then((r) => r.text())
+			.then((t) => !cancelled && setText(t.split("\n").slice(0, 8).join("\n")))
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, [url]);
+	return <span className="block p-1.5 font-mono text-[6px] leading-[1.35] whitespace-pre-wrap text-foreground/60">{text}</span>;
 }
 
 function FolderFace({ entry }: { entry: DirEntry }) {

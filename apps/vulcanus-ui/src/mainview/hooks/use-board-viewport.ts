@@ -19,7 +19,18 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * `folderKey` identifies the folder on screen; `ready` is true once its listing is laid out.
  * `onBackgroundClick` fires for a click (not a drag) on empty board.
  */
-export function useBoardViewport({ folderKey, ready, onBackgroundClick }: { folderKey: string; ready: boolean; onBackgroundClick: () => void }) {
+export function useBoardViewport({
+	folderKey,
+	ready,
+	onBackgroundClick,
+	onMarquee,
+}: {
+	folderKey: string;
+	ready: boolean;
+	onBackgroundClick: () => void;
+	/** The selection box changed (window coordinates); `additive` when Shift/Ctrl/⌘ was held. */
+	onMarquee?: (box: { x: number; y: number; w: number; h: number }, additive: boolean) => void;
+}) {
 	const viewport = React.useRef<HTMLDivElement>(null);
 	const content = React.useRef<HTMLDivElement>(null);
 	const [view, setView] = React.useState<View>({ x: 48, y: 150, z: 1 });
@@ -102,20 +113,23 @@ export function useBoardViewport({ folderKey, ready, onBackgroundClick }: { fold
 		return () => vp.removeEventListener("wheel", onWheel);
 	}, [zoomAt]);
 
-	// Dragging empty board pans it.
-	const drag = React.useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+	// Dragging empty board draws a selection box; Alt-drag or the middle button pans it.
+	const drag = React.useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean; pan: boolean; additive: boolean } | null>(null);
 	const [panning, setPanning] = React.useState(false);
+	const [marquee, setMarquee] = React.useState<{ x: number; y: number; w: number; h: number } | null>(null);
 	const endDrag = () => {
 		if (drag.current && !drag.current.moved) onBackgroundClick();
 		drag.current = null;
 		setPanning(false);
+		setMarquee(null);
 	};
 	const panHandlers = {
 		onPointerDown: (e: React.PointerEvent) => {
-			if (e.button !== 0 || (e.target as HTMLElement).closest("[data-clip],[data-no-pan]")) return;
+			if ((e.button !== 0 && e.button !== 1) || (e.target as HTMLElement).closest("[data-clip],[data-no-pan]")) return;
 			e.currentTarget.parentElement?.focus({ preventScroll: true }); // so shortcuts work after clicking the board
-			drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
-			setPanning(true);
+			const pan = e.button === 1 || e.altKey;
+			drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, pan, additive: e.shiftKey || e.ctrlKey || e.metaKey };
+			if (pan) setPanning(true);
 			e.currentTarget.setPointerCapture(e.pointerId);
 		},
 		onPointerMove: (e: React.PointerEvent) => {
@@ -124,9 +138,12 @@ export function useBoardViewport({ folderKey, ready, onBackgroundClick }: { fold
 			if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
 			if (!d.moved) {
 				d.moved = true;
-				userMoved.current = true;
+				if (d.pan) userMoved.current = true;
 			}
-			setView((v) => ({ ...v, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }));
+			if (d.pan) return setView((v) => ({ ...v, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }));
+			const box = { x: Math.min(d.x, e.clientX), y: Math.min(d.y, e.clientY), w: Math.abs(e.clientX - d.x), h: Math.abs(e.clientY - d.y) };
+			setMarquee(box);
+			onMarquee?.(box, d.additive);
 		},
 		onPointerUp: endDrag,
 		onPointerCancel: endDrag,
@@ -145,5 +162,7 @@ export function useBoardViewport({ folderKey, ready, onBackgroundClick }: { fold
 		followLayout,
 		zoomAt,
 		panHandlers,
+		/** The selection box being drawn, in window coordinates. */
+		marquee,
 	};
 }

@@ -14,6 +14,7 @@ import { useFileOps } from "@/hooks/use-file-ops";
 import { useSelection } from "@/hooks/use-selection";
 import { useToasts } from "@/hooks/use-toasts";
 import { arrange } from "@/lib/files";
+import { climbingOut, divingInto, exitCards, playFolderChange } from "@/lib/board-motion";
 import { api } from "@/lib/rpc";
 import { cn } from "@/lib/utils";
 import { BoardMenuContent } from "./board-menu";
@@ -67,21 +68,76 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 	const [viewing, setViewing] = React.useState<DirEntry | null>(null);
 
 	const toaster = useToasts();
-	const ops = useFileOps(dir, toaster);
+	const rawOps = useFileOps(dir, toaster);
+	// Every change has a visible path: moved cards fly into their folder, trashed ones fall.
+	const ops = React.useMemo(
+		() => ({
+			...rawOps,
+			move: async (paths: string[], dest: string) => {
+				const onBoard = dest !== path && entries.some((e) => e.path === dest && e.kind === "folder");
+				// The exit plays first, so the path is always seen however fast the move is.
+				const exit = exitCards(paths, onBoard ? { into: dest } : "away");
+				await exit.finished;
+				const result = await rawOps.move(paths, dest);
+				if (!result) exit.undo();
+				return result;
+			},
+			trash: async (paths: string[]) => {
+				const exit = exitCards(paths, "trash");
+				await exit.finished;
+				const result = await rawOps.trash(paths);
+				if (!result) exit.undo();
+				return result;
+			},
+		}),
+		[rawOps, entries, path],
+	);
 	const selection = useSelection(entries, folderKey);
-	const camera = useBoardViewport({ folderKey, ready: Boolean(listing && listing.path === path), onBackgroundClick: selection.clear });
+	// Drag-select: every card the box touches, on top of the selection it started from (Shift/Ctrl/⌘).
+	const marqueeBase = React.useRef<ReadonlySet<string> | null>(null);
+	const onMarquee = (box: { x: number; y: number; w: number; h: number }, additive: boolean) => {
+		if (!marqueeBase.current) marqueeBase.current = additive ? new Set(selection.selected) : new Set();
+		const touched = [...document.querySelectorAll<HTMLElement>("[data-clip]")]
+			.filter((el) => {
+				const r = el.getBoundingClientRect();
+				return r.right > box.x && r.left < box.x + box.w && r.bottom > box.y && r.top < box.y + box.h;
+			})
+			.map((el) => el.dataset.path!);
+		selection.set([...new Set([...marqueeBase.current, ...touched])]);
+	};
+	const camera = useBoardViewport({ folderKey, ready: Boolean(listing && listing.path === path), onBackgroundClick: selection.clear, onMarquee });
+	React.useEffect(() => {
+		if (!camera.marquee) marqueeBase.current = null;
+	}, [camera.marquee]);
 
 	const open = (entry: DirEntry) => {
 		dir.acknowledge(entry.path);
-		if (entry.kind === "folder") dir.enter(entry.path);
-		else setViewing(entry);
+		if (entry.kind === "folder") {
+			divingInto(entry.path, camera.content.current, camera.view.z);
+			dir.enter(entry.path);
+		} else setViewing(entry);
 	};
+	const enter = (target: string) => {
+		if (target === path) return;
+		if (target.startsWith(path ? `${path}/` : "")) divingInto(target, camera.content.current, camera.view.z);
+		else climbingOut();
+		dir.enter(target);
+	};
+	// The new folder's board grows out of the card it was opened from (or settles back out).
+	const shownFolder = React.useRef(folderKey);
+	React.useLayoutEffect(() => {
+		if (!listing || listing.path !== path || shownFolder.current === folderKey) return;
+		shownFolder.current = folderKey;
+		playFolderChange(camera.content.current);
+	}, [listing, path, folderKey, camera.content]);
 	const { actions, selected, clipboard, dialog, closeDialog } = useBoardActions({ dir, cwd, entries, selection, ops, toaster, open });
 
 	const dragMove = useDragMove({
 		selected: selection.selected,
 		onGrab: (entry) => selection.set([entry.path]),
 		onDrop: (paths, dest) => void ops.move(paths, dest),
+		onSpring: (folder) => open(entries.find((e) => e.path === folder) ?? ({ path: folder, kind: "folder" } as DirEntry)),
+		here: () => path,
 	});
 
 	// Columns follow the panel width; each clipping keeps its column while the count holds.
@@ -136,7 +192,7 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 				selection.set([next.dataset.path!]);
 				next.querySelector("button")?.focus({ preventScroll: true });
 			});
-		else if ((e.key === "Backspace" || (e.altKey && e.key === "ArrowLeft")) && path) act(() => dir.enter(parentOf(path)));
+		else if ((e.key === "Backspace" || (e.altKey && e.key === "ArrowLeft")) && path) act(() => enter(parentOf(path)));
 		else if (!mod && (e.key === "+" || e.key === "=")) camera.zoomAt(1.2);
 		else if (!mod && e.key === "-") camera.zoomAt(1 / 1.2);
 		else if (!mod && e.key === "0") camera.fit();
@@ -165,7 +221,8 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 				ref={camera.viewport}
 				onContextMenu={onContextMenu}
 				{...camera.panHandlers}
-				className={cn("absolute inset-0 touch-none", camera.panning ? "cursor-grabbing" : "cursor-grab")}
+				data-board-surface
+				className={cn("absolute inset-0 touch-none", camera.panning && "cursor-grabbing")}
 			>
 				<div ref={camera.content} className="absolute top-0 left-0 origin-top-left" style={{ width: contentWidth, transform: `translate(${camera.view.x}px, ${camera.view.y}px) scale(${camera.view.z})` }}>
 					{base && cwd && listing && entries.length > 0 && (
@@ -200,7 +257,15 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 			<BoardMenuContent target={menuTarget} selection={selected} hasClipboard={clipboard !== null} folders={entries.filter((e) => e.kind === "folder")} path={path} actions={actions} />
 			</ContextMenu>
 
-			<BoardHeader path={path} cwd={cwd} title={title} busy={busy} dropTarget={dragMove.target} onEnter={dir.enter} />
+			{camera.marquee && (
+				<div
+					aria-hidden
+					className="pointer-events-none fixed z-20 rounded-[4px] border border-tint/80 bg-tint/12"
+					style={{ left: camera.marquee.x, top: camera.marquee.y, width: camera.marquee.w, height: camera.marquee.h }}
+				/>
+			)}
+
+			<BoardHeader path={path} cwd={cwd} title={title} busy={busy} dropTarget={dragMove.target} onEnter={enter} />
 
 			<div data-no-pan className="glass absolute top-4 right-4 z-10 flex items-center gap-0.5 rounded-full px-1.5 py-1">
 				<Tip label="Refresh">
