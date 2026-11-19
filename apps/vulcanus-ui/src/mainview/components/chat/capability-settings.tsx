@@ -1,6 +1,7 @@
 import * as React from "react";
+import { SectionHeader } from "./section-header";
 import { errorMessage } from "../../../shared/errors";
-import { Settings2Icon } from "lucide-react";
+import { PlugZapIcon, Settings2Icon, TriangleAlertIcon } from "lucide-react";
 import type { Capability, SandboxStatus, SkillCatalog } from "../../../shared/harness";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -76,17 +77,18 @@ export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, 
 				</TooltipTrigger>
 				<TooltipContent>Capabilities and skills</TooltipContent>
 			</Tooltip>
-			<DialogContent className="flex max-h-[min(80vh,42rem)] flex-col sm:max-w-xl">
+			<DialogContent className="flex max-h-[min(84vh,46rem)] flex-col rounded-[26px] border-0 bg-paper sm:max-w-2xl">
 				<DialogHeader>
-					<DialogTitle>Capabilities and skills</DialogTitle>
+					<DialogTitle className="font-display text-[1.6rem] leading-tight">Capabilities and skills</DialogTitle>
 					<DialogDescription>Changes apply on the next turn. Changing skills or CLI capabilities starts a fresh harness session; changing MCP capabilities does so for Codex. Previous messages stay visible, but the new session starts without earlier conversation context.</DialogDescription>
 				</DialogHeader>
-				<div className="min-h-0 overflow-y-auto">
+				<div className="-mx-2 min-h-0 space-y-4 overflow-y-auto px-2 pb-1">
 					{open && <SandboxRuntime external={sandbox} onBusyChange={setRuntimeBusy} onStatus={onSandboxStatus} onReady={async () => {
 						setRevision((value) => value + 1);
 						await onRuntimeReady();
 					}} />}
-					<h2 className="pt-5 text-sm font-medium">Capabilities</h2>
+					<section className="settings-group">
+					<SectionHeader icon={<PlugZapIcon />} title="Capabilities" summary="The tools the agent can use in every chat: MCP servers and command-line tools found on this computer." />
 					{loading ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading capabilities…</p> : (
 						<>
 							{error && <p role="alert" className="py-2 text-sm text-destructive">{error}</p>}
@@ -96,6 +98,7 @@ export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, 
 							</div>
 						</>
 					)}
+					</section>
 					<SkillLibrary catalog={skillCatalog} loading={loading} disabled={saving || runtimeBusy} onToggle={(skill, value) => void save(skill, value, "skill")} onRefresh={() => setRevision((value) => value + 1)} onBusyChange={setSkillBusy} />
 				</div>
 				<div className="flex items-center justify-between gap-3 border-t pt-3">
@@ -112,9 +115,9 @@ function CapabilityRow({ capability, saving, onChange }: { capability: Capabilit
 	return (
 		<div className="flex items-start justify-between gap-4 py-4">
 			<div className="min-w-0 space-y-1">
-				<label htmlFor={id} className="text-sm font-medium">{capability.name}{capability.kind && <span className="ml-2 text-xs font-normal text-muted-foreground">{capability.kind.toUpperCase()}</span>}</label>
+				<label htmlFor={id} className="flex items-center gap-2 text-sm font-medium">{capability.name}{capability.kind && <span className="rounded-full bg-foreground/[0.06] px-[7px] py-[3px] font-mono text-[9.5px] leading-none font-medium tracking-[0.09em] text-muted-foreground">{capability.kind.toUpperCase()}</span>}</label>
 				<p id={`${id}-description`} className="text-sm text-muted-foreground">{capability.description}</p>
-				{!capability.available && <p id={`${id}-reason`} className="text-sm text-muted-foreground">Unavailable{capability.reason ? `: ${capability.reason}` : "."}</p>}
+				{!capability.available && <p id={`${id}-reason`} className="flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400"><TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />Unavailable{capability.reason ? `: ${capability.reason}` : "."}</p>}
 			</div>
 			<Switch id={id} checked={capability.enabled} disabled={!capability.available || saving} aria-describedby={`${id}-description${!capability.available ? ` ${id}-reason` : ""}`} onCheckedChange={onChange} />
 		</div>

@@ -20,45 +20,68 @@ struct ViewerView: View {
         onStep(siblings[(index + delta + siblings.count) % siblings.count])
     }
 
+    @State private var facts: MediaFacts.Facts?
+
+    /// Folder · size · length or pages, as on the board card.
+    private var detail: String {
+        var parts: [String] = []
+        if entry.path.contains("/") { parts.append(String(entry.path[..<entry.path.lastIndex(of: "/")!])) }
+        parts.append(Format.bytes(entry.size))
+        if let seconds = facts?.duration { parts.append(Format.duration(seconds)) }
+        if let pages = facts?.pages, pages > 0 { parts.append("\(pages) \(pages == 1 ? "page" : "pages")") }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
+                KindTab(entry: entry)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.name).font(.headline).lineLimit(1).truncationMode(.middle)
-                    Text((entry.path.contains("/") ? String(entry.path[..<entry.path.lastIndex(of: "/")!]) + " · " : "") + Format.bytes(entry.size))
-                        .font(Brand.mono(11)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(entry.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(detail).font(Brand.mono(11)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .help(entry.path)
-                Spacer()
-                if siblings.count > 1 {
-                    ControlGroup {
+                Spacer(minLength: 12)
+                // The viewer's controls as one glass group, as on the board.
+                HStack(spacing: 2) {
+                    if siblings.count > 1 {
                         Button { step(-1) } label: { Label("Previous File", systemImage: "chevron.left") }
+                            .help("Previous file (←)")
+                        Text("\(index + 1) of \(siblings.count)").font(Brand.mono(11)).foregroundStyle(.secondary).monospacedDigit()
+                            .padding(.horizontal, 4)
                         Button { step(1) } label: { Label("Next File", systemImage: "chevron.right") }
+                            .help("Next file (→)")
+                        Divider().frame(height: 16).padding(.horizontal, 4)
                     }
-                    .fixedSize()
-                    Text("\(index + 1) of \(siblings.count)").font(Brand.mono(11)).foregroundStyle(.secondary).monospacedDigit()
+                    Button("Open With Default App", systemImage: "arrow.up.forward.app", action: onOpenWith)
+                        .help("Open with the default app")
+                    Button("Close", systemImage: "xmark", action: onClose)
+                        .keyboardShortcut(.cancelAction)
+                        .help("Close (Esc)")
                 }
-                Button("Open With Default App", systemImage: "arrow.up.forward.app", action: onOpenWith)
-                    .labelStyle(.iconOnly)
-                    .help("Open with the default app")
-                Button("Close", systemImage: "xmark", action: onClose)
-                    .labelStyle(.iconOnly)
-                    .keyboardShortcut(.cancelAction)
-                    .help("Close (Esc)")
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .glassSurface(in: Capsule())
             }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            Divider()
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
             ViewerContent(entry: entry, workspace: workspace, onOpenWith: onOpenWith)
                 .id(entry.path)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Brand.desk.opacity(0.55))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding([.horizontal, .bottom], 8)
         }
-        .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.separator, lineWidth: 0.5))
-        .shadow(color: Color(.sRGB, red: 0.03, green: 0.06, blue: 0.15, opacity: 0.45), radius: 30, y: 20)
-        .padding(14)
+        // A panel of the studio: warm ivory, softly rounded, lifted over the board.
+        .background(Brand.paper, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .shadow(color: Brand.shadow.opacity(0.12), radius: 2, y: 1)
+        .shadow(color: Brand.shadow.opacity(0.28), radius: 36, y: 22)
+        .padding(16)
+        .task(id: "\(entry.path):\(entry.mtimeMs)") {
+            facts = entry.kind == .audio || entry.kind == .video || entry.kind == .pdf ? await MediaFacts.shared.facts(for: entry, in: workspace) : nil
+        }
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(.leftArrow) { step(-1); return .handled }
@@ -177,7 +200,7 @@ struct PDFViewer: NSViewRepresentable {
     func updateNSView(_ view: PDFView, context: Context) {}
 }
 
-/// Audio on a paper card: slate play button, seek bar, time and speed.
+/// A recording: its real waveform large (click it to seek), a slate play disc, the time and the speed.
 struct AudioCard: View {
     let entry: DirEntry
     let workspace: Workspace
@@ -187,49 +210,48 @@ struct AudioCard: View {
     private var current: Bool { playback.path == entry.path }
 
     var body: some View {
-        HStack(spacing: 16) {
-            Button {
-                if let url = try? workspace.fileURL(entry.path) { playback.toggle(entry.path, url: url) }
-            } label: {
-                Image(systemName: current && playback.playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(Brand.onSlate)
-                    .frame(width: 56, height: 56)
-                    .background(Brand.slateDeep, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.space, modifiers: [.option])
-            .accessibilityLabel(current && playback.playing ? "Pause" : "Play")
-            VStack(alignment: .leading, spacing: 6) {
-                Slider(
-                    value: Binding(get: { current ? playback.time : 0 }, set: { playback.seek(to: $0) }),
-                    in: 0...max(current ? playback.duration : 0, 0.1)
-                )
-                .tint(Brand.slateDeep)
-                .disabled(!current)
-                .accessibilityLabel("Seek")
-                HStack {
-                    Text("\(Format.duration(current ? playback.time : 0)) / \(Format.duration(current ? playback.duration : 0))")
-                        .font(Brand.mono(12)).foregroundStyle(.secondary).monospacedDigit()
-                    Spacer()
-                    Button("\(playback.rate.formatted())×") {
-                        let index = Self.speeds.firstIndex(of: playback.rate) ?? 0
-                        playback.rate = Self.speeds[(index + 1) % Self.speeds.count]
+        VStack(spacing: 22) {
+            Waveform(entry: entry, workspace: workspace)
+                .frame(height: 96)
+                .contentShape(Rectangle())
+                .gesture(
+                    SpatialTapGesture().onEnded { tap in
+                        // The bars span the view's width; seek to the tapped point.
+                        guard current, playback.duration > 0 else { return }
+                        playback.seek(to: playback.duration * min(max(tap.location.x / 520, 0), 1))
                     }
-                    .font(Brand.mono(12))
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityLabel("Playback speed \(playback.rate.formatted())×, change")
+                )
+                .frame(width: 520)
+                .accessibilityLabel("Waveform")
+            HStack(spacing: 18) {
+                Text(Format.duration(current ? playback.time : 0))
+                    .font(Brand.mono(13)).foregroundStyle(.secondary).monospacedDigit().frame(width: 64, alignment: .trailing)
+                Button {
+                    if let url = try? workspace.fileURL(entry.path) { playback.toggle(entry.path, url: url) }
+                } label: {
+                    Image(systemName: current && playback.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(Brand.onTint)
+                        .frame(width: 60, height: 60)
+                        .background(Brand.tint, in: Circle())
                 }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.space, modifiers: [.option])
+                .accessibilityLabel(current && playback.playing ? "Pause" : "Play")
+                Text(Format.duration(current ? playback.duration : 0))
+                    .font(Brand.mono(13)).foregroundStyle(.secondary).monospacedDigit().frame(width: 64, alignment: .leading)
             }
+            Button("\(playback.rate.formatted())×") {
+                let index = Self.speeds.firstIndex(of: playback.rate) ?? 0
+                playback.rate = Self.speeds[(index + 1) % Self.speeds.count]
+            }
+            .font(Brand.mono(12))
+            .glassButton()
+            .controlSize(.small)
+            .accessibilityLabel("Playback speed \(playback.rate.formatted())×, change")
         }
         .foregroundStyle(Brand.ink)
-        .padding(.horizontal, 32)
-        .padding(.vertical, 36)
-        .frame(maxWidth: 460)
-        .cardBacking(radius: 28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Brand.slate.opacity(0.15))
         .onAppear {
             if let url = try? workspace.fileURL(entry.path), !current { playback.toggle(entry.path, url: url) }
         }
@@ -273,7 +295,14 @@ struct TextViewer: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 44)
+            .padding(.vertical, 36)
+            .frame(maxWidth: 720, alignment: .leading)
+            // The page itself, on the studio canvas.
+            .background(Brand.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: Brand.shadow.opacity(0.08), radius: 1, y: 1)
+            .shadow(color: Brand.shadow.opacity(0.1), radius: 14, y: 6)
+            .padding(24)
             .frame(maxWidth: .infinity)
         }
         .task {

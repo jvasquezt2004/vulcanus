@@ -507,3 +507,10 @@
 @media (prefers-reduced-motion: reduce) {
   .peek-paper { transition: none; }
 }
+
+/* Settings groups: soft panels on the dialog's ivory, as grouped forms are on macOS. */
+.settings-group {
+  border-radius: 18px;
+  background: color-mix(in oklch, var(--desk) 40%, transparent);
+  padding: 16px 18px;
+}

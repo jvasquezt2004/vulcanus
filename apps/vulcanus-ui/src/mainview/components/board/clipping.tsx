@@ -170,7 +170,7 @@ function middle(name: string, max = 52): string {
 	return `${name.slice(0, keep)}…${name.slice(-keep)}`;
 }
 
-function KindPill({ entry, glass = false }: { entry: DirEntry; glass?: boolean }) {
+export function KindPill({ entry, glass = false }: { entry: DirEntry; glass?: boolean }) {
 	const label = entry.ext ? entry.ext.toUpperCase().slice(0, 5) : entry.kind === "archive" ? "ZIP" : "FILE";
 	return (
 		<span aria-hidden className={cn("kind-pill shrink-0 rounded-full px-[7px] py-[3px] font-mono text-[9.5px] leading-none font-medium tracking-[0.09em] text-foreground/80", glass ? "glass-veil" : "bg-paper/90 ring-[0.5px] ring-foreground/10")}>
@@ -535,7 +535,7 @@ function AudioFace({ entry, url, writing, selected }: { entry: DirEntry; url: st
 const peaksCache = new Map<string, number[]>();
 
 /** 40 peaks of the recording, decoded once per file (files over 30 MB keep a flat line). */
-function Waveform({ url, progress }: { url: string; progress: number }) {
+export function Waveform({ url, progress }: { url: string; progress: number }) {
 	const [ref, seen] = useInView<HTMLDivElement>();
 	const [peaks, setPeaks] = React.useState<number[]>(() => peaksCache.get(url) ?? []);
 

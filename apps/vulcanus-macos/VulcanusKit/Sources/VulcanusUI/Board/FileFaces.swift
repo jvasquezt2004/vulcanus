@@ -238,7 +238,7 @@ private struct AudioButton: View {
 }
 
 /// The recording's real waveform (peaks read once from the file), the played part in ember.
-private struct Waveform: View {
+struct Waveform: View {
     let entry: DirEntry
     let workspace: Workspace
     @State private var peaks: [Float] = []

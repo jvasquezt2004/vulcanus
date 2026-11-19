@@ -24,7 +24,7 @@ struct SettingsView: View {
                 .tabItem { Label("Sandbox", systemImage: "shippingbox") }
                 .tag(SettingsTab.sandbox)
         }
-        .frame(width: 640, height: 560)
+        .frame(width: 660, height: 600)
         .tint(Brand.tint)
         .overlay(alignment: .bottom) {
             if let error = model.settingsError {
@@ -37,6 +37,44 @@ struct SettingsView: View {
                     .onTapGesture { model.settingsError = nil }
             }
         }
+    }
+}
+
+/// The top of a pane: its icon on a tinted tile, its name in the display face and what it is for.
+private struct PaneHeader: View {
+    let symbol: String
+    let title: String
+    let summary: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(Brand.onTint)
+                .frame(width: 44, height: 44)
+                .background(Brand.tint, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(Brand.display(22))
+                Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A capability's kind (MCP, CLI) as the board's mono pill.
+private struct KindPill: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+            .tracking(0.9)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Brand.ink.opacity(0.06), in: Capsule())
     }
 }
 
@@ -60,6 +98,9 @@ struct CapabilitiesPane: View {
     var body: some View {
         Form {
             Section {
+                PaneHeader(
+                    symbol: "powerplug", title: "Capabilities",
+                    summary: "The tools the agent can use in every chat: MCP servers and command-line tools found on this Mac.")
                 ApplyNote()
             }
             Section {
@@ -72,19 +113,12 @@ struct CapabilitiesPane: View {
                     Toggle(isOn: Binding(get: { capability.enabled }, set: { model.setCapability(capability, enabled: $0) })) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
-                                Text(capability.name)
-                                if let kind = capability.kind {
-                                    Text(kind.rawValue.uppercased())
-                                        .font(Brand.mono(10))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .overlay(Capsule().stroke(.separator))
-                                }
+                                Text(capability.name).fontWeight(.medium)
+                                if let kind = capability.kind { KindPill(text: kind.rawValue.uppercased()) }
                             }
                             Text(capability.description).font(.callout).foregroundStyle(.secondary)
                             if !capability.available {
-                                Text("Unavailable\(capability.reason.map { ": \($0)" } ?? ".")")
+                                Label("Unavailable\(capability.reason.map { ": \($0)" } ?? ".")", systemImage: "exclamationmark.triangle.fill")
                                     .font(.callout)
                                     .foregroundStyle(.orange)
                                     .textSelection(.enabled)
@@ -131,8 +165,9 @@ struct SkillsPane: View {
     var body: some View {
         Form {
             Section {
-                Text("Enabled skills are available for the agent to use automatically, only through Vulcanus.")
-                    .font(.callout).foregroundStyle(.secondary)
+                PaneHeader(
+                    symbol: "book.pages", title: "Skills",
+                    summary: "Repeatable tasks written down for the agent. Enabled skills are used automatically, only through Vulcanus.")
                 ApplyNote()
             }
             Section {
@@ -147,7 +182,7 @@ struct SkillsPane: View {
                 ForEach(model.skills.skills) { skill in
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(skill.name)
+                            Text(skill.name).fontWeight(.medium)
                             Text(skill.description.isEmpty ? (skill.reason ?? "") : skill.description)
                                 .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                             if !skill.available {
@@ -388,11 +423,19 @@ struct SandboxPane: View {
 
     var body: some View {
         Form {
-            Section("macOS sandbox") {
+            Section {
+                PaneHeader(
+                    symbol: "shippingbox", title: "Sandbox",
+                    summary: "Agents run inside macOS's built-in sandbox, with a private Python and their own sign-ins.")
+            }
+            Section("Status") {
                 Label {
-                    Text(summary)
+                    Text(summary).fontWeight(.medium)
                 } icon: {
-                    if busy {
+                    if preparing {
+                        // Working: the forge light's pulse, as everywhere else in the app.
+                        WorkingDot().frame(width: 16)
+                    } else if busy {
                         ProgressView().controlSize(.small)
                     } else {
                         Image(systemName: status?.ready == true ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
@@ -437,7 +480,7 @@ struct SandboxPane: View {
                         if let command = status?.loginCommands?[harness.rawValue] {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
-                                    Text(harness.displayName)
+                                    Text(harness.displayName).fontWeight(.medium)
                                     Spacer()
                                     Button(copied == harness.rawValue ? "Copied" : "Copy Command") {
                                         NSPasteboard.general.clearContents()
@@ -446,12 +489,14 @@ struct SandboxPane: View {
                                     }
                                     Button("Sign In in Terminal") { model.signIn(with: command, harness: harness.rawValue) }
                                 }
-                                Text(command)
+                                // Shown with the home folder as ~ (the copied command stays complete).
+                                Text(Brand.displayPath(command.replacingOccurrences(of: "'", with: "")))
                                     .font(Brand.mono(11))
                                     .foregroundStyle(.secondary)
                                     .textSelection(.enabled)
-                                    .lineLimit(2)
-                                    .truncationMode(.middle)
+                                    .lineLimit(1)
+                                    .truncationMode(.head)
+                                    .help(command)
                             }
                         }
                     }

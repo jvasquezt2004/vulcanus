@@ -86,10 +86,10 @@ export function SkillLibrary({ catalog, loading, disabled, onToggle, onRefresh, 
 	};
 
 	return (
-		<section aria-labelledby={titleId} className="space-y-3 pt-5">
+		<section aria-labelledby={titleId} className="settings-group space-y-3">
 			{view.kind !== "list" && <Button variant="ghost" size="sm" disabled={busy} onClick={() => show({ kind: "list" })}><ArrowLeftIcon /> All skills</Button>}
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<h2 id={titleId} ref={heading} tabIndex={-1} className="min-w-0 break-all text-sm font-medium outline-none">{view.kind === "create" ? "Create a skill" : view.kind === "detail" ? (detail?.skill.name ?? view.id) : "Skills"}</h2>
+				<h2 id={titleId} ref={heading} tabIndex={-1} className="font-display min-w-0 break-all text-[1.15rem] leading-tight outline-none">{view.kind === "create" ? "Create a skill" : view.kind === "detail" ? (detail?.skill.name ?? view.id) : "Skills"}</h2>
 				{view.kind === "list" && <div className="flex flex-wrap gap-2">
 					<Button variant="outline" size="sm" disabled={loading || disabled || busy} onClick={() => void importFolder()}><FolderInputIcon /> {busy ? "Importing…" : "Import folder"}</Button>
 					<Button variant="outline" size="sm" disabled={loading || disabled || busy} onClick={() => show({ kind: "create" })}><PlusIcon /> Create skill</Button>
