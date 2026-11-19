@@ -18,9 +18,23 @@ final class BoardModel {
     /// The viewer's file, if open.
     var viewing: DirEntry?
     /// Explorer selection, in no particular order.
-    var selection: Set<String> = []
+    var selection: Set<String> = [] {
+        didSet { if selection != oldValue { selectionSent = false } }
+    }
+    /// The selection was attached to a message already: it is not attached again until it changes.
+    var selectionSent = false
+
+    /// What the next message carries as context: the selected files, in board order, unless they
+    /// were just sent.
+    var contextEntries: [DirEntry] { selectionSent ? [] : selectedEntries }
     /// Anchor for shift-extended selection.
     var anchor: String?
+    /// Cards the person placed by hand on this folder's board (card origin, in the masonry's own
+    /// coordinates). Purely visual: files do not move. Remembered per folder on this Mac.
+    private(set) var positions: [String: CGPoint] = [:]
+    /// The card a drag was started on, so a multi-card drag keeps the cards' arrangement.
+    var dragAnchor: String?
+
     /// What is being dragged: the selection when the drag began (it survives opening a folder
     /// mid-drag, which clears the selection).
     var dragging: [String] = []
@@ -73,11 +87,17 @@ final class BoardModel {
 
     /// How much each clipping shows; remembered on this Mac.
     var density: BoardDensity = BoardDensity(rawValue: UserDefaults.standard.string(forKey: "board.density") ?? "") ?? .large {
-        didSet { UserDefaults.standard.set(density.rawValue, forKey: "board.density") }
+        didSet {
+            UserDefaults.standard.set(density.rawValue, forKey: "board.density")
+            if density != oldValue { tidyUp() }
+        }
     }
     /// How the folder is ordered; remembered on this Mac.
     var sort: BoardSort = BoardSort(rawValue: UserDefaults.standard.string(forKey: "board.sort") ?? "") ?? .live {
-        didSet { UserDefaults.standard.set(sort.rawValue, forKey: "board.sort") }
+        didSet {
+            UserDefaults.standard.set(sort.rawValue, forKey: "board.sort")
+            if sort != oldValue { tidyUp() }
+        }
     }
 
     /// Entries arranged for the board, in the chosen order.
@@ -220,6 +240,13 @@ final class BoardModel {
                 if target != path {
                     BoardFrames.shared.frames = [:]
                     path = target
+                    loadPositions()
+                }
+                // Hand placements of files that are gone are forgotten.
+                let present = Set(next.entries.map(\.path))
+                if positions.keys.contains(where: { !present.contains($0) }) {
+                    positions = positions.filter { present.contains($0.key) }
+                    savePositions()
                 }
                 listing = next
                 error = nil
@@ -269,6 +296,42 @@ final class BoardModel {
             for path in gone where self.listing?.entries.contains(where: { $0.path == path }) != true { self.departures[path] = nil }
         }
     }
+
+    // MARK: - Hand placement
+
+    private var positionsKey: String { "board.positions:\(cwd ?? ""):\(path)" }
+
+    private func loadPositions() {
+        guard let stored = UserDefaults.standard.dictionary(forKey: positionsKey) as? [String: [Double]] else {
+            positions = [:]
+            return
+        }
+        positions = stored.compactMapValues { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil }
+    }
+
+    private func savePositions() {
+        if positions.isEmpty {
+            UserDefaults.standard.removeObject(forKey: positionsKey)
+        } else {
+            UserDefaults.standard.set(positions.mapValues { [Double($0.x), Double($0.y)] }, forKey: positionsKey)
+        }
+    }
+
+    /// Places cards by hand (their new origins, in the masonry's coordinates).
+    func place(_ origins: [String: CGPoint]) {
+        guard !origins.isEmpty else { return }
+        positions.merge(origins.mapValues { CGPoint(x: max(0, $0.x), y: max(0, $0.y)) }) { _, new in new }
+        savePositions()
+    }
+
+    /// Back to the automatic layout.
+    func tidyUp() {
+        guard !positions.isEmpty else { return }
+        positions = [:]
+        savePositions()
+    }
+
+    var hasHandPlacement: Bool { !positions.isEmpty }
 
     /// Records how entries are about to leave, so each goes the way the person sent it.
     func depart(_ paths: [String], as departure: Departure) {

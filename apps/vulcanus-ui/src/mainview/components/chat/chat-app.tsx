@@ -2,7 +2,8 @@ import * as React from "react";
 import { useChat } from "@ai-sdk/react";
 import type { UIMessage } from "ai";
 import { FolderOpenIcon } from "lucide-react";
-import { Board } from "@/components/board/board";
+import { Board, type BoardSelectionHandle } from "@/components/board/board";
+import { composeSelected } from "../../../shared/selected-files";
 import { CapabilitiesProvider } from "@/lib/capabilities";
 import { Button } from "@/components/ui/button";
 import { EmptyContent } from "@/components/ui/empty";
@@ -31,6 +32,19 @@ export function ChatApp() {
 	// The chat on screen. `messages` seeds `useChat` when the id changes (a reopened chat).
 	const [chat, setChat] = React.useState<{ id: string; messages: UIMessage[] }>(() => ({ id: crypto.randomUUID(), messages: [] }));
 	const [draft, setDraft] = React.useState("");
+	// The files selected on the board ride along with the next message; once sent, not again
+	// until the selection changes.
+	const [selected, setSelected] = React.useState<string[]>([]);
+	const [selectionSent, setSelectionSent] = React.useState(false);
+	const boardSelection = React.useRef<BoardSelectionHandle | null>(null);
+	const onSelectionChange = React.useCallback((paths: string[]) => {
+		setSelected((prev) => {
+			if (prev.length === paths.length && prev.every((p, i) => p === paths[i])) return prev;
+			setSelectionSent(false);
+			return paths;
+		});
+	}, []);
+	const attached = selectionSent ? [] : selected;
 
 	// The transport outlives renders; it reads the current selection when a turn starts.
 	const config = React.useRef<RunConfig>({ harness: settings.harness, cwd: settings.cwd });
@@ -151,15 +165,19 @@ export function ChatApp() {
 							onSelectModel={selectModel}
 							hasMessages={messages.length > 0}
 							disabledReason={disabledReason}
+							attached={attached}
+							onDetach={(path) => boardSelection.current?.deselect(path)}
+							onDetachAll={() => setSelectionSent(true)}
 							onSubmit={() => {
 								const text = draft.trim();
 								setDraft("");
-								void sendMessage({ text });
+								if (attached.length) setSelectionSent(true);
+								void sendMessage({ text: composeSelected(text, attached) });
 							}}
 						/>
 					</section>
 					<section className={`relative min-h-0 min-w-0 ${showBoard ? "" : "max-[899px]:hidden"}`}>
-						<Board dir={dir} cwd={settings.cwd} busy={busy} onPickFolder={pickFolder} />
+						<Board dir={dir} cwd={settings.cwd} busy={busy} onPickFolder={pickFolder} onSelectionChange={onSelectionChange} selectionHandle={boardSelection} />
 						<Button variant="secondary" size="sm" className="absolute bottom-4 left-4 z-30 min-[900px]:hidden" onClick={() => setShowBoard(false)}>
 							Back to chat
 						</Button>

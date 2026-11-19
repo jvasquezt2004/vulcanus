@@ -1,5 +1,6 @@
 import * as React from "react";
-import { ArrowUpIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, PaperclipIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
+import { FileChips } from "./file-chips";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { HarnessState } from "@/hooks/use-harness";
@@ -105,6 +106,9 @@ export function Composer({
 	hasMessages,
 	busy,
 	disabledReason,
+	attached = [],
+	onDetach,
+	onDetachAll,
 }: {
 	harness: HarnessState;
 	value: string;
@@ -117,6 +121,10 @@ export function Composer({
 	busy: boolean;
 	/** Why sending is blocked (shown as the placeholder), or undefined when it can proceed. */
 	disabledReason?: string;
+	/** Files selected on the board, attached to the next message. */
+	attached?: readonly string[];
+	onDetach?: (path: string) => void;
+	onDetachAll?: () => void;
 }) {
 	const loading = harness.catalogs[harness.settings.harness].status === "loading" && !harness.model;
 	const canSend = value.trim().length > 0 && !busy && !disabledReason && !loading;
@@ -132,10 +140,20 @@ export function Composer({
 			{/* While the agent works, the composer sits on the forge light, as the file it writes does. */}
 			<span aria-hidden className="forge" data-state={busy ? "writing" : undefined} style={{ "--card-radius": "22px", inset: "6px 20px 14px" } as React.CSSProperties} />
 			<InputGroup className="glass relative rounded-[22px] border-0">
+				{attached.length > 0 && (
+					// The files selected on the board ride along with the next message.
+					<InputGroupAddon align="block-start" className="flex items-start gap-2 pb-0">
+						<PaperclipIcon aria-hidden className="mt-1 size-3 shrink-0 text-muted-foreground" />
+						<FileChips paths={attached} onRemove={onDetach} />
+						<button type="button" onClick={onDetachAll} className="ml-auto shrink-0 pt-0.5 text-[11px] text-muted-foreground hover:text-foreground" title="Send without the selected files">
+							Don't attach
+						</button>
+					</InputGroupAddon>
+				)}
 				<InputGroupTextarea
 					value={value}
 					onChange={(event) => onChange(event.target.value)}
-					placeholder={disabledReason ?? "Ask the agent…"}
+					placeholder={disabledReason ?? (attached.length ? "Ask about the selected files…" : "Ask the agent…")}
 					aria-label="Message"
 					disabled={Boolean(disabledReason)}
 					className="min-h-14 placeholder:text-foreground/60"

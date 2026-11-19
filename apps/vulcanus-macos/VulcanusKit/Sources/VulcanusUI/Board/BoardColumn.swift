@@ -218,6 +218,7 @@ struct BoardContent: View {
                     .accessibilityFocused($focused, equals: entry.path)
                     .layoutValue(key: MasonryLayout.Column.self, value: slot.column)
                     .layoutValue(key: MasonryLayout.Span.self, value: BoardLayout.span(entry.kind))
+                    .layoutValue(key: MasonryLayout.Pinned.self, value: board.positions[entry.path])
                     .transition(ClippingPassage.transition(exit(entry), reduceMotion: reduceMotion))
                     // A card flying into a folder passes over the others; one falling or fading
                     // goes under the neighbour sliding into its place.
@@ -229,7 +230,8 @@ struct BoardContent: View {
             // and close their gap.
             .animation(
                 reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: Motion.s(0.5), bounce: 0.12),
-                value: slots.map { "\($0.column):\($0.entry.path)" } + [density.rawValue, board.sort.rawValue])
+                value: slots.map { "\($0.column):\($0.entry.path)" } + [density.rawValue, board.sort.rawValue]
+                    + board.positions.sorted { $0.key < $1.key }.map { "\($0.key)@\(Int($0.value.x)),\(Int($0.value.y))" })
         }
     }
 
@@ -271,6 +273,7 @@ struct ClippingInteraction: ViewModifier {
             .onDrag {
                 if !board.selection.contains(entry.path) { board.select([entry.path]) }
                 board.dragging = board.selectedEntries.map(\.path)
+                board.dragAnchor = entry.path
                 guard let url = try? workspace.absolute(entry.path) else { return NSItemProvider() }
                 return NSItemProvider(object: url as NSURL)
             }
@@ -420,17 +423,21 @@ struct BoardBackdrop: View {
             )
             .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { origin = $0 }
             .contextMenu { FolderMenu(board: board, actions: actions) }
-            // Files dropped on empty board move into the folder on screen (the one a spring-loaded
-            // folder just opened, or back from a subfolder via Finder).
-            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+            // Files dropped on empty board: cards of this folder are placed there by hand (purely
+            // visual; the files stay put); files from elsewhere (a folder that sprang open, Finder)
+            // move into the folder on screen.
+            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers, location in
+                let anchor = board.dragAnchor
+                board.dragAnchor = nil
                 BoardDrop.load(providers) { urls in
                     let here = board.path
-                    let paths = BoardDrop.paths(urls, workspace: actions.workspace, board: board).filter { path in
-                        let parent = path.contains("/") ? String(path[..<path.lastIndex(of: "/")!]) : ""
-                        return parent != here && here != path && !here.hasPrefix(path + "/")
-                    }
-                    guard !paths.isEmpty else { return }
-                    Task { await actions.move(paths, to: here) }
+                    let parentOf = { (path: String) in path.contains("/") ? String(path[..<path.lastIndex(of: "/")!]) : "" }
+                    let paths = BoardDrop.paths(urls, workspace: actions.workspace, board: board)
+                    let local = paths.filter { path in parentOf(path) == here && board.entries.contains { $0.path == path } }
+                    place(local, droppedAt: location, anchor: anchor)
+                    let incoming = paths.filter { path in parentOf(path) != here && here != path && !here.hasPrefix(path + "/") }
+                    guard !incoming.isEmpty else { return }
+                    Task { await actions.move(incoming, to: here) }
                 }
                 return true
             }
@@ -543,6 +550,23 @@ struct BoardKeyboard<Content: View>: View {
 }
 
 extension BoardBackdrop {
+    /// Moves the dragged cards so the one grabbed is centred under the drop point; the others keep
+    /// their places relative to it.
+    private func place(_ paths: [String], droppedAt location: CGPoint, anchor: String?) {
+        let frames = BoardFrames.shared.frames
+        let lead = anchor.flatMap { paths.contains($0) ? $0 : nil } ?? paths.first
+        guard let lead, let grabbed = frames[lead] else { return }
+        let drop = camera.boardPoint(fromDocument: location)
+        let delta = CGPoint(x: drop.x - grabbed.midX, y: drop.y - grabbed.midY)
+        // Card frames are measured on the padded board; positions are in the masonry's own space.
+        var origins: [String: CGPoint] = [:]
+        for path in paths {
+            guard let frame = frames[path] else { continue }
+            origins[path] = CGPoint(x: frame.minX + delta.x - BoardCamera.sideInset, y: frame.minY + delta.y - BoardCamera.contentTop)
+        }
+        board.place(origins)
+    }
+
     /// Selects every clipping the box touches, on top of the selection it started from.
     private func select(in box: CGRect) {
         marquee = box
@@ -648,6 +672,8 @@ struct FolderMenu: View {
         Button("Paste", systemImage: "doc.on.clipboard") { Task { await actions.paste(into: board.path) } }
             .disabled(board.clipboard == nil)
         Button("Select All", systemImage: "checkmark.circle") { board.selectAll() }
+        Button("Tidy Up", systemImage: "square.grid.3x3") { board.tidyUp() }
+            .disabled(!board.hasHandPlacement)
         Divider()
         Button("Refresh", systemImage: "arrow.clockwise") { board.refresh() }
         Button("Show This Folder in Finder", systemImage: "folder") { actions.reveal(board.path) }
@@ -780,6 +806,9 @@ struct BoardControls: View {
                     .help("Refresh")
                     .symbolEffect(.rotate, isActive: loading)
                 Menu {
+                    Button("Tidy Up", systemImage: "square.grid.3x3") { board.tidyUp() }
+                        .disabled(!board.hasHandPlacement)
+                    Divider()
                     Picker("Order", selection: Binding(get: { board.sort }, set: { board.sort = $0 })) {
                         ForEach(BoardSort.allCases) { Text($0.title).tag($0) }
                     }

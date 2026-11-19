@@ -48,8 +48,15 @@ struct UserBubble: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .textSelection(.enabled)
+        // The files attached on the board show as chips under the person's words.
+        let (words, files) = SelectedFiles.split(text)
+        VStack(alignment: .trailing, spacing: 8) {
+            Text(words).textSelection(.enabled)
+            if !files.isEmpty {
+                FileChips(paths: files)
+                    .accessibilityLabel("With \(files.count) \(files.count == 1 ? "file" : "files") selected: \(files.joined(separator: ", "))")
+            }
+        }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(Brand.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -57,7 +64,7 @@ struct UserBubble: View {
             .shadow(color: Brand.shadow.opacity(0.08), radius: 10, y: 4)
             .frame(maxWidth: 520, alignment: .trailing)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilityLabel("You said: \(text)")
+            .accessibilityElement(children: .combine)
     }
 }
 

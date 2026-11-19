@@ -18,9 +18,24 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // The files selected on the board ride along with the next message.
+            let attached = model.board.contextEntries
+            if !attached.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
+                    Label("Selected", systemImage: "paperclip").labelStyle(.iconOnly).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                    FileChips(paths: attached.map(\.path)) { path in model.board.selection.remove(path) }
+                    Spacer(minLength: 0)
+                    Button("Don't Attach") { model.board.selectionSent = true }
+                        .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .help("Send without the selected files")
+                }
+                .padding(.bottom, 2)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
-                    Text(model.disabledReason ?? "Ask the agent…")
+                    Text(model.disabledReason ?? (model.board.contextEntries.isEmpty ? "Ask the agent…" : "Ask about the selected files…"))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
@@ -73,6 +88,7 @@ struct Composer: View {
             .font(.callout)
         }
         .padding(12)
+        .animation(.snappy(duration: 0.2), value: model.board.contextEntries.map(\.path))
         .glassSurface(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         // While the agent works, the composer sits on the forge light, as the file it writes does.
         .background { ForgeGlow(writing: busy, fresh: false, radius: 22) }

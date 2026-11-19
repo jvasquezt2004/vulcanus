@@ -37,13 +37,17 @@ extension AppModel {
     }
 
     /// Starts a turn with the composer's text on the selected harness, model and effort.
+    /// Sends `text`, with the files selected on the board attached as context.
     func send(_ text: String) {
-        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let backend, !prompt.isEmpty, !chat.isRunning, disabledReason == nil, let cwd = settings.cwd else { return }
+        let files = board.contextEntries.map(\.path)
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = SelectedFiles.compose(typed, paths: files)
+        guard let backend, !typed.isEmpty, !chat.isRunning, disabledReason == nil, let cwd = settings.cwd else { return }
         let request = RunRequest(
             chatID: chat.id, harness: settings.harness, prompt: prompt, cwd: cwd, model: model?.id, effort: effort?.id)
         let session = chat
         session.begin(prompt: prompt, runID: request.runID)
+        if !files.isEmpty { board.selectionSent = true }
         let buffer = EventBuffer()
         do {
             try backend.harnesses.startRun(request) { [weak self] event in
