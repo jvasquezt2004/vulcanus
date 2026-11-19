@@ -155,7 +155,7 @@ components:
 
 # Design System: Vulcanus Desktop
 
-> **Client status.** This system is built and shipping in the native macOS app (`apps/vulcanus-macos`, SwiftUI). **The Tauri/React client (`apps/vulcanus-ui`, Windows and Linux) is pending the port and still draws the retired paper-collage look; that look is not current.** When it is ported it adopts these tokens as CSS custom properties, the bundled Funnel Display, and `backdrop-filter: blur() saturate()` over a translucent fill wherever this file says Liquid Glass.
+> **Client status.** This system is built and shipping in the native macOS app (`apps/vulcanus-macos`, SwiftUI). The Tauri/React client (`apps/vulcanus-ui`, Windows and Linux) has the visual world: tokens, both studio photographs (their backdrops pre-faded to transparent PNGs, since its web engines do not apply CSS masks to the page background reliably), Funnel Display, folder cloth, content-shaped file cards, the glass veil, the forge light and wide video cards. Where this file says Liquid Glass, Tauri uses a CSS `backdrop-filter` frost on floating chrome only; cards use a tinted fill with a top-lit edge and no live blur, so hover stays cheap on software-rendered WebKit. Still pending in Tauri: sizes and orders, the folder stack, folder dive, fly and fall motion, drag-select and spring-loading.
 
 ## Overview
 

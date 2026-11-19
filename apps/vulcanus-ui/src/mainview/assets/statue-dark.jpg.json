@@ -1,0 +1,5 @@
+{
+  "prompt": "Use your image generation tool to create ONE landscape image at 1536x1024. It is the background of a desktop app: the app's content (cards and text) will sit over the LEFT two thirds, so keep that area calm, empty and evenly lit, and place the subject in the right third. The subject is a classical white marble bust of Vulcan, Roman god of the forge: curly beard, felt pileus cap, strong brow, chipped marble. Clean, modern, editorial photography with a high-end, minimal, calm feel; slightly desaturated; real photographic detail. No text, no logos, no borders, no extra props, no people. Scene: a seamless deep slate blue-grey studio backdrop (dark mode), the marble lit low and from the right by a warm ember-orange forge glow, the rest falling into soft darkness, subtle cool fill from the left so the left two thirds stay a clean, even dark slate. Moody but calm.",
+  "tool": "Codex CLI image generation",
+  "createdAt": "2026-11-18T07:06:00Z"
+}

@@ -1,4 +1,4 @@
 {
-  "origin": "Derived from ../../src/mainview/assets/vulcanus-statue.webp, copied unchanged from the existing desktop app's generated statue. Original generation prompt is retained beside that source asset.",
-  "transformation": "Crop the rightmost 1024x1024 square and resize to 256x256 with ImageMagick."
+  "origin": "Derived from ../../src/mainview/assets/statue-dark.jpg (the dark studio photograph of Vulcan, generated with the Codex CLI; its prompt is kept beside it). Same artwork as the macOS app icon.",
+  "transformation": "Crop the 700x700 square at x=836, y=30 (Vulcan's head and shoulder) with apps/vulcanus-macos/scripts/make-icon.swift, then resize to 256x256 with sips."
 }

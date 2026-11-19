@@ -1,0 +1,6 @@
+{
+  "prompt": "The attached image is the dark-mode background of a desktop app. Use your image generation tool to create its LIGHT-MODE twin at 1536x1024: the very same white marble bust of Vulcan (same sculpture, same cap, same pose, same crop and position in the right third of the frame), but photographed on a seamless pale warm-grey studio backdrop (paper sweep) in soft diffused daylight from the left, with only a faint warm ember-orange forge glow touching the right edge of the marble and beard. The left two thirds stay a calm, even, empty pale grey (app content sits there). Clean, modern, editorial, slightly desaturated, real photographic detail. No text, no logos, no borders, no extra props. Save it into the current working directory as vulcan-c-light.png and reply with only the saved path.",
+  "reference": "statue-dark.jpg",
+  "tool": "Codex CLI image generation",
+  "createdAt": "2026-11-18T20:29:00Z"
+}

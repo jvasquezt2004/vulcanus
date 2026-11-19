@@ -1,27 +1,62 @@
 import * as React from "react";
-import { FileArchiveIcon, FileIcon, FileTextIcon, FolderIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { FileArchiveIcon, FileIcon, FolderIcon, PauseIcon, PlayIcon } from "lucide-react";
 import type { DirEntry } from "../../../shared/files";
 import { useInView } from "@/hooks/use-in-view";
 import { useCapabilities } from "@/lib/capabilities";
 import { fileUrl, formatAgo, formatBytes, formatDuration } from "@/lib/files";
-import { hashName, paperMask } from "@/lib/paper";
+import { hashName } from "@/lib/paper";
 import { openPdf, renderPdfPage } from "@/lib/pdf";
 import { cn } from "@/lib/utils";
 
-
-/** Column width; clippings vary around it so the board reads pinned by hand, not tiled. */
+/** Column width; cards vary around it so the board reads placed by hand, not tiled. */
 export const COL_WIDTH = 232;
-const WIDTH: Record<DirEntry["kind"], number> = { folder: 196, text: 208, pdf: 190, audio: 232, image: 232, video: 224, archive: 188, other: 188, html: 232 };
+/** Horizontal space between columns, in board pixels. */
+export const GAP = 34;
+
+/** Videos are landscape: their card spans two columns so the whole frame shows. */
+export const span = (kind: DirEntry["kind"]) => (kind === "video" ? 2 : 1);
+
+const WIDTH: Record<DirEntry["kind"], number> = { folder: 196, text: 208, pdf: 190, audio: 232, image: 232, video: 2 * COL_WIDTH + GAP, archive: 188, other: 188, html: 232 };
+export const cardWidth = (kind: DirEntry["kind"]) => WIDTH[kind];
+
+const RADIUS = 20;
+/** The thin band of the card's own glass left around a file's face. */
+const RIM = 5;
+
+/** Seven deep, muted cloth colours (tokens --folder-0 … --folder-6). No orange: that is the forge light's. */
+const FOLDER_TONES = 7;
+const toneIndex = (name: string) => (hashName(name) >>> 11) % FOLDER_TONES;
+
+/**
+ * Colours for the folders on one board: each takes the colour its name prefers unless a sibling
+ * (earlier by name) already has it, then the next free one, so neighbours always differ while a
+ * folder keeps its colour as long as its siblings do. Same rule as the macOS app.
+ */
+export function folderTones(names: string[]): Map<string, number> {
+	const taken = new Set<number>();
+	const out = new Map<string, number>();
+	for (const name of [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))) {
+		let index = toneIndex(name);
+		if (taken.size < FOLDER_TONES) while (taken.has(index)) index = (index + 1) % FOLDER_TONES;
+		taken.add(index);
+		out.set(name, index);
+	}
+	return out;
+}
 
 interface ClippingProps {
 	entry: DirEntry;
 	base: string;
 	fresh: boolean;
+	/** Still being written (modified within the last moments): the forge light breathes. */
+	writing?: boolean;
 	selected: boolean;
 	/** Waiting to be moved by a paste. */
 	cut: boolean;
 	/** A drag is hovering over this folder. */
 	dropActive: boolean;
+	/** For folders: its colour among its siblings. */
+	tone?: number;
 	onSelect: (entry: DirEntry, event: React.MouseEvent) => void;
 	onOpen: (entry: DirEntry) => void;
 	onPointerDown: (event: React.PointerEvent, entry: DirEntry) => void;
@@ -29,11 +64,11 @@ interface ClippingProps {
 	swallowClick: () => boolean;
 }
 
-/** One file or folder pinned to the board as a paper clipping with a ragged edge. */
-export function Clipping({ entry, base, fresh, selected, cut, dropActive, onSelect, onOpen, onPointerDown, swallowClick }: ClippingProps) {
+/** One file or folder on the board: a softly rounded card of tinted glass, shaped by what it holds. */
+export function Clipping({ entry, base, fresh, writing = false, selected, cut, dropActive, tone, onSelect, onOpen, onPointerDown, swallowClick }: ClippingProps) {
 	const hash = hashName(entry.name);
-	const tilt = ((hash % 521) / 100 - 2.6).toFixed(2); // -2.6deg .. +2.6deg, stable per name
-	const nudge = (hash >> 7) % 20; // px, so edges do not line up
+	const tilt = ((hash % 301) / 100 - 1.5).toFixed(2); // -1.5deg .. +1.5deg, stable per name
+	const nudge = (hash >> 7) % 12; // px, so edges do not line up
 	const isFolder = entry.kind === "folder";
 	const url = fileUrl(base, entry.path);
 
@@ -54,128 +89,203 @@ export function Clipping({ entry, base, fresh, selected, cut, dropActive, onSele
 				onSelect(entry, event);
 			}}
 			onDoubleClick={() => onOpen(entry)}
-			className="clip-slot mb-9 cursor-default select-none"
-			style={{ width: WIDTH[entry.kind], marginLeft: nudge } as React.CSSProperties}
+			className="clip-slot cursor-default select-none"
+			style={{ width: WIDTH[entry.kind], marginLeft: span(entry.kind) === 2 ? 0 : nudge, "--card-radius": `${RADIUS}px` } as React.CSSProperties}
 		>
-			<div
-				className={cn("clip-card", fresh && "clip-fresh")}
-				style={{ "--r": `${tilt}deg`, "--paper-mask": paperMask(hash >> 3), "--clip-paper": isFolder ? "var(--slate)" : undefined } as React.CSSProperties}
-			>
-				{/* Soft contact shadow that fades in on hover; opacity is all that animates. */}
+			<div className={cn("clip-card", fresh && "clip-fresh")} style={{ "--r": `${tilt}deg` } as React.CSSProperties}>
 				<span aria-hidden className="clip-shade" />
-				{/* The silhouette shadow is static, so the masked paper is rasterized once. */}
-				<span aria-hidden className="clip-edge">
-					<span className="paper absolute inset-0" />
-				</span>
-				<div className={cn("relative p-2.5", isFolder && "pt-5 text-[oklch(0.98_0.005_245)]")}>
-					{isFolder && <span aria-hidden className="paper absolute -top-3 left-2 h-4 w-16 bg-[var(--slate)]" style={{ "--paper-mask": paperMask((hash >> 5) + 2) } as React.CSSProperties} />}
-					<Body entry={entry} url={url} />
-					<Caption entry={entry} />
+				<span aria-hidden className="forge" data-state={writing ? "writing" : fresh ? "new" : undefined} />
+				<div
+					className="card overflow-hidden"
+					data-folder={isFolder || undefined}
+					style={isFolder ? ({ "--card-tint": `var(--folder-${tone ?? toneIndex(entry.name)})` } as React.CSSProperties) : undefined}
+				>
+					{isFolder ? <FolderFace entry={entry} /> : <FileFace entry={entry} url={url} writing={writing} selected={selected} />}
 				</div>
+				<span aria-hidden className="clip-ring" />
 				{/* Keyboard target. Clicks bubble to the slot (select); Enter opens, like an explorer. */}
 				<button
 					type="button"
 					aria-label={isFolder ? `Folder ${entry.name}` : entry.name}
 					aria-pressed={selected}
+					aria-description={writing ? "being written" : fresh ? "new" : undefined}
 					onKeyDown={(event) => {
 						if (event.key === "Enter") {
 							event.preventDefault();
 							onOpen(entry);
 						}
 					}}
-					className="absolute -inset-2 z-[1] rounded-sm outline-offset-4"
+					className="absolute inset-0 z-[1] rounded-[20px] outline-offset-4"
 				/>
-				{fresh && (
-					<span className="absolute -top-3 -right-3 z-[3] rotate-[6deg] bg-ember px-2.5 py-1 font-mono text-[12px] leading-none font-bold tracking-wide text-ember-foreground shadow-md">NEW</span>
+				{fresh && !writing && (
+					<span className="absolute -top-2.5 left-3 z-[3] -rotate-[4deg] rounded-full bg-ember px-2 py-[3px] font-mono text-[10.5px] leading-none font-bold tracking-wider text-ember-foreground shadow-md">NEW</span>
 				)}
 			</div>
 		</div>
 	);
 }
 
-function Caption({ entry }: { entry: DirEntry }) {
-	const meta = entry.kind === "folder" ? `${entry.children ?? 0} ${entry.children === 1 ? "item" : "items"}` : `${formatBytes(entry.size)} · ${formatAgo(entry.mtimeMs)}`;
+/** Name (two lines, then shortened in the middle so the end stays readable) and the details line. */
+function Caption({ entry, writing, selected, kind = true, detail }: { entry: DirEntry; writing?: boolean; selected?: boolean; kind?: boolean; detail?: string }) {
+	const isFolder = entry.kind === "folder";
+	const meta = isFolder ? `${entry.children ?? 0} ${entry.children === 1 ? "item" : "items"}` : [formatBytes(entry.size), detail, formatAgo(entry.mtimeMs)].filter(Boolean).join(" · ");
 	return (
-		<div className="mt-2 min-w-0">
-			<p className="truncate text-[13px] leading-tight font-medium" title={entry.name}>
-				{entry.name}
+		<div className="min-w-0">
+			<div className="flex items-start gap-1.5">
+				<p
+					className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] leading-tight font-semibold [overflow-wrap:anywhere]", selected && "-mx-1 rounded-[5px] px-1", selected && (isFolder ? "bg-[var(--slate-deep)]" : "bg-tint text-[var(--on-tint)]"))}
+					title={entry.name}
+				>
+					{middle(entry.name)}
+				</p>
+				{kind && !isFolder && <KindPill entry={entry} />}
+			</div>
+			<p className={cn("mt-0.5 truncate font-mono text-[12px] leading-tight", isFolder ? "opacity-95" : "text-muted-foreground")}>
+				{writing ? (
+					<span className="inline-flex items-center gap-1.5">
+						<span aria-hidden className="size-1.5 animate-pulse rounded-full bg-ember" /> writing…
+					</span>
+				) : (
+					meta
+				)}
 			</p>
-			<p className={cn("mt-0.5 truncate font-mono text-[12px] leading-tight", entry.kind === "folder" ? "text-white/95" : "text-muted-foreground")}>{meta}</p>
 		</div>
 	);
 }
 
-function Body({ entry, url }: { entry: DirEntry; url: string }) {
+/** Long names keep their start and their end (numbers, dates, the extension). */
+function middle(name: string, max = 52): string {
+	if (name.length <= max) return name;
+	const keep = Math.floor((max - 1) / 2);
+	return `${name.slice(0, keep)}…${name.slice(-keep)}`;
+}
+
+function KindPill({ entry, glass = false }: { entry: DirEntry; glass?: boolean }) {
+	const label = entry.ext ? entry.ext.toUpperCase().slice(0, 5) : entry.kind === "archive" ? "ZIP" : "FILE";
+	return (
+		<span aria-hidden className={cn("shrink-0 rounded-full px-[7px] py-[3px] font-mono text-[9.5px] leading-none font-medium tracking-[0.09em] text-foreground/80", glass ? "glass-veil" : "bg-paper/90 ring-[0.5px] ring-foreground/10")}>
+			{label}
+		</span>
+	);
+}
+
+function FolderFace({ entry }: { entry: DirEntry }) {
+	return (
+		<div className="p-3 pt-4">
+			<div className="flex h-12 items-center">
+				<FolderIcon className="size-8 opacity-90" strokeWidth={1.4} />
+			</div>
+			<div className="mt-2">
+				<Caption entry={entry} />
+			</div>
+		</div>
+	);
+}
+
+/** A file's face, designed around its content inside a thin band of the card's own glass. */
+function FileFace({ entry, url, writing, selected }: { entry: DirEntry; url: string; writing: boolean; selected: boolean }) {
 	switch (entry.kind) {
-		case "folder":
-			return (
-				<div className="flex h-12 items-center">
-					<FolderIcon className="size-8 opacity-90" strokeWidth={1.4} />
-				</div>
-			);
 		case "image":
-			return <ImageThumb url={url} ext={entry.ext} />;
-		case "audio":
-			return <AudioStrip url={url} />;
 		case "video":
-			return <VideoThumb url={url} />;
 		case "pdf":
-			return <PdfThumb url={url} />;
+		case "html":
+			return <MediaFace entry={entry} url={url} writing={writing} selected={selected} />;
 		case "text":
-			return <TextExcerpt url={url} />;
-		case "archive":
 			return (
-				<div className="flex h-16 items-center gap-2.5 bg-muted/60 px-3 text-muted-foreground">
-					<FileArchiveIcon className="size-6 shrink-0" strokeWidth={1.4} />
-					<span className="truncate font-mono text-xs">{entry.ext ? `.${entry.ext}` : "archive"}</span>
+				<div className="m-[5px] flex flex-col gap-2.5 rounded-[15px] bg-paper p-3">
+					<DocumentPreview entry={entry} url={url} />
+					<div className="h-px bg-foreground/10" />
+					<Caption entry={entry} writing={writing} selected={selected} kind={false} />
 				</div>
 			);
+		case "audio":
+			return <AudioFace entry={entry} url={url} writing={writing} selected={selected} />;
 		default:
 			return (
-				<div className="flex h-16 items-center gap-2 bg-muted/60 px-3 text-muted-foreground">
-					<FileIcon className="size-5 shrink-0" strokeWidth={1.4} />
-					<span className="truncate font-mono text-xs">{entry.ext ? `.${entry.ext}` : "file"}</span>
+				<div className="p-3">
+					<div className="flex h-16 items-center gap-2.5 rounded-[10px] bg-foreground/5 px-3 text-muted-foreground">
+						{entry.kind === "archive" ? <FileArchiveIcon className="size-6 shrink-0" strokeWidth={1.4} /> : <FileIcon className="size-5 shrink-0" strokeWidth={1.4} />}
+						<span className="truncate font-mono text-xs">{entry.ext ? `.${entry.ext}` : entry.kind === "archive" ? "archive" : "file"}</span>
+					</div>
+					<div className="mt-2">
+						<Caption entry={entry} writing={writing} selected={selected} />
+					</div>
 				</div>
 			);
 	}
 }
 
-function ImageThumb({ url, ext }: { url: string; ext: string }) {
-	const [state, setState] = React.useState<"loading" | "ready" | "error">("loading");
-	if (state === "error") {
-		return (
-			<div className="flex h-16 items-center gap-2 bg-muted/60 px-3 text-muted-foreground">
-				<FileIcon className="size-5 shrink-0" strokeWidth={1.4} />
-				<span className="truncate font-mono text-xs">.{ext} could not be shown</span>
-			</div>
-		);
-	}
+// ---- Pictures -------------------------------------------------------------------------------
+
+/** The picture edge to edge at its own shape; the name and details on a glass bar over its lower edge. */
+function MediaFace({ entry, url, writing, selected }: { entry: DirEntry; url: string; writing: boolean; selected: boolean }) {
+	const width = WIDTH[entry.kind] - 2 * RIM;
+	const [duration, setDuration] = React.useState<number>();
+	const [pages, setPages] = React.useState<number>();
+	const detail = duration ? formatDuration(duration) : pages ? `${pages} ${pages === 1 ? "page" : "pages"}` : undefined;
 	return (
-		<div className={cn("bg-muted", state === "loading" && "min-h-24 animate-pulse")}>
-			<img src={url} alt="" loading="lazy" decoding="async" draggable={false} onLoad={() => setState("ready")} onError={() => setState("error")} className="block max-h-72 w-full object-cover" />
+		<div className="relative m-[5px] overflow-hidden rounded-[15px]">
+			{entry.kind === "image" && <ImagePicture url={url} width={width} />}
+			{entry.kind === "video" && <VideoPicture url={url} width={width} onDuration={setDuration} />}
+			{entry.kind === "pdf" && <PdfPicture url={url} width={width} onPages={setPages} />}
+			{entry.kind === "html" && <PagePicture entry={entry} url={url} width={width} />}
+			<span className="absolute top-2 right-2">
+				<KindPill entry={entry} glass />
+			</span>
+			<div className="glass-veil absolute inset-x-1.5 bottom-1.5 rounded-[11px] px-2.5 py-2">
+				<Caption entry={entry} writing={writing} selected={selected} kind={false} detail={detail} />
+			</div>
 		</div>
 	);
 }
 
-// Only one clip plays at a time.
-let playing: HTMLAudioElement | null = null;
+const pictureHeight = (width: number, ratio: number) => Math.round(width * Math.min(Math.max(ratio, 0.45), 1.3));
 
-/** Audio card. The `<audio>` element only exists once Play is pressed (see `useCapabilities`). */
-function VideoThumb({ url }: { url: string }) {
-	const { media } = useCapabilities();
-	if (media !== true) {
-		return (
-			<div className="flex h-16 items-center gap-2 bg-muted/60 px-3 text-muted-foreground">
-				<FileIcon className="size-5 shrink-0" strokeWidth={1.4} />
-				<span className="truncate font-mono text-xs">{media === false ? "playback unavailable" : "video"}</span>
-			</div>
-		);
-	}
+function ImagePicture({ url, width }: { url: string; width: number }) {
+	const [ratio, setRatio] = React.useState(0.75);
+	const [state, setState] = React.useState<"loading" | "ready" | "error">("loading");
 	return (
-		<div className="relative">
-			<video src={`${url}#t=0.1`} preload="metadata" muted playsInline className="block max-h-56 w-full bg-ink/80 object-cover" />
-			<span className="absolute inset-0 grid place-items-center">
-				<span className="grid size-9 place-items-center rounded-full bg-ink/70 text-paper">
+		<div className={cn("bg-foreground/10", state === "loading" && "animate-pulse")} style={{ width, height: pictureHeight(width, ratio) }}>
+			{state !== "error" && (
+				<img
+					src={url}
+					alt=""
+					loading="lazy"
+					decoding="async"
+					draggable={false}
+					onLoad={(e) => {
+						setRatio(e.currentTarget.naturalHeight / Math.max(e.currentTarget.naturalWidth, 1));
+						setState("ready");
+					}}
+					onError={() => setState("error")}
+					className="block size-full object-cover"
+				/>
+			)}
+		</div>
+	);
+}
+
+function VideoPicture({ url, width, onDuration }: { url: string; width: number; onDuration: (seconds: number) => void }) {
+	const { media } = useCapabilities();
+	const [ratio, setRatio] = React.useState(9 / 16);
+	return (
+		<div className="relative bg-ink/80" style={{ width, height: pictureHeight(width, ratio) }}>
+			{media === true && (
+				<video
+					src={`${url}#t=0.1`}
+					preload="metadata"
+					muted
+					playsInline
+					onLoadedMetadata={(e) => {
+						const v = e.currentTarget;
+						if (v.videoWidth) setRatio(v.videoHeight / v.videoWidth);
+						if (Number.isFinite(v.duration)) onDuration(v.duration);
+					}}
+					className="block size-full object-cover"
+				/>
+			)}
+			<span className="absolute inset-x-0 top-0 bottom-14 grid place-items-center">
+				<span className="glass-veil grid size-9 place-items-center rounded-full text-foreground">
 					<PlayIcon className="size-4 translate-x-px" />
 				</span>
 			</span>
@@ -183,7 +293,115 @@ function VideoThumb({ url }: { url: string }) {
 	);
 }
 
-function AudioStrip({ url }: { url: string }) {
+function PdfPicture({ url, width, onPages }: { url: string; width: number; onPages: (pages: number) => void }) {
+	const [ref, seen] = useInView<HTMLDivElement>();
+	const canvas = React.useRef<HTMLCanvasElement>(null);
+	const [state, setState] = React.useState<"loading" | "ready" | "error">("loading");
+	const [ratio, setRatio] = React.useState(1.3);
+
+	React.useEffect(() => {
+		if (!seen || !canvas.current) return;
+		const target = canvas.current;
+		const doc = openPdf(url);
+		let cancelled = false;
+		doc.promise
+			.then(async (pdf) => {
+				onPages(pdf.numPages);
+				const page = await pdf.getPage(1);
+				if (cancelled) return;
+				const viewport = page.getViewport({ scale: 1 });
+				setRatio(viewport.height / viewport.width);
+				await renderPdfPage(page, target, width).promise;
+				if (!cancelled) setState("ready");
+			})
+			.catch(() => !cancelled && setState("error"));
+		return () => {
+			cancelled = true;
+			doc.destroy();
+		};
+	}, [seen, url, width, onPages]);
+
+	return (
+		<div ref={ref} className="relative overflow-hidden bg-white dark:brightness-90" style={{ width, height: pictureHeight(width, ratio) }}>
+			<canvas ref={canvas} className={cn("block", state !== "ready" && "invisible")} />
+			{state === "loading" && <div className="absolute inset-0 animate-pulse bg-muted" />}
+		</div>
+	);
+}
+
+/**
+ * A web page from the folder, laid out at 720 CSS px and scaled into the card. It ignores the
+ * pointer, so the card selects, drags and opens like any other; opening it shows the full page.
+ * `sandbox` without allow-same-origin gives the page an opaque origin (no app, storage or
+ * same-origin reads); the server also sends a sandboxing CSP.
+ */
+function PagePicture({ entry, url, width }: { entry: DirEntry; url: string; width: number }) {
+	const [ref, seen] = useInView<HTMLDivElement>();
+	const height = pictureHeight(width, 0.68);
+	const scale = width / 720;
+	return (
+		<div ref={ref} className="relative overflow-hidden bg-white" style={{ width, height }}>
+			{seen && (
+				<iframe
+					src={url}
+					title={entry.name}
+					sandbox="allow-scripts"
+					tabIndex={-1}
+					className="pointer-events-none absolute top-0 left-0 origin-top-left border-0"
+					style={{ width: 720, height: height / scale, transform: `scale(${scale})` }}
+				/>
+			)}
+		</div>
+	);
+}
+
+// ---- Documents ------------------------------------------------------------------------------
+
+const CODE = new Set(["py", "ts", "tsx", "js", "swift", "rs", "json", "csv", "sh", "yaml", "yml", "toml", "css"]);
+
+/** A page: a short first line becomes its title (Markdown marks stripped), then the opening lines. */
+function DocumentPreview({ entry, url }: { entry: DirEntry; url: string }) {
+	const [ref, seen] = useInView<HTMLDivElement>();
+	const [text, setText] = React.useState<string>();
+	const code = CODE.has(entry.ext);
+
+	React.useEffect(() => {
+		if (!seen) return;
+		let cancelled = false;
+		fetch(url, { headers: { Range: "bytes=0-1199" } })
+			.then((r) => r.text())
+			.then((t) => !cancelled && setText(t))
+			.catch(() => !cancelled && setText(""));
+		return () => {
+			cancelled = true;
+		};
+	}, [seen, url]);
+
+	const lines = (text ?? "").split("\n").filter((l) => l.trim().length > 0);
+	const titled = !code && lines.length > 1 && lines[0]!.length <= 70;
+	const title = titled ? lines[0]!.replace(/^[#\s]+/, "").trim() : "";
+	const body = (titled ? lines.slice(1) : lines).slice(0, 10).join("\n");
+
+	return (
+		<div ref={ref} className="relative min-h-14 [mask-image:linear-gradient(to_bottom,#000_70%,rgb(0_0_0/0.15))]">
+			<span className="absolute top-0 right-0">
+				<KindPill entry={entry} />
+			</span>
+			{title && <p className="line-clamp-2 pr-10 text-[14px] leading-tight font-semibold">{title}</p>}
+			<p className={cn("mt-1 whitespace-pre-wrap text-foreground/65 [overflow-wrap:anywhere]", code ? "font-mono text-[11px] leading-snug" : "text-[12px] leading-relaxed", title ? "line-clamp-6" : "line-clamp-8 pr-10")}>
+				{text === undefined ? " " : body}
+			</p>
+		</div>
+	);
+}
+
+// ---- Recordings -----------------------------------------------------------------------------
+
+// Only one clip plays at a time.
+let playing: HTMLAudioElement | null = null;
+
+/** The recording's real waveform beside a play disc; the played part in ember. */
+function AudioFace({ entry, url, writing, selected }: { entry: DirEntry; url: string; writing: boolean; selected: boolean }) {
 	const { media, mediaHint } = useCapabilities();
 	const audio = React.useRef<HTMLAudioElement>(null);
 	const [armed, setArmed] = React.useState(false);
@@ -201,10 +419,9 @@ function AudioStrip({ url }: { url: string }) {
 			void el.play();
 		} else el.pause();
 	};
-	const unavailable = media === false;
 
 	return (
-		<div className="flex items-center gap-2.5 bg-muted/60 p-2.5">
+		<div className="m-[5px] flex flex-col gap-2.5 rounded-[15px] bg-paper p-3">
 			{armed && media && (
 				<audio
 					ref={audio}
@@ -222,90 +439,70 @@ function AudioStrip({ url }: { url: string }) {
 					onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
 				/>
 			)}
-			<button
-				type="button"
-				onClick={(e) => {
-					e.stopPropagation();
-					toggle();
-				}}
-				disabled={media !== true}
-				title={unavailable ? mediaHint : undefined}
-				aria-label={on ? "Pause" : "Play"}
-				className="relative z-[2] grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-			>
-				{on ? <PauseIcon className="size-4" /> : <PlayIcon className="size-4 translate-x-px" />}
-			</button>
-			<div className="min-w-0 flex-1">
-				<div className="h-1 overflow-hidden rounded-full bg-foreground/15">
-					<div className="h-full bg-ember" style={{ width: duration ? `${(time / duration) * 100}%` : "0%" }} />
-				</div>
-				<p className="mt-1.5 truncate font-mono text-[12px] text-muted-foreground">
-					{unavailable ? "playback unavailable" : armed ? `${formatDuration(time)} / ${duration ? formatDuration(duration) : "…"}` : "click to play"}
-				</p>
+			<div className="relative flex items-center gap-2.5">
+				<button
+					type="button"
+					onClick={(e) => {
+						e.stopPropagation();
+						toggle();
+					}}
+					disabled={media !== true}
+					title={media === false ? mediaHint : undefined}
+					aria-label={on ? `Pause ${entry.name}` : `Play ${entry.name}`}
+					className="relative z-[2] grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-[var(--slate-deep)] text-[var(--on-slate)] transition-transform hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+				>
+					{on ? <PauseIcon className="size-4" /> : <PlayIcon className="size-4 translate-x-px" />}
+				</button>
+				<Waveform url={url} progress={duration ? time / duration : 0} />
+				<span className="absolute -top-1 right-0">
+					<KindPill entry={entry} />
+				</span>
 			</div>
+			<Caption entry={entry} writing={writing} selected={selected} kind={false} detail={duration ? formatDuration(duration) : undefined} />
 		</div>
 	);
 }
 
-function PdfThumb({ url }: { url: string }) {
+const peaksCache = new Map<string, number[]>();
+
+/** 40 peaks of the recording, decoded once per file (files over 30 MB keep a flat line). */
+function Waveform({ url, progress }: { url: string; progress: number }) {
 	const [ref, seen] = useInView<HTMLDivElement>();
-	const canvas = React.useRef<HTMLCanvasElement>(null);
-	const [state, setState] = React.useState<"loading" | "ready" | "error">("loading");
-	const [pages, setPages] = React.useState(0);
+	const [peaks, setPeaks] = React.useState<number[]>(() => peaksCache.get(url) ?? []);
 
 	React.useEffect(() => {
-		if (!seen || !canvas.current) return;
-		const target = canvas.current;
-		const doc = openPdf(url);
+		if (!seen || peaksCache.has(url)) return;
 		let cancelled = false;
-		doc.promise
-			.then(async (pdf) => {
-				setPages(pdf.numPages);
-				const page = await pdf.getPage(1);
-				if (cancelled) return;
-				await renderPdfPage(page, target, WIDTH.pdf - 20).promise;
-				if (!cancelled) setState("ready");
-			})
-			.catch(() => !cancelled && setState("error"));
+		(async () => {
+			const head = await fetch(url, { method: "HEAD" }).catch(() => null);
+			const size = Number(head?.headers.get("content-length") ?? 0);
+			if (size > 30 * 1024 * 1024) return;
+			const data = await (await fetch(url)).arrayBuffer();
+			const context = new OfflineAudioContext(1, 1, 44100);
+			const buffer = await context.decodeAudioData(data);
+			const channel = buffer.getChannelData(0);
+			const slice = Math.max(1, Math.floor(channel.length / 40));
+			const raw = Array.from({ length: 40 }, (_, i) => {
+				let peak = 0;
+				for (let j = i * slice; j < Math.min(channel.length, (i + 1) * slice); j += 16) peak = Math.max(peak, Math.abs(channel[j]!));
+				return peak;
+			});
+			const loudest = Math.max(...raw, 0);
+			const next = loudest > 0 ? raw.map((p) => Math.max(0.08, p / loudest)) : raw;
+			peaksCache.set(url, next);
+			if (!cancelled) setPeaks(next);
+		})().catch(() => undefined);
 		return () => {
 			cancelled = true;
-			doc.destroy();
 		};
 	}, [seen, url]);
 
+	const bars = peaks.length ? peaks : Array.from({ length: 40 }, () => 0.15);
 	return (
-		<div ref={ref} className="relative min-h-24 bg-white dark:brightness-90">
-			<canvas ref={canvas} className={cn("block", state !== "ready" && "invisible")} />
-			{state === "loading" && <div className="absolute inset-0 animate-pulse bg-muted" />}
-			{state === "error" && (
-				<div className="absolute inset-0 grid place-items-center gap-1 text-muted-foreground">
-					<FileTextIcon className="size-6" strokeWidth={1.4} />
-				</div>
-			)}
-			{pages > 0 && <span className="absolute right-1 bottom-1 bg-ink/80 px-1.5 py-0.5 font-mono text-[11px] leading-none text-paper">{pages} p</span>}
+		<div ref={ref} aria-hidden className="flex h-10 min-w-0 flex-1 items-center gap-[2px]">
+			{bars.map((peak, i) => (
+				<span key={i} className={cn("flex-1 rounded-full", (i + 0.5) / bars.length <= progress ? "bg-ember" : "bg-foreground/40")} style={{ height: `${Math.max(2 / 40, peak) * 100}%` }} />
+			))}
 		</div>
-	);
-}
-
-function TextExcerpt({ url }: { url: string }) {
-	const [ref, seen] = useInView<HTMLPreElement>();
-	const [text, setText] = React.useState<string>();
-
-	React.useEffect(() => {
-		if (!seen) return;
-		let cancelled = false;
-		fetch(url, { headers: { Range: "bytes=0-1199" } })
-			.then((r) => r.text())
-			.then((t) => !cancelled && setText(t))
-			.catch(() => !cancelled && setText(""));
-		return () => {
-			cancelled = true;
-		};
-	}, [seen, url]);
-
-	return (
-		<pre ref={ref} className="max-h-36 min-h-14 overflow-hidden bg-muted/60 p-2 font-mono text-[11.5px] leading-snug whitespace-pre text-muted-foreground [mask-image:linear-gradient(to_right,#000_82%,transparent),linear-gradient(to_bottom,#000_70%,transparent)] [mask-composite:intersect] [-webkit-mask-composite:source-in]">
-			{text === undefined ? " " : text.split("\n").slice(0, 9).join("\n")}
-		</pre>
 	);
 }

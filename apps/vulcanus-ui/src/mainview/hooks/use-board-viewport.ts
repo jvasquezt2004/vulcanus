@@ -32,9 +32,11 @@ export function useBoardViewport({ folderKey, ready, onBackgroundClick }: { fold
 		const ct = content.current;
 		if (!vp || !ct || vp.clientWidth === 0) return; // hidden (narrow layout) or not laid out yet
 		// Fit the width; shrink for height only down to 70%, beyond that the board scrolls.
-		const z = clamp(Math.min(1, (vp.clientWidth - 96) / ct.offsetWidth, Math.max(0.7, (vp.clientHeight - 200) / ct.offsetHeight)), MIN_ZOOM, 1);
+		// The board sits on the empty side of the studio photograph (Vulcan stands on the right), so it
+		// is fitted into about two thirds of the panel and aligned left under the folder's title.
+		const z = clamp(Math.min(1, (vp.clientWidth * 0.66 - 56) / ct.offsetWidth, Math.max(0.7, (vp.clientHeight - 200) / ct.offsetHeight)), MIN_ZOOM, 1);
 		userMoved.current = false;
-		setView({ z, x: Math.max(32, (vp.clientWidth - ct.offsetWidth * z) / 2), y: 150 });
+		setView({ z, x: 28, y: 150 });
 	}, []);
 
 	/** Refits after a layout change, unless the person has taken over the view. */

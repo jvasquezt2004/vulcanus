@@ -8,7 +8,6 @@ import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { useInView } from "@/hooks/use-in-view";
 import { useCapabilities } from "@/lib/capabilities";
 import { fileUrl, formatBytes, formatDuration } from "@/lib/files";
-import { paperMask } from "@/lib/paper";
 import { openPdf, renderPdfPage, type PdfDocument } from "@/lib/pdf";
 import { api } from "@/lib/rpc";
 import { cn } from "@/lib/utils";
@@ -163,8 +162,7 @@ function AudioView({ url }: { url: string }) {
 
 	return (
 		<div className="grid h-full place-items-center bg-[var(--slate)]/15 p-8">
-			<div className="clip relative w-full max-w-md px-8 py-9" style={{ "--paper-mask": paperMask(3), "--r": "-0.6deg" } as React.CSSProperties}>
-				<span aria-hidden className="paper absolute -inset-3" />
+			<div className="panel relative w-full max-w-md px-8 py-9">
 				<audio
 					ref={audio}
 					src={url}

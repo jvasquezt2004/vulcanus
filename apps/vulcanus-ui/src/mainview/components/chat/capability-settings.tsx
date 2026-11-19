@@ -71,7 +71,7 @@ export function CapabilitySettings({ onChange, onRuntimeReady, onSandboxStatus, 
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<DialogTrigger asChild>
-						<Button variant="ghost" size="icon-sm" aria-label="Capabilities and skills" className="text-white hover:bg-white/15 hover:text-white"><Settings2Icon /></Button>
+						<Button variant="ghost" size="icon-sm" aria-label="Capabilities and skills"><Settings2Icon /></Button>
 					</DialogTrigger>
 				</TooltipTrigger>
 				<TooltipContent>Capabilities and skills</TooltipContent>
