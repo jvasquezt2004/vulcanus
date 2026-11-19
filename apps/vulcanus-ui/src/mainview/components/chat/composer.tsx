@@ -1,3 +1,4 @@
+import * as React from "react";
 import { ArrowUpIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -122,13 +123,15 @@ export function Composer({
 
 	return (
 		<form
-			className="px-5 pb-5"
+			className="relative px-5 pb-5"
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (canSend) onSubmit();
 			}}
 		>
-			<InputGroup className="bg-card/90">
+			{/* While the agent works, the composer sits on the forge light, as the file it writes does. */}
+			<span aria-hidden className="forge" data-state={busy ? "writing" : undefined} style={{ "--card-radius": "22px", inset: "6px 20px 14px" } as React.CSSProperties} />
+			<InputGroup className="glass relative rounded-[22px] border-0">
 				<InputGroupTextarea
 					value={value}
 					onChange={(event) => onChange(event.target.value)}

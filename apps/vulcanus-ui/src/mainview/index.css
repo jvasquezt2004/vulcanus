@@ -3,7 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
-@import "@fontsource-variable/bodoni-moda";
+@import "@fontsource-variable/funnel-display";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -11,8 +11,10 @@
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
     --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
-    /* Display voice: the wordmark and empty-state titles only. Never labels, buttons or data. */
-    --font-display: 'Bodoni Moda Variable', 'Bodoni 72', serif;
+    /* Display voice: the board title, wordmark and empty-state titles only. Never labels, buttons or data. */
+    --font-display: 'Funnel Display Variable', ui-sans-serif, system-ui, sans-serif;
+    --color-desk: var(--desk);
+    --color-tint: var(--tint);
     --color-ember: var(--ember);
     --color-ember-foreground: var(--ember-foreground);
     --color-paper: var(--paper);
@@ -59,25 +61,37 @@
 }
 
 :root {
-    /* Light: a daytime desk. Cool paper, slate panels, black ink. */
-    --paper: oklch(0.975 0.006 245);
-    --ink: oklch(0.2 0.025 255);
-    --slate: oklch(0.5 0.055 248);
-    --slate-deep: oklch(0.36 0.05 250);
-    --ember: oklch(0.7 0.17 52);
-    --ember-foreground: oklch(0.2 0.025 255);
-    --board-line: oklch(0.3 0.05 250 / 0.14);
-    --statue-opacity: 0.62;
-    --statue-filter: none;
+    /* Light: the studio by day. Vulcan on a pale backdrop; ivory cards; folders in deep cloth colours. */
+    --desk: rgb(207 199 193);
+    --paper: rgb(252 249 245);
+    --ink: rgb(18 20 24);
+    --slate: rgb(78 96 115);
+    --slate-deep: rgb(42 54 68);
+    --ember: rgb(236 122 46);
+    --ember-foreground: rgb(18 20 24);
+    --tint: rgb(42 63 87);
+    --on-slate: rgb(248 248 249);
+    --on-tint: rgb(247 250 252);
+    --shadow: rgb(8 13 23);
+    --folder-0: rgb(31 82 90);
+    --folder-1: rgb(37 50 74);
+    --folder-2: rgb(72 82 51);
+    --folder-3: rgb(93 53 68);
+    --folder-4: rgb(59 82 109);
+    --folder-5: rgb(42 74 62);
+    --folder-6: rgb(90 65 49);
+    --statue: url("./assets/statue-light.jpg");
+    --statue-cut: url("./assets/statue-light.png");
+    --light-field-opacity: 0.6;
 
-    --background: oklch(0.955 0.01 245);
+    --background: var(--desk);
     --foreground: var(--ink);
     --card: var(--paper);
     --card-foreground: var(--ink);
     --popover: var(--paper);
     --popover-foreground: var(--ink);
-    --primary: var(--slate-deep);
-    --primary-foreground: oklch(0.98 0.004 245);
+    --primary: var(--tint);
+    --primary-foreground: var(--on-tint);
     --secondary: oklch(0.92 0.016 245);
     --secondary-foreground: var(--ink);
     --muted: oklch(0.935 0.013 245);
@@ -87,13 +101,13 @@
     --destructive: oklch(0.52 0.2 27);
     --border: oklch(0.85 0.02 245);
     --input: oklch(0.82 0.022 245);
-    --ring: oklch(0.52 0.09 250);
+    --ring: var(--tint);
     --chart-1: oklch(0.6 0.06 248);
     --chart-2: oklch(0.5 0.055 248);
     --chart-3: oklch(0.4 0.05 250);
     --chart-4: oklch(0.7 0.17 52);
     --chart-5: oklch(0.3 0.04 252);
-    --radius: 0.625rem;
+    --radius: 0.75rem;
     --sidebar: var(--paper);
     --sidebar-foreground: var(--ink);
     --sidebar-primary: var(--slate-deep);
@@ -105,18 +119,30 @@
 }
 
 .dark {
-    /* Dark: the same desk after hours. Deep slate ink, marble paper, the statue dimmed. */
-    --paper: oklch(0.33 0.032 250);
-    --ink: oklch(0.95 0.008 245);
-    --slate: oklch(0.42 0.05 248);
-    --slate-deep: oklch(0.34 0.045 250);
-    --ember: oklch(0.74 0.16 55);
-    --ember-foreground: oklch(0.2 0.025 255);
-    --board-line: oklch(0.9 0.01 245 / 0.14);
-    --statue-opacity: 0.5;
-    --statue-filter: brightness(0.62) saturate(0.85);
+    /* Dark: the same studio by forge light, on a slate backdrop. */
+    --desk: rgb(31 41 51);
+    --paper: rgb(47 54 63);
+    --ink: rgb(239 239 237);
+    --slate: rgb(63 79 96);
+    --slate-deep: rgb(39 50 63);
+    --ember: rgb(246 144 72);
+    --ember-foreground: rgb(18 20 24);
+    --tint: rgb(132 162 191);
+    --on-slate: rgb(248 248 249);
+    --on-tint: rgb(15 23 36);
+    --shadow: rgb(8 13 23);
+    --folder-0: rgb(43 108 118);
+    --folder-1: rgb(58 77 112);
+    --folder-2: rgb(98 110 69);
+    --folder-3: rgb(122 74 94);
+    --folder-4: rgb(81 110 143);
+    --folder-5: rgb(60 104 87);
+    --folder-6: rgb(122 89 67);
+    --statue: url("./assets/statue-dark.jpg");
+    --statue-cut: url("./assets/statue-dark.png");
+    --light-field-opacity: 0.7;
 
-    --background: oklch(0.21 0.026 252);
+    --background: var(--desk);
     --foreground: var(--ink);
     --card: oklch(0.255 0.03 252);
     --card-foreground: var(--ink);
@@ -133,7 +159,7 @@
     --destructive: oklch(0.68 0.19 25);
     --border: oklch(0.38 0.03 250);
     --input: oklch(0.4 0.03 250);
-    --ring: oklch(0.66 0.09 250);
+    --ring: var(--tint);
     --chart-1: oklch(0.7 0.06 248);
     --chart-2: oklch(0.6 0.055 248);
     --chart-3: oklch(0.5 0.05 250);
@@ -173,16 +199,40 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The statue lives behind everything, at low opacity. */
+  /*
+   * The studio photograph of Vulcan (::after), anchored right at full strength; the plain backdrop
+   * fades into the canvas (the backdrop's own colour), so there is no seam. ::before is the photo's
+   * light blurred far past recognition across the board, giving the cards' glass something to bend.
+   */
   body::before {
     content: "";
     position: fixed;
-    inset: 0;
+    inset: -10%;
     z-index: 0;
     pointer-events: none;
-    background: url("./assets/vulcanus-statue.webp") right center / cover no-repeat;
-    opacity: var(--statue-opacity);
-    filter: var(--statue-filter);
+    background: var(--statue) center / cover no-repeat;
+    filter: blur(80px);
+    opacity: var(--light-field-opacity);
+    transform: translateX(-30%) scale(1.3);
+    /* The light stays on the board side; it is gone before it reaches Vulcan. */
+    -webkit-mask-image: linear-gradient(to right, #000 25%, transparent 62%);
+    mask-image: linear-gradient(to right, #000 25%, transparent 62%);
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    top: 50%;
+    right: 0;
+    /* About three quarters of the board panel (3/5 of the window), as in the macOS app; the box has
+       the photograph's own shape, so the fade below is measured on the photo itself. */
+    width: max(47vw, 90vh);
+    aspect-ratio: 3 / 2;
+    translate: 0 -50%;
+    z-index: 0;
+    pointer-events: none;
+    /* The photograph with its backdrop already faded to transparent on the left, top and bottom
+       (statue-*.png, made from the JPEGs), so it melts into the canvas in every web engine. */
+    background: var(--statue-cut) center / cover no-repeat;
   }
   #root {
     position: relative;
@@ -191,7 +241,7 @@
 
   /* Browser surfaces that ship with defaults, themed from the palette. */
   ::selection {
-    background: color-mix(in oklch, var(--slate) 38%, transparent);
+    background: color-mix(in oklch, var(--tint) 30%, transparent);
     color: inherit;
   }
   * {
@@ -206,43 +256,87 @@
     caret-color: var(--ember);
   }
   input[type="range"] {
-    accent-color: var(--slate-deep);
+    accent-color: var(--tint);
   }
 }
 
 @layer components {
   .font-display {
     font-family: var(--font-display);
-    font-optical-sizing: auto;
-    letter-spacing: -0.01em;
-  }
-
-  /* Paper clipping: a backing layer with a ragged edge (mask) so content stays crisp. */
-  .paper {
-    background: var(--clip-paper, var(--paper));
-    -webkit-mask-image: var(--paper-mask);
-    mask-image: var(--paper-mask);
-    -webkit-mask-size: 100% 100%;
-    mask-size: 100% 100%;
-  }
-
-  /* Static paper panels (title label, empty-state card, viewer panel): shadow follows the tear. */
-  .clip {
-    --r: 0deg;
-    position: relative;
-    rotate: var(--r);
-    filter: drop-shadow(0 1px 1.5px oklch(0.2 0.04 255 / 0.28)) drop-shadow(0 6px 10px oklch(0.2 0.04 255 / 0.16));
+    font-weight: 600;
+    letter-spacing: -0.025em;
   }
 
   /*
-   * Board clippings. Hover must stay cheap on software-rendered WebKit, so every frame only moves
-   * or fades layers that are already painted: no filter or mask is ever transitioned.
+   * Glass for floating chrome (the board controls, the composer, caption bars on pictures): a
+   * frosted, tinted surface with a light top edge. Only a handful exist at once, so the blur stays
+   * affordable on software-rendered WebKit.
    */
+  .glass {
+    background: color-mix(in oklch, var(--paper) 72%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.45),
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.25),
+      0 1px 2px color-mix(in oklch, var(--shadow) 12%, transparent),
+      0 8px 24px color-mix(in oklch, var(--shadow) 10%, transparent);
+  }
+  .dark .glass {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.08),
+      0 8px 24px color-mix(in oklch, var(--shadow) 30%, transparent);
+  }
+  /* The one veil every glass piece on a file card wears, so it looks the same over any picture. */
+  .glass-veil {
+    background: color-mix(in oklch, var(--paper) 82%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), inset 0 0 0 0.5px rgb(255 255 255 / 0.22);
+  }
+
+  /*
+   * Board cards: tinted glass without a live blur (dozens are on screen, and hover must stay cheap
+   * on software-rendered WebKit): a tinted fill, a top-lit edge and a soft two-layer shadow.
+   */
+  .card {
+    --card-tint: var(--paper);
+    position: relative;
+    border-radius: var(--card-radius);
+    background: color-mix(in oklch, var(--card-tint) 86%, transparent);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.5),
+      inset 0 0 0 1px rgb(255 255 255 / 0.18),
+      0 1px 2px color-mix(in oklch, var(--shadow) 12%, transparent),
+      0 8px 18px color-mix(in oklch, var(--shadow) 12%, transparent);
+  }
+  .dark .card {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      inset 0 0 0 1px rgb(255 255 255 / 0.06),
+      0 8px 18px color-mix(in oklch, var(--shadow) 30%, transparent);
+  }
+  .card[data-folder] {
+    background: color-mix(in oklch, var(--card-tint) 88%, transparent);
+    color: var(--on-slate);
+  }
+
+  /* Static panels (empty states, the viewer's audio panel). */
+  .panel {
+    background: var(--paper);
+    border-radius: 26px;
+    box-shadow:
+      0 1px 2px color-mix(in oklch, var(--shadow) 10%, transparent),
+      0 12px 32px color-mix(in oklch, var(--shadow) 14%, transparent);
+  }
+
+  /* Board slots. Hover only moves or fades layers already painted: no filter is ever transitioned. */
   .clip-slot {
-    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     position: relative;
     /* Drop back below neighbours only after the card has settled, so overlaps never pop mid-move. */
-    transition: z-index 0s linear 0.3s;
+    transition: z-index 0s linear 0.18s;
   }
   .clip-slot:hover,
   .clip-slot:focus-within {
@@ -254,9 +348,9 @@
     position: relative;
     rotate: var(--r);
     transition:
-      translate 0.3s var(--ease-out),
-      rotate 0.3s var(--ease-out),
-      scale 0.3s var(--ease-out);
+      translate 0.18s var(--ease-out),
+      rotate 0.18s var(--ease-out),
+      scale 0.18s var(--ease-out);
   }
   .clip-slot:hover .clip-card,
   .clip-slot:focus-within .clip-card {
@@ -264,47 +358,39 @@
     translate: 0 -5px;
     scale: 1.014;
   }
-  /* Explorer states. Selection is a plain ring (ember stays reserved for new files). */
-  .clip-slot[data-selected] {
-    outline: 2px solid var(--ring);
-    outline-offset: 8px;
-    border-radius: 6px;
+  /* Selection rings the card and tilts with it; ember stays reserved for the forge light. */
+  .clip-ring {
+    position: absolute;
+    inset: -5px;
+    border-radius: calc(var(--card-radius) + 5px);
+    pointer-events: none;
+    opacity: 0;
+  }
+  .clip-slot[data-selected] .clip-ring {
+    opacity: 1;
+    outline: 2.5px solid var(--tint);
+    box-shadow: 0 0 0 6px color-mix(in oklch, var(--tint) 20%, transparent);
+  }
+  .clip-slot[data-drop-active] .clip-ring {
+    opacity: 1;
+    outline: 2.5px dashed var(--tint);
   }
   .clip-slot[data-cut] .clip-card {
     opacity: 0.5;
-  }
-  .clip-slot[data-drop-active] {
-    outline: 2px dashed var(--ring);
-    outline-offset: 10px;
-    border-radius: 6px;
   }
   .clip-slot[data-drop-active] .clip-card {
     translate: 0 -5px;
     scale: 1.05;
     rotate: 0deg;
   }
-  /* Wide HTML canvases keep the explorer states but not the hover lift: the page owns the pointer. */
-  .html-slot[data-selected] {
-    outline: 2px solid var(--ring);
-    outline-offset: 10px;
-    border-radius: 6px;
-  }
-  .html-slot[data-cut] .clip-card {
-    opacity: 0.5;
-  }
-  .clip-edge {
-    position: absolute;
-    inset: -8px;
-    filter: drop-shadow(0 1px 1.5px oklch(0.2 0.04 255 / 0.28)) drop-shadow(0 5px 8px oklch(0.2 0.04 255 / 0.16));
-  }
   .clip-shade {
     position: absolute;
-    inset: 6px -4px -16px;
-    border-radius: 12px;
-    background: oklch(0.2 0.04 255 / 0.34);
-    filter: blur(14px);
+    inset: 10px 2px -10px;
+    border-radius: var(--card-radius);
+    background: color-mix(in oklch, var(--shadow) 22%, transparent);
+    filter: blur(16px);
     opacity: 0;
-    transition: opacity 0.3s var(--ease-out);
+    transition: opacity 0.18s var(--ease-out);
     pointer-events: none;
   }
   .clip-slot:hover .clip-shade,
@@ -314,6 +400,31 @@
   .clip-fresh {
     /* backwards, not both: the settled state must not pin translate/scale over the hover lift. */
     animation: clip-drop 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+
+  /* The forge light: a card being written glows ember from beneath and breathes; new ones hold it low. */
+  .forge {
+    position: absolute;
+    inset: 6px 0 -6px;
+    border-radius: var(--card-radius);
+    background: var(--ember);
+    filter: blur(16px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.6s ease-out;
+  }
+  .forge[data-state="new"] {
+    opacity: 0.32;
+  }
+  .forge[data-state="writing"] {
+    opacity: 0.55;
+    animation: forge-breathe 1.1s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes forge-breathe {
+  to {
+    opacity: 0.85;
   }
 }
 
@@ -338,9 +449,68 @@
     animation: none;
     transition: none;
   }
+  .forge[data-state="writing"] {
+    animation: none;
+  }
   .clip-slot:hover .clip-card,
   .clip-slot:focus-within .clip-card {
     translate: none;
     scale: none;
   }
+}
+
+/* Cards that change place glide there (reduced motion: they move straight). */
+.masonry-item {
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .masonry-item {
+    transition: none;
+  }
+}
+
+/* Card sizes: Medium tightens the type; Small is a tile (picture and name, no details line). */
+.clip-slot[data-density="medium"] .cap-name { font-size: 12.5px; }
+.clip-slot[data-density="medium"] .cap-meta { font-size: 11px; }
+.clip-slot[data-density="medium"] .page-title { font-size: 12.5px; }
+.clip-slot[data-density="medium"] .page-body { font-size: 11px; -webkit-line-clamp: 5; }
+.clip-slot[data-density="small"] .cap-name { font-size: 11.5px; }
+.clip-slot[data-density="small"] .cap-detail,
+.clip-slot[data-density="small"] .kind-pill { display: none; }
+.clip-slot[data-density="small"] .page-title { font-size: 10.5px; }
+.clip-slot[data-density="small"] .page-body { font-size: 9px; -webkit-line-clamp: 3; }
+
+/*
+ * The folder stack: papers stand 24px out of the folder's top edge, rise and fan when the pointer
+ * reaches for it, and open further while a file is held over it.
+ */
+.peek-paper {
+  translate: 0 calc(100% - 24px);
+  rotate: var(--tilt);
+  transform-origin: bottom center;
+  transition: translate 0.35s cubic-bezier(0.34, 1.3, 0.64, 1), rotate 0.35s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+.clip-slot:hover .peek-paper {
+  translate: calc((var(--i) - 1) * -8px) calc(100% - 34px);
+  rotate: calc(var(--tilt) * 1.8);
+}
+.clip-slot[data-drop-active] .peek-paper {
+  translate: calc((var(--i) - 1) * -14px) calc(100% - 48px);
+  rotate: calc(var(--tilt) * 2.6);
+}
+.peek {
+  /* Only what stands above the folder's top edge shows; drawn for Large, scaled at other sizes. */
+  transform-origin: bottom left;
+}
+.clip-slot[data-density="medium"] .peek { scale: 0.76; }
+.clip-slot[data-density="small"] .peek { scale: 0.59; }
+@media (prefers-reduced-motion: reduce) {
+  .peek-paper { transition: none; }
+}
+
+/* Settings groups: soft panels on the dialog's ivory, as grouped forms are on macOS. */
+.settings-group {
+  border-radius: 18px;
+  background: color-mix(in oklch, var(--desk) 40%, transparent);
+  padding: 16px 18px;
 }

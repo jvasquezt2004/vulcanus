@@ -41,7 +41,13 @@ export function useFileOps(dir: DirectoryState, toast: Toaster) {
 			move: (paths: string[], dest: string) =>
 				run(() => api.fsMove({ paths, dest }), (p) => p, (p) => `Moved ${p.length} ${plural(p.length, "item", "items")}${dest ? ` to “${leaf(dest)}”` : " to the top folder"}`),
 			copy: (paths: string[], dest: string) => run(() => api.fsCopy({ paths, dest }), (p) => p, (p) => `Copied ${p.length} ${plural(p.length, "item", "items")}`),
-			trash: (paths: string[]) => run(() => api.fsTrash({ paths }), () => [], () => `Moved ${paths.length} ${plural(paths.length, "item", "items")} to the trash`),
+			// Resolves to the trashed paths on success (null on failure), so callers can tell the two apart.
+			trash: (paths: string[]) =>
+				run(
+					() => api.fsTrash({ paths }).then((r): FsResult<string[]> => (r.ok ? { ok: true, value: paths } : r)),
+					() => [],
+					() => `Moved ${paths.length} ${plural(paths.length, "item", "items")} to the trash`,
+				),
 			compress: (paths: string[], name: string, onError?: (m: string) => void) => run(() => api.fsCompress({ paths, name }), (p) => [p], (p) => `Created “${leaf(p)}”`, onError),
 			extract: (path: string) => run(() => api.fsExtract({ path }), (p) => [p], (p) => `Extracted to “${leaf(p)}”`),
 			reveal: (path: string) => api.fsReveal({ path }),

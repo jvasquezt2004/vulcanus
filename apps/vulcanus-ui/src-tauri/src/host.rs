@@ -1,6 +1,6 @@
 //! Host-side supervisor for capabilities.
 //!
-//! On macOS and Linux the agent harness runs inside a native sandbox, and the OS
+//! On Linux the agent harness runs inside a native sandbox, and the OS
 //! extends that policy to every process it spawns — including MCP servers and the
 //! CLIs the agent invokes. That is why a sandboxed `uv run` cannot use a project's
 //! real environment (or extras such as MLX).

@@ -7,7 +7,7 @@
 import type { DirEntry, DirListing } from "../../shared/files";
 import type { ChatMessage, ChatSummary } from "../../shared/chats";
 import type { AppSettings, ModelInfo, NewSkill, RunRequest, SandboxStatus, SkillDetail } from "../../shared/harness";
-import statueUrl from "../assets/vulcanus-statue.webp";
+import statueUrl from "../assets/statue-light.jpg";
 import { getMockUrl, registerMockUrl } from "@/lib/files";
 import { nameProblem, splitName, uniqueName } from "./names";
 import { emit } from "@/lib/rpc";

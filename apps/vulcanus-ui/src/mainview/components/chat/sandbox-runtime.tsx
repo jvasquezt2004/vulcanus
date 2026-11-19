@@ -1,4 +1,6 @@
+import { BoxIcon } from "lucide-react";
 import * as React from "react";
+import { SectionHeader } from "./section-header";
 import { errorMessage } from "../../../shared/errors";
 import { HARNESS_IDS, type HarnessId, type SandboxStatus } from "../../../shared/harness";
 import { Button } from "@/components/ui/button";
@@ -69,9 +71,10 @@ export function SandboxRuntime({ onReady, onBusyChange, onStatus, external }: { 
 	}) : [];
 
 	return (
-		<section aria-labelledby={titleId} aria-busy={disabled} className="space-y-3 border-b pb-5">
-			<h2 id={titleId} className="text-sm font-medium">Linux sandbox</h2>
-			<p role="status" className="text-sm text-muted-foreground">
+		<section aria-labelledby={titleId} aria-busy={disabled} className="settings-group space-y-3">
+			<SectionHeader id={titleId} icon={<BoxIcon />} title="Sandbox" summary="Agents run inside a Linux sandbox, with a private Python and their own sign-ins." />
+			<p role="status" className="flex items-center gap-2 text-sm font-medium">
+				{preparing && <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-ember" />}
 				{checking ? "Checking runtime…" : preparing ? "Preparing Python and packages… Keep this window open; the first download may take a few minutes." : busy === "refreshing" ? "Refreshing runtime and harness discovery…" : !status ? "Runtime status unavailable." : !status.supported ? "Not supported on this OS. Native containment is Linux-only; runs on this platform are not sandboxed." : status.ready ? "Ready. Harnesses and their tools run in the Linux sandbox." : "Not ready. Linux runs are blocked until sandbox prerequisites are available."}
 			</p>
 			{status?.reason && <p className="break-words text-sm text-muted-foreground">{status.reason}</p>}

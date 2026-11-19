@@ -89,8 +89,8 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
 </table>
 
 - **See results where they're made.** Images show, audio plays, PDFs are readable, and folders open without leaving
-  the window. HTML reports and charts run live in a wide canvas on the board — interactive right away, fullscreen on
-  demand — sandboxed with no network, no storage and no access to the app. Plain-text transcripts wrap naturally
+  the window. HTML reports and charts show a preview on their card and open fully interactive in the viewer,
+  sandboxed with no network, no storage and no access to the app. Plain-text transcripts wrap naturally
   across the viewer; source-code previews keep syntax highlighting.
 - **Work like in a file explorer.** Create files with any extension, create folders, rename, cut, copy, paste, move by
   dragging, compress to zip, extract archives. Deleted files go to the system trash, and nothing is ever overwritten.
@@ -146,8 +146,8 @@ live in Vulcanus's own data folder, so you can add them without rebuilding. Exis
 On Linux, enabled skills are read-only mounts inside the harness's private sandbox home. Host harness settings
 and working-folder discovery directories are untouched. Changes apply on the next turn and start a fresh harness
 session while preserving the displayed chat transcript. Closing Vulcanus removes access through its processes;
-normal harness sessions receive no mounts. macOS grants the harness read-only access to a temporary snapshot and
-lists its skills in the prompt; other platforms use the same prompt-based catalog without confinement. See the [skill guide](skills/README.md) for the format, lifetime, and supported resources.
+normal harness sessions receive no mounts. The macOS app grants the harness read-only access to a temporary snapshot
+and lists its skills in the prompt; Windows uses the same prompt-based catalog without confinement. See the [skill guide](skills/README.md) for the format, lifetime, and supported resources.
 
 | In this repository | What it is | Stack |
 |---|---|---|
@@ -156,7 +156,8 @@ lists its skills in the prompt; other platforms use the same prompt-based catalo
 | [`apps/charts-mcp`](apps/charts-mcp) | Chart CLI and optional MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) | Python 3.13, uv |
 | [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model shared by both servers | Python 3.13, uv |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
-| [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
+| [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app (Windows, Linux) | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
+| [`apps/vulcanus-macos`](apps/vulcanus-macos) | Native macOS app | SwiftUI, Swift 6, [GRDB](https://github.com/groue/GRDB.swift), [Textual](https://github.com/gonzalezreal/textual), [Yams](https://github.com/jpsim/Yams) |
 
 ## Install the MCP only
 
@@ -258,8 +259,8 @@ without that option the server does not infer the project from its own working d
 `apps/vulcanus-ui` is the Rust/Tauri 2 desktop app with React chat, folder board,
 viewers, and visual design. It has no Bun backend or sidecar; Bun is only the frontend build tool.
 The Python MCP servers remain separate. Linux x86_64 is the verification target; the bundled sandbox runtime also
-supports Linux aarch64. macOS (Apple silicon and Intel) is confined with Seatbelt, see
-[macOS harness sandbox](#macos-harness-sandbox). Windows has no containment.
+supports Linux aarch64. Windows has no containment. On macOS, use the native app instead
+([Run the macOS app](#run-the-macos-app)): this build does not run agents there.
 
 Install [Rust](https://rustup.rs/) (1.90 or newer), [Bun](https://bun.sh/), and at least one
 agent CLI. Desktop preparation bundles its own pinned `uv`; it does not install it globally.
@@ -303,13 +304,7 @@ Outputs are under `src-tauri/target/release/bundle/`. Builds are unsigned; no au
 On Arch, point the AppImage bundler at GStreamer's helper directory:
 `GSTREAMER_HELPERS_DIR=/usr/lib/gstreamer-1.0 bun run build`.
 
-**macOS.** Install the Xcode Command Line Tools (`xcode-select --install`), [Rust](https://rustup.rs/) and
-[Bun](https://bun.sh/); media playback uses the system WebKit, so there is nothing else to install and no sandbox
-helper to add: `/usr/bin/sandbox-exec` ships with macOS. Build a `.app` and `.dmg` for the machine's own architecture
-with `bun run build` (or `bun run build --bundles app`); outputs are under `src-tauri/target/release/bundle/`.
-Build Apple silicon and Intel separately, there is no universal sandbox runtime. Apple silicon is the verification
-target; Intel uses the same code and hash-locked wheels but is untested. Builds are unsigned and not notarized, so
-macOS blocks the first launch until you approve it under System Settings, Privacy & Security.
+**macOS** has its own native app; see [Run the macOS app](#run-the-macos-app).
 
 The `.deb` and Fedora `.rpm` require distro `bubblewrap`, `passt` (supplies `pasta`), and `util-linux` (supplies `setpriv`), plus
 existing GStreamer codec dependencies. Install with `apt` or `dnf` (not just `dpkg -i` or `rpm -i`) so dependencies resolve:
@@ -355,7 +350,7 @@ there is no unsandboxed fallback.
 Do not disable AppArmor/SELinux/kernel protections, add SUID bits, or install a privileged daemon to work around a failure.
 
 `bun run prepare` (also used by development and production builds) packages **uv 0.13.7** at
-`sandbox-runtime/uv`, selecting only the Linux or macOS target platform and architecture. Other builds download no runtime.
+`sandbox-runtime/uv`, selecting only the Linux target architecture. Other builds download no runtime.
 The official [immutable release](https://github.com/astral-sh/uv/releases/tag/0.13.7) archives are checked against
 these committed SHA256 pins **before extraction**; the extracted executable is independently checked on every preparation:
 
@@ -363,8 +358,6 @@ these committed SHA256 pins **before extraction**; the extracted executable is i
 |---|---|
 | [`uv-x86_64-unknown-linux-musl.tar.gz`](https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-unknown-linux-musl.tar.gz.sha256) | `287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9` |
 | [`uv-aarch64-unknown-linux-musl.tar.gz`](https://github.com/astral-sh/uv/releases/download/0.13.7/uv-aarch64-unknown-linux-musl.tar.gz.sha256) | `2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45` |
-| [`uv-aarch64-apple-darwin.tar.gz`](https://github.com/astral-sh/uv/releases/download/0.13.7/uv-aarch64-apple-darwin.tar.gz.sha256) | `81b811b57e4624df7ed3aac148e0359100d9962f3d9dce00aec533dc2e086731` |
-| [`uv-x86_64-apple-darwin.tar.gz`](https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-apple-darwin.tar.gz.sha256) | `20c47e4c1f630b8abaff8c291fa9b9aa300fef92c4fbff95adf198b55287cda7` |
 
 Checksum provenance is the official release's checksum assets and matching GitHub release API digests, not a mutable
 installer script. The resource includes uv's MIT license and a manifest recording its version, URL and hashes.
@@ -401,7 +394,7 @@ command: it connects to a private Unix socket (granted by exact path in the Seat
 forwards stdio to the host process. Agent-written scripts still run through the harness's own shell and private
 Python runtime, inside the sandbox.
 
-Host execution is the default for every discovered capability on macOS and Linux. A manifest can opt back into
+Host execution is the default for every discovered capability wherever agents are sandboxed (Linux, and the macOS app). A manifest can opt back into
 in-sandbox execution with `"runtime": "sandbox"` (for trusted, dependency-free tools); on Windows, where there is
 no native confinement, the direct command is used. The supervisor only launches commands registered by id during
 discovery — a bridge cannot ask it to run an arbitrary executable. Host capabilities inherit your HOME, credentials
@@ -461,54 +454,9 @@ For Codex, enable device-code login in account/workspace security settings if re
 For OpenCode, choose an API-key, device-code or manual authorization-code method; host browser callbacks are not forwarded.
 On Windows, no sandbox is available; existing execution behavior is not a security sandbox.
 
-### macOS harness sandbox
-
-On macOS, sandboxing is **mandatory** for the harness itself (harness and Codex app-server); capabilities run on
-the host through the bridge described above. macOS has no mount, PID or network
-namespaces, so confinement is one deny-by-default [Seatbelt](https://developer.apple.com/library/archive/documentation/Security/Conceptual/AppSandboxDesignGuide/AboutAppSandbox/AboutAppSandbox.html)
-profile applied with the system's `/usr/bin/sandbox-exec`. The kernel enforces it on the harness and everything it
-spawns, and a child can only tighten it. Seatbelt is the mechanism behind Apple's App Sandbox and Chromium's renderer
-sandbox; `sandbox-exec` is its command-line front end. Apple marks that tool deprecated, but it is SIP-protected, ships
-with every macOS release and is how several agent CLIs confine commands; there is nothing to install.
-As on Linux, this is not a VM and not an outbound-data filter: an agent can send data it can read to internet services.
-
-What the agent gets, and what differs from Linux:
-
-| | Linux | macOS |
-|---|---|---|
-| Filesystem | Private mount namespace; the host does not exist | Same policy by path: only the workspace, the harness's private profile and shared memory are writable; only the Python runtime, resolved tools and system essentials are readable. Denied paths report `Operation not permitted` instead of being absent |
-| HOME | `/home/sandbox` (remapped) | The private profile directory itself, under `~/Library/Application Support/dev.vulcanus.ui/sandbox/profiles/<harness>` |
-| Temp files | Private `/tmp` | `HOME/tmp`. The per-user temp directory shared with the host is never writable, so a hostile agent cannot poison the caches other tools keep there |
-| Internet and DNS | Through a private network namespace | Allowed |
-| Host loopback services (databases, dev servers) | Unreachable | Unreachable for Claude Code, Codex and Python, which also cannot run their own local servers because macOS has a single network stack. **OpenCode is the exception**: its private server listens on a random loopback port, so its profile may use loopback except for every port a host process was already listening on and OpenCode's own background-service port (that server is unsandboxed and holds your provider credentials). A host service that starts *after* an OpenCode run begins, and root-owned listeners the snapshot cannot see, are not covered |
-| Host Unix sockets | Denied | Denied, except the DNS resolver and the app's host-capability bridge socket |
-| Environment | Cleared and rebuilt | Cleared and rebuilt |
-| Skills | Read-only mounts at each harness's native path | Read-only snapshot listed in the prompt |
-| If the app is force-killed | Agent processes die with it | macOS has no parent-death signal: processes stop when a turn ends or the app quits normally, but after a force-kill a stray one can linger until you stop it in Activity Monitor |
-
-Tools are resolved from your login `PATH` and granted read-only as whole installations, never your HOME: Homebrew
-formulae (the binary's own `Cellar` directory and the libraries it links), nvm, fnm, mise and asdf installs, and venvs
-with their base interpreter. A tool that finds its libraries through `@rpath` or another location outside its own
-installation fails inside the sandbox rather than widening the grant. `git` resolves to the real binary in the Command Line Tools, not the `/usr/bin/git` shim, whose lookup cache
-lives in the host-shared temp directory.
-
-**Local models in OpenCode.** The sandbox's OpenCode has its own private config, so it does not see your
-`~/.config/opencode/opencode.json`. Providers there whose `baseURL` points at this computer (`127.0.0.1`, `localhost`
-or `::1`, for example an MLX or Ollama server) are copied into that private config on every launch and their ports are
-re-opened, so the model appears in the app and works. Nothing else is copied: cloud providers, API keys, MCP servers and
-other settings stay on the host. Remove the provider from your host config and it disappears from the sandbox too.
-The sandbox cannot see your host OpenCode logins, so sign in to cloud providers with `vulcanus-ui sandbox opencode auth login`.
-
-On launch the app prepares the sandbox in the background, exactly as on Linux: application-owned **Python 3.13.17,
-NumPy 2.5.4 and pandas 3.1.1** from the committed hash lock (`requirements.macos.lock`, Apple silicon and Intel
-wheels), provisioned with the bundled uv. The first launch downloads roughly 100 MB; progress, cancel and retry live
-in **Capability settings**. Sign in and run the runtime the same way (`vulcanus-ui sandbox status`, `prepare`, `claude`,
-`codex`, `opencode`, `python`). Logins are separate from your host's: the sandbox cannot see your host keychain,
-`~/.claude` or other credentials, so each harness signs in once inside it.
-
 ### First run
 
-1. On Linux or macOS, the header's **Sandbox** badge is for the agent's own scripts. Wait for it if you plan to let the
+1. On Linux, the header's **Sandbox** badge is for the agent's own scripts. Wait for it if you plan to let the
    agent write code, then sign in with the sandbox CLI commands above (**Capability settings** shows copyable ones).
    MCP servers and CLI capabilities run on the host and do not use that private Python runtime.
 2. **Choose folder** in the board's toolbar. This is where the agent works and what the board shows.
@@ -524,18 +472,109 @@ Claude Code runs with a strict desktop MCP configuration, so externally configur
 
 The folder board works like a file explorer: click to select, double-click to open (images, audio, PDF, text and
 video preview in place), drag onto a folder to move, right-click for rename, cut, copy, paste, compress, extract and
-move to trash. HTML files are the exception: they render live in a full-width canvas above the columns, so a generated
-chart or report is interactive without opening anything. Those pages run in a sandboxed frame with an opaque origin and
+move to trash. HTML files show a preview of the page on their card; open one to use it. Those pages run in a sandboxed frame with an opaque origin and
 a `sandbox allow-scripts` CSP — inline scripts and styles work, but they get no network, no storage, no same-origin
 reads and no Tauri APIs. A page that pulls a library from a CDN will render partially; **Open with…** in a real browser
 still works for those. Files go to the system trash, and nothing is ever overwritten.
+
+## Run the macOS app
+
+`apps/vulcanus-macos` is a native SwiftUI version of the desktop app for macOS 15 and later, with Liquid Glass on
+macOS 26. It has the same features as the Tauri app (chat on Claude Code, Codex and OpenCode, the folder board and
+viewer, capabilities, skills and the Seatbelt sandbox) and reads and writes the same chat transcripts and settings.
+The backend is Swift too (`VulcanusKit/Sources/VulcanusCore`), ported from the Rust host; the Tauri app remains the
+Windows and Linux client.
+
+**You need:** Xcode 16 or newer and at least one agent CLI. The MCP servers are found the same way as for the Tauri
+app (a checkout, or `uv tool install` as in [Host capabilities](#host-capabilities-mcp-servers-and-clis)).
+
+```bash
+# From the repository root
+open apps/vulcanus-macos/Vulcanus.xcodeproj           # then Run (⌘R)
+
+# Or from the terminal
+cd apps/vulcanus-macos
+xcodebuild -scheme Vulcanus -configuration Release -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Release/Vulcanus.app
+```
+
+The Release build is universal (Apple silicon and Intel) and self-contained: a build phase
+(`scripts/bundle-resources.sh`) copies the repository's `skills/`, the capability manifests, and the pinned **uv
+0.13.7**, downloaded once and checked against pinned archive and executable SHA-256 digests
+(`scripts/prepare-uv.sh`, from the official release's checksums), then combined into one universal executable. Without network, Debug builds continue with
+the `uv` on your PATH; Release builds fail rather than ship an unverified runtime. Builds are signed ad hoc with the
+hardened runtime, and not notarized: copy the app to `/Applications` and approve the first launch under System
+Settings, Privacy & Security. The app icon is generated from the statue artwork by `scripts/make-icon.swift`.
+
+Data lives in `~/Library/Application Support/dev.vulcanus.macos`. On first launch the app copies (never moves) the
+Tauri app's macOS data from `dev.vulcanus.ui`: chats, settings, capability manifests, created skills and the private
+sandbox logins. Imported chats start a new harness session on their next message; the transcript stays visible.
+
+Agents run inside a deny-by-default Seatbelt profile, described in [macOS harness sandbox](#macos-harness-sandbox)
+below. **Settings (⌘,)** manages capabilities, skills, the private Python
+runtime and the sandboxed harness logins ("Sign In in Terminal"). The same headless commands exist as in the Tauri
+app, on the app binary:
+
+```bash
+/Applications/Vulcanus.app/Contents/MacOS/Vulcanus sandbox status
+/Applications/Vulcanus.app/Contents/MacOS/Vulcanus sandbox claude auth login
+```
+
+### macOS harness sandbox
+
+In the macOS app, sandboxing is **mandatory** for the harness itself (harness and Codex app-server); capabilities run
+on the host through the bridge described in [Host capabilities](#host-capabilities-mcp-servers-and-clis). macOS has no mount, PID or network
+namespaces, so confinement is one deny-by-default [Seatbelt](https://developer.apple.com/library/archive/documentation/Security/Conceptual/AppSandboxDesignGuide/AboutAppSandbox/AboutAppSandbox.html)
+profile applied with the system's `/usr/bin/sandbox-exec`. The kernel enforces it on the harness and everything it
+spawns, and a child can only tighten it. Seatbelt is the mechanism behind Apple's App Sandbox and Chromium's renderer
+sandbox; `sandbox-exec` is its command-line front end. Apple marks that tool deprecated, but it is SIP-protected, ships
+with every macOS release and is how several agent CLIs confine commands; there is nothing to install.
+As on Linux, this is not a VM and not an outbound-data filter: an agent can send data it can read to internet services.
+
+What the agent gets, compared with the Tauri app on Linux:
+
+| | Linux | macOS |
+|---|---|---|
+| Filesystem | Private mount namespace; the host does not exist | Same policy by path: only the workspace, the harness's private profile and shared memory are writable; only the Python runtime, resolved tools, system essentials and the commands in `/bin` and `/usr/bin` (`ls`, `cat`, `grep`, …) are readable. Denied paths report `Operation not permitted` instead of being absent |
+| HOME | `/home/sandbox` (remapped) | The private profile directory itself, under `~/Library/Application Support/dev.vulcanus.macos/sandbox/profiles/<harness>` |
+| Temp files | Private `/tmp` | `HOME/tmp`. The per-user temp directory shared with the host is never writable, so a hostile agent cannot poison the caches other tools keep there |
+| Internet and DNS | Through a private network namespace | Allowed |
+| Host loopback services (databases, dev servers) | Unreachable | Unreachable for Claude Code, Codex and Python, which also cannot run their own local servers because macOS has a single network stack. **OpenCode is the exception**: its private server listens on a random loopback port, so its profile may use loopback except for every port a host process was already listening on and OpenCode's own background-service port (that server is unsandboxed and holds your provider credentials). A host service that starts *after* an OpenCode run begins, and root-owned listeners the snapshot cannot see, are not covered |
+| Host Unix sockets | Denied | Denied, except the DNS resolver and the app's host-capability bridge socket |
+| Environment | Cleared and rebuilt | Cleared and rebuilt |
+| Skills | Read-only mounts at each harness's native path | Read-only snapshot listed in the prompt |
+| If the app is force-killed | Agent processes die with it | macOS has no parent-death signal: processes stop when a turn ends or the app quits normally, but after a force-kill a stray one can linger until you stop it in Activity Monitor |
+
+Tools are resolved from your login `PATH` and granted read-only as whole installations, never your HOME: Homebrew
+formulae (the binary's own `Cellar` directory and the libraries it links), nvm, fnm, mise and asdf installs, and venvs
+with their base interpreter. Libraries linked through `@rpath`, `@loader_path` or `@executable_path` are resolved
+against the tool's own rpaths; a tool that needs anything else outside its installation fails inside the sandbox rather
+than widening the grant. `git` resolves to the real binary in the Command Line Tools, not the `/usr/bin/git` shim, whose lookup cache
+lives in the host-shared temp directory.
+
+**Local models in OpenCode.** The sandbox's OpenCode has its own private config, so it does not see your
+`~/.config/opencode/opencode.json`. Providers there whose `baseURL` points at this computer (`127.0.0.1`, `localhost`
+or `::1`, for example an MLX or Ollama server) are copied into that private config on every launch and their ports are
+re-opened, so the model appears in the app and works. Nothing else is copied: cloud providers, API keys, MCP servers and
+other settings stay on the host. Remove the provider from your host config and it disappears from the sandbox too.
+The sandbox cannot see your host OpenCode logins, so sign in to cloud providers with `Vulcanus sandbox opencode auth login`.
+
+On launch the app prepares the sandbox in the background: application-owned **Python 3.13.17, NumPy 2.5.4 and
+pandas 3.1.1** from the hash lock built into the app (`SeatbeltSandbox.swift`, Apple silicon and Intel wheels),
+provisioned with the bundled uv. The first launch downloads roughly 100 MB; progress, cancel and retry live in
+**Settings (⌘,) › Sandbox**, which also offers **Sign In in Terminal** for each harness. The same commands work on the
+app binary (`Vulcanus sandbox status`, `prepare`, `claude`, `codex`, `opencode`, `python`). Logins are separate from your host's: the sandbox cannot see your host keychain,
+`~/.claude` or other credentials, so each harness signs in once inside it.
+
+Tests: `cd apps/vulcanus-macos/VulcanusKit && swift test` (add `VULCANUS_LIVE=1` for the checks that talk to the
+installed CLIs, prepare a real runtime in a temporary folder, or use the Trash).
 
 ## Troubleshooting
 
 | You see | Cause and fix |
 |---|---|
 | A capability says **Unavailable** | Install its command on your login PATH (or use `args`/`overrideEnv` in its manifest); desktop Linux and macOS builds bundle uv as a fallback. Host capabilities do not depend on sandbox readiness. Use **Refresh** in Capability settings. |
-| "Couldn't load models. Retry" for an agent | Check sandbox readiness in Capability settings on Linux and macOS, then sign in with `vulcanus-ui sandbox claude`, `vulcanus-ui sandbox codex login` or `vulcanus-ui sandbox opencode auth login` and retry. Host logins are not imported. |
+| "Couldn't load models. Retry" for an agent | Check sandbox readiness in Capability settings on Linux, then sign in with `vulcanus-ui sandbox claude`, `vulcanus-ui sandbox codex login` or `vulcanus-ui sandbox opencode auth login` and retry. In the macOS app, use **Settings (⌘,) › Sandbox › Sign In in Terminal**. Host logins are not imported. |
 | Audio or video says "playback unavailable", or a particular format won't play | Install the GStreamer plugin sets listed above for development/direct binaries, then restart the app. For `.deb`/Fedora `.rpm`, install via `apt`/`dnf` so codec dependencies resolve. For AppImage, rebuild with the needed codecs installed on the build system. |
 | First use of a tool is slow | The model is downloading and is cached afterwards. Host capabilities use your normal Hugging Face cache and login; scripts the agent writes use the private sandbox cache. |
 | The agent says it has no `search_tools`, or a capability says **Prepare this server first** | This only affects capabilities with `"runtime": "sandbox"` in their manifest (the default is `"host"`). Sandboxed projects are read-only and need a one-time `uv sync --project ...` from the repository root: `packages/mcp-toolkit`, `apps/mcp`, `apps/memory-mcp`, `apps/charts-mcp`. Host capabilities install their own dependencies and extras on demand. |

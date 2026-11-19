@@ -19,8 +19,14 @@ export function useDragMove({
 	selected,
 	onGrab,
 	onDrop,
+	onSpring,
+	here,
 }: {
 	selected: ReadonlySet<string>;
+	/** Holding a drag over a folder card opens it (spring-loading, as in file managers). */
+	onSpring?: (folder: string) => void;
+	/** The folder on screen: empty board is a drop target for it. */
+	here?: () => string;
 	/** Called when a drag starts on an entry that wasn't selected, so it becomes the selection. */
 	onGrab: (entry: DirEntry) => void;
 	onDrop: (paths: string[], dest: string) => void;
@@ -29,8 +35,8 @@ export function useDragMove({
 	const [target, setTarget] = React.useState<string | null>(null);
 	/** True right after a drag ends, so the click that follows it is ignored. */
 	const justDragged = React.useRef(false);
-	const latest = React.useRef({ selected, onGrab, onDrop });
-	latest.current = { selected, onGrab, onDrop };
+	const latest = React.useRef({ selected, onGrab, onDrop, onSpring, here });
+	latest.current = { selected, onGrab, onDrop, onSpring, here };
 
 	const start = React.useCallback((event: React.PointerEvent, entry: DirEntry) => {
 		if (event.button !== 0) return;
@@ -38,11 +44,18 @@ export function useDragMove({
 		let active = false;
 		let paths: string[] = [];
 		let current: string | null = null;
+		let spring: { folder: string; timer: ReturnType<typeof setTimeout> } | null = null;
+		const cancelSpring = () => {
+			if (spring) clearTimeout(spring.timer);
+			spring = null;
+		};
 
 		const validTarget = (x: number, y: number): string | null => {
-			const el = document.elementFromPoint(x, y)?.closest("[data-drop-path]");
-			if (!el) return null;
-			const dest = el.getAttribute("data-drop-path") ?? "";
+			const under = document.elementFromPoint(x, y);
+			const el = under?.closest("[data-drop-path]");
+			// Empty board: the folder on screen (useful after a folder sprang open mid-drag).
+			const dest = el ? (el.getAttribute("data-drop-path") ?? "") : under?.closest("[data-board-surface]") && latest.current.here ? latest.current.here() : null;
+			if (dest === null) return null;
 			// Not onto itself, into its own subtree, or the folder the items are already in.
 			if (paths.some((p) => dest === p || dest.startsWith(`${p}/`))) return null;
 			if (paths.every((p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "") === dest)) return null;
@@ -59,9 +72,19 @@ export function useDragMove({
 			}
 			current = validTarget(e.clientX, e.clientY);
 			setTarget(current);
+			// A folder card held under the pointer for a moment opens.
+			const card = current !== null && document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-clip][data-drop-path]");
+			if (card && current !== null) {
+				if (spring?.folder !== current) {
+					cancelSpring();
+					const folder = current;
+					spring = { folder, timer: setTimeout(() => (latest.current.onSpring?.(folder), (spring = null)), 900) };
+				}
+			} else cancelSpring();
 			setDrag({ paths, label: paths.length === 1 ? entry.name : `${paths.length} items`, x: e.clientX, y: e.clientY });
 		};
 		const finish = (commit: boolean) => {
+			cancelSpring();
 			window.removeEventListener("pointermove", onMove);
 			window.removeEventListener("pointerup", onUp);
 			window.removeEventListener("keydown", onKey, true);

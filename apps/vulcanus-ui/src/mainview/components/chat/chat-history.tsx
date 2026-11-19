@@ -96,7 +96,7 @@ export function ChatHistory({
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<DialogTrigger asChild>
-						<Button variant="ghost" size="icon-sm" aria-label="Chat history" disabled={disabled} className="text-white hover:bg-white/15 hover:text-white disabled:text-white/50">
+						<Button variant="ghost" size="icon-sm" aria-label="Chat history" disabled={disabled}>
 							<HistoryIcon />
 						</Button>
 					</DialogTrigger>

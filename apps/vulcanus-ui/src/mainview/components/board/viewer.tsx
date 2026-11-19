@@ -8,10 +8,10 @@ import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { useInView } from "@/hooks/use-in-view";
 import { useCapabilities } from "@/lib/capabilities";
 import { fileUrl, formatBytes, formatDuration } from "@/lib/files";
-import { paperMask } from "@/lib/paper";
 import { openPdf, renderPdfPage, type PdfDocument } from "@/lib/pdf";
 import { api } from "@/lib/rpc";
 import { cn } from "@/lib/utils";
+import { KindPill, Waveform } from "./clipping";
 
 interface ViewerProps {
 	entry: DirEntry;
@@ -45,10 +45,11 @@ export function Viewer({ entry, base, siblings, onClose, onStep }: ViewerProps) 
 	}, [onClose, step]);
 
 	return (
-		<section aria-label={`Viewing ${entry.name}`} className="absolute inset-3 z-20 flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-[0_24px_60px_-12px_oklch(0.2_0.05_255/0.5)] 2xl:inset-6">
-			<header className="flex items-center gap-2 border-b px-3 py-2">
+		<section aria-label={`Viewing ${entry.name}`} className="panel absolute inset-4 z-20 flex min-h-0 flex-col overflow-hidden text-foreground shadow-[0_1px_2px_rgb(8_13_23/0.12),0_24px_60px_-12px_rgb(8_13_23/0.45)] 2xl:inset-6">
+			<header className="flex items-center gap-3 px-5 py-3">
+				<KindPill entry={entry} />
 				<div className="min-w-0 flex-1">
-					<h2 className="truncate text-sm font-medium" title={entry.path}>
+					<h2 className="truncate text-sm font-semibold" title={entry.path}>
 						{entry.name}
 					</h2>
 					<p className="truncate font-mono text-[11px] text-muted-foreground">
@@ -56,13 +57,15 @@ export function Viewer({ entry, base, siblings, onClose, onStep }: ViewerProps) 
 						{formatBytes(entry.size)}
 					</p>
 				</div>
+				{/* The viewer's controls as one glass group, as on the board. */}
+				<div className="glass flex items-center gap-0.5 rounded-full px-1.5 py-1">
 				{siblings.length > 1 && (
 					<>
 						<Button variant="ghost" size="icon-sm" onClick={() => step(-1)} aria-label="Previous file">
 							<ChevronLeftIcon />
 						</Button>
 						<span className="font-mono text-[11px] text-muted-foreground tabular-nums" aria-label={`File ${index + 1} of ${siblings.length}`}>
-							{index + 1} of {siblings.length} files
+							{index + 1} of {siblings.length}
 						</span>
 						<Button variant="ghost" size="icon-sm" onClick={() => step(1)} aria-label="Next file">
 							<ChevronRightIcon />
@@ -75,8 +78,9 @@ export function Viewer({ entry, base, siblings, onClose, onStep }: ViewerProps) 
 				<Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close viewer">
 					<XIcon />
 				</Button>
+				</div>
 			</header>
-			<div className="min-h-0 flex-1 overflow-auto">
+			<div className="mx-2 mb-2 min-h-0 flex-1 overflow-auto rounded-[18px] bg-desk/55">
 				<Content key={entry.path} entry={entry} url={url} />
 			</div>
 		</section>
@@ -162,60 +166,54 @@ function AudioView({ url }: { url: string }) {
 	const [speed, setSpeed] = React.useState(1);
 
 	return (
-		<div className="grid h-full place-items-center bg-[var(--slate)]/15 p-8">
-			<div className="clip relative w-full max-w-md px-8 py-9" style={{ "--paper-mask": paperMask(3), "--r": "-0.6deg" } as React.CSSProperties}>
-				<span aria-hidden className="paper absolute -inset-3" />
-				<audio
-					ref={audio}
-					src={url}
-					autoPlay
-					preload="auto"
-					onPlay={() => setOn(true)}
-					onPause={() => setOn(false)}
-					onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-					onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
-				/>
-				<div className="relative flex items-center gap-4">
+		<div className="grid h-full place-items-center p-8">
+			<audio
+				ref={audio}
+				src={url}
+				autoPlay
+				preload="auto"
+				onPlay={() => setOn(true)}
+				onPause={() => setOn(false)}
+				onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+				onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+			/>
+			{/* The recording's real waveform, large; click it to seek. */}
+			<div className="flex w-full max-w-xl flex-col items-center gap-6">
+				<button
+					type="button"
+					aria-label="Seek"
+					className="block h-24 w-full cursor-pointer"
+					onClick={(e) => {
+						const r = e.currentTarget.getBoundingClientRect();
+						if (audio.current && duration) audio.current.currentTime = ((e.clientX - r.left) / r.width) * duration;
+					}}
+				>
+					<Waveform url={url} progress={duration ? time / duration : 0} />
+				</button>
+				<div className="flex items-center gap-5 font-mono text-[13px] text-muted-foreground tabular-nums">
+					<span className="w-14 text-right">{formatDuration(time)}</span>
 					<button
 						type="button"
 						onClick={() => (audio.current?.paused ? void audio.current.play() : audio.current?.pause())}
 						aria-label={on ? "Pause" : "Play"}
-						className="grid size-14 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105 active:scale-95"
+						className="grid size-[60px] shrink-0 place-items-center rounded-full bg-tint text-[var(--on-tint)] transition-transform hover:scale-105 active:scale-95"
 					>
 						{on ? <PauseIcon className="size-6" /> : <PlayIcon className="size-6 translate-x-0.5" />}
 					</button>
-					<div className="min-w-0 flex-1">
-						<input
-							type="range"
-							min={0}
-							max={duration || 0}
-							step={0.1}
-							value={time}
-							aria-label="Seek"
-							onChange={(e) => {
-								if (audio.current) audio.current.currentTime = Number(e.target.value);
-							}}
-							className="w-full"
-						/>
-						<div className="mt-1 flex items-center justify-between font-mono text-xs text-muted-foreground">
-							<span>
-								{formatDuration(time)} / {formatDuration(duration)}
-							</span>
-							<button
-								type="button"
-								onClick={() => {
-									const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
-									setSpeed(next);
-									if (audio.current) audio.current.playbackRate = next;
-								}}
-								className="rounded border px-2 py-0.5 text-foreground hover:bg-muted"
-								aria-label={`Playback speed ${speed}×, change`}
-							>
-								{speed}×
-							</button>
-						</div>
-					</div>
+					<span className="w-14">{formatDuration(duration)}</span>
 				</div>
+				<button
+					type="button"
+					onClick={() => {
+						const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;
+						setSpeed(next);
+						if (audio.current) audio.current.playbackRate = next;
+					}}
+					className="glass rounded-full px-3 py-1 font-mono text-xs text-foreground"
+					aria-label={`Playback speed ${speed}×, change`}
+				>
+					{speed}×
+				</button>
 			</div>
 		</div>
 	);
@@ -317,9 +315,9 @@ function TextView({ url, entry }: { url: string; entry: DirEntry }) {
 	const truncated = entry.size > MAX_TEXT_BYTES;
 
 	return (
-		<div className="p-4">
+		<div className="mx-auto my-6 max-w-[720px] rounded-[14px] bg-paper px-11 py-9 shadow-[0_1px_2px_rgb(8_13_23/0.08),0_6px_14px_rgb(8_13_23/0.1)]">
 			{entry.ext === "md" || entry.ext === "markdown" ? (
-				<div className="mx-auto max-w-2xl"><Markdown>{text}</Markdown></div>
+				<Markdown>{text}</Markdown>
 			) : entry.ext === "txt" ? (
 				<div className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{text}</div>
 			) : (

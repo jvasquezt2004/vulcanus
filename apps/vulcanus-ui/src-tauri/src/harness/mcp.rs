@@ -487,7 +487,7 @@ pub(super) async fn discover(
             Some(command) => {
                 let mut args = if uv.is_some() {
                     let mut args = vec!["run".into()];
-                    // Host uv can install extras on demand (macOS MLX, optional codecs, ...).
+                    // Host uv can install extras on demand (optional codecs, MLX for the macOS app, ...).
                     // Platform markers in pyproject decide which ones apply on this machine.
                     if host_mode {
                         for extra in manifest.extras.as_deref().unwrap_or_default() {
@@ -880,7 +880,7 @@ mod tests {
         assert_eq!(found[0].0.name, "First");
         assert_eq!(found[0].0.kind, Kind::Mcp);
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]  // Host mode exists where the sandbox is enforced.
     async fn discover_with_bridge(runtime: Option<&str>, extras: Option<&str>) -> Vec<Server> {
         use tokio::fs;
         let data = tempfile::tempdir().unwrap();
@@ -899,7 +899,7 @@ mod tests {
         servers
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]  // Host mode exists where the sandbox is enforced.
     #[tokio::test]
     async fn host_capabilities_get_a_bridge_stub_and_a_registered_real_launch() {
         let servers = discover_with_bridge(None, None).await;
@@ -913,7 +913,7 @@ mod tests {
         assert!(demo.reason.is_none());
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]  // Host mode exists where the sandbox is enforced.
     #[tokio::test]
     async fn runtime_sandbox_opt_out_keeps_the_direct_launch() {
         let servers = discover_with_bridge(Some("sandbox"), None).await;
@@ -922,7 +922,7 @@ mod tests {
         assert!(demo.host_launch.is_none());
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]  // Host mode exists where the sandbox is enforced.
     #[tokio::test]
     async fn host_capabilities_pass_uv_extras_to_the_real_launch() {
         // The demo has no pyproject, so no uv args are built. Use a real project
@@ -940,7 +940,7 @@ mod tests {
         assert!(!real.args.iter().any(|arg| arg == "--no-sync"));
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]  // Host mode exists where the sandbox is enforced.
     #[tokio::test]
     async fn fixed_args_resolve_relative_paths_against_the_project() {
         use tokio::fs;
@@ -1050,81 +1050,6 @@ mod tests {
             assert!(workspace.join(format!("{harness}.png")).is_file());
         }
         assert!(workspace.join("custom.html").is_file());
-    }
-    /// Diagnostic for "the agent cannot find search_tools": starts every MCP server the app would hand
-    /// to OpenCode inside the real sandbox and asks it for its tools, exactly as the harness would.
-    /// Uses the real app data dir (sandbox already prepared) and the folder in `VULCANUS_LIVE_WORKSPACE`.
-    #[cfg(target_os = "macos")]
-    #[tokio::test]
-    #[ignore = "uses the prepared app data dir, a real folder in VULCANUS_LIVE_WORKSPACE and prepared MCP projects (uv sync)"]
-    async fn live_opencode_mcp_servers_start_in_the_sandbox_and_list_their_tools() {
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-        let data = dirs::data_dir().unwrap().join("dev.vulcanus.ui");
-        let resources = tempfile::tempdir().unwrap();
-        let workspace = std::env::var("VULCANUS_LIVE_WORKSPACE").expect("set VULCANUS_LIVE_WORKSPACE");
-        let env = Environment::new(resources.path().to_owned());
-        let sandbox = crate::sandbox::Sandbox::new(data.clone(), resources.path().to_owned());
-        let servers = discover(&env, resources.path(), &data, Some(&workspace), &json!({}), None).await;
-        for s in &servers {
-            eprintln!("discovered {:<10} kind={:?} enabled={} launch={:?} reason={:?}", s.manifest.id, s.manifest.kind, s.enabled, s.launch.as_ref().map(|l| (&l.command, &l.args)), s.reason);
-        }
-        let plan = routing(&env, &servers, &workspace, None).await.unwrap();
-        let paths = plan.runtime_paths();
-        let prepared = plan.prepare(&sandbox.config_dir().unwrap()).unwrap();
-        eprintln!("opencode config the app would pass:\n{}", serde_json::to_string_pretty(&prepared.selection.opencode()).unwrap());
-        for launch in &prepared.selection.enabled {
-            let mut command = env.command(&launch.command).await;
-            command.args(&launch.args).current_dir(&workspace);
-            let mut command = sandbox.wrap(command, "opencode", Some(Path::new(&workspace)), &paths).await.unwrap();
-            command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-            let mut child = command.spawn().unwrap();
-            let mut stdin = child.stdin.take().unwrap();
-            let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
-            let mut err = BufReader::new(child.stderr.take().unwrap()).lines();
-            for message in [
-                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"diag","version":"0"}}}),
-                json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-                json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
-            ] {
-                stdin.write_all(format!("{message}\n").as_bytes()).await.unwrap();
-            }
-            let deadline = tokio::time::sleep(std::time::Duration::from_secs(90));
-            tokio::pin!(deadline);
-            let mut tools = None;
-            loop {
-                tokio::select! {
-                    _ = &mut deadline => { eprintln!("[{}] TIMEOUT waiting for tools/list", launch.name); break; }
-                    line = out.next_line() => match line.unwrap() {
-                        Some(line) => if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                            if v["id"] == 2 { tools = Some(v["result"]["tools"].as_array().map(|t| t.iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect::<Vec<_>>())); break; }
-                        },
-                        None => { eprintln!("[{}] stdout closed", launch.name); break; }
-                    },
-                    line = err.next_line() => if let Ok(Some(line)) = line { eprintln!("[{} stderr] {line}", launch.name); },
-                }
-            }
-            eprintln!("[{}] tools = {:?}", launch.name, tools);
-            let _ = child.start_kill();
-        }
-        // Optionally let a real OpenCode turn use them, to see the tool names the model is given.
-        if let Ok(prompt) = std::env::var("VULCANUS_LIVE_PROMPT") {
-            let model = std::env::var("VULCANUS_LIVE_MODEL").unwrap_or_else(|_| "opencode/big-pickle".into());
-            let mut command = env.command(env.require("opencode").await.unwrap()).await;
-            command.current_dir(&workspace).args(["run", "--standalone", "--format", "json", "--auto", "-m", &model])
-                .env("OPENCODE_CONFIG_CONTENT", prepared.selection.opencode().to_string()).arg(&prompt);
-            let command = sandbox.wrap(command, "opencode", Some(Path::new(&workspace)), &paths).await.unwrap();
-            let output = capture(command, 400, &CancellationToken::new(), None).await.unwrap();
-            for line in output.stdout.lines() {
-                let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
-                match v["type"].as_str() {
-                    Some("tool_use") => eprintln!("TOOL {} -> {} :: {}", v["part"]["tool"], v["part"]["state"]["status"], v["part"]["state"]["output"].as_str().unwrap_or("").chars().take(700).collect::<String>().replace('\n', " ")),
-                    Some("text") => eprintln!("TEXT {}", v["part"]["text"].as_str().unwrap_or("").chars().take(1200).collect::<String>().replace('\n', " ")),
-                    Some("error") => eprintln!("ERROR {v}"),
-                    _ => {}
-                }
-            }
-            eprintln!("exit={:?} stderr={}", output.code, output.stderr.chars().take(600).collect::<String>());
-        }
     }
     #[test]
     fn memory_context_remains_quoted_data() {

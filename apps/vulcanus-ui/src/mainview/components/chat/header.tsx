@@ -4,10 +4,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { HarnessState } from "@/hooks/use-harness";
-import { paperMask } from "@/lib/paper";
 import { CapabilitySettings } from "./capability-settings";
 
-const onSlate = "text-white hover:bg-white/15 hover:text-white";
+const onSlate = "";
 
 export function ChatHeader({
 	harness,
@@ -39,16 +38,14 @@ export function ChatHeader({
 				: `${sandbox.reason ?? "The sandbox is not ready."} Open Capability settings to prepare it; agents cannot start until then.`;
 
 	return (
-		<header className="relative px-5 py-3 text-white">
-			{/* The slate column from the direction: a ragged paper strip, mirroring the board's title label. */}
-			<span aria-hidden className="paper absolute -inset-x-3 -top-3 -bottom-1.5" style={{ "--paper-mask": paperMask(5), "--clip-paper": "var(--slate-deep)" } as React.CSSProperties} />
+		<header className="relative px-5 py-3">
 			<div className="relative flex items-center gap-3">
-				<h1 className="font-display text-[1.75rem] leading-none font-medium">Vulcanus</h1>
+				<h1 className="font-display text-[1.75rem] leading-none">Vulcanus</h1>
 
 				<div className="ml-auto flex items-center gap-1.5">
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<Badge variant="outline" className="gap-1 border-white/35 bg-white/10 text-white">
+							<Badge variant="outline" className="glass gap-1 rounded-full border-0 px-2.5 text-foreground">
 								<PlugZapIcon />
 								{mcp?.available ? "MCP" : "MCP incomplete"}
 							</Badge>
@@ -57,7 +54,7 @@ export function ChatHeader({
 					</Tooltip>
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<Badge variant="outline" className="gap-1 border-white/35 bg-white/10 text-white">
+							<Badge variant="outline" className="glass gap-1 rounded-full border-0 px-2.5 text-foreground">
 								<BoxIcon />
 								{sandboxLabel}
 							</Badge>
@@ -66,7 +63,7 @@ export function ChatHeader({
 					</Tooltip>
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<Badge variant="outline" className="gap-1 border-white/35 bg-white/10 text-white">
+							<Badge variant="outline" className="glass gap-1 rounded-full border-0 px-2.5 text-foreground">
 								<ShieldAlertIcon />
 								Auto-approve
 							</Badge>
@@ -77,7 +74,7 @@ export function ChatHeader({
 					{history}
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<Button variant="ghost" size="icon-sm" onClick={onNewChat} disabled={!canReset} aria-label="New chat" className={`${onSlate} disabled:text-white/50`}>
+							<Button variant="ghost" size="icon-sm" onClick={onNewChat} disabled={!canReset} aria-label="New chat" className={`${onSlate} `}>
 								<SquarePenIcon />
 							</Button>
 						</TooltipTrigger>

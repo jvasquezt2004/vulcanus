@@ -1,8 +1,10 @@
 import * as React from "react";
-import { FolderOpenIcon, FolderSearchIcon, MaximizeIcon, MinusIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowDownUpIcon, FolderOpenIcon, FolderSearchIcon, Grid2X2Icon, Grid3X3Icon, LayoutGridIcon, MaximizeIcon, MinusIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import type { DirEntry } from "../../../shared/files";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DENSITIES, type Density, SORTS, type Sort, useBoardView } from "@/lib/board-view";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useBoardActions } from "@/hooks/use-board-actions";
 import { useBoardViewport } from "@/hooks/use-board-viewport";
@@ -12,13 +14,12 @@ import { useFileOps } from "@/hooks/use-file-ops";
 import { useSelection } from "@/hooks/use-selection";
 import { useToasts } from "@/hooks/use-toasts";
 import { arrange } from "@/lib/files";
+import { climbingOut, divingInto, exitCards, playFolderChange } from "@/lib/board-motion";
 import { api } from "@/lib/rpc";
-import { paperMask } from "@/lib/paper";
 import { cn } from "@/lib/utils";
 import { BoardMenuContent } from "./board-menu";
-import { COL_WIDTH, Clipping } from "./clipping";
-import { HtmlCanvas } from "./html-canvas";
-import { boardWidth, columnCount, distribute, GAP } from "./masonry";
+import { Clipping, DensityContext, folderTones } from "./clipping";
+import { boardWidth, columnCount, distribute, MasonryLayout } from "./masonry";
 import { NameDialog } from "./name-dialog";
 import { Toasts } from "./toasts";
 import { Viewer } from "./viewer";
@@ -61,45 +62,105 @@ function nextClipping(container: HTMLElement | null, selected: ReadonlySet<strin
 export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; cwd: string | null; busy: boolean; onPickFolder: () => void }) {
 	const { listing, fresh, base, path } = dir;
 	const folderKey = `${cwd}:${path}`;
-	const entries = React.useMemo(() => (listing ? arrange(listing.entries, fresh) : []), [listing, fresh]);
-	// HTML gets a wide live canvas above the grid; everything else keeps the masonry columns.
-	const htmlEntries = React.useMemo(() => entries.filter((e) => e.kind === "html"), [entries]);
-	const gridEntries = React.useMemo(() => entries.filter((e) => e.kind !== "html"), [entries]);
+	const view = useBoardView();
+	const entries = React.useMemo(() => (listing ? arrange(listing.entries, fresh, view.sort) : []), [listing, fresh, view.sort]);
+	const tones = React.useMemo(() => folderTones(entries.filter((e) => e.kind === "folder").map((e) => e.name)), [entries]);
 	const [viewing, setViewing] = React.useState<DirEntry | null>(null);
 
 	const toaster = useToasts();
-	const ops = useFileOps(dir, toaster);
+	const rawOps = useFileOps(dir, toaster);
+	// Every change has a visible path: moved cards fly into their folder, trashed ones fall.
+	const ops = React.useMemo(
+		() => ({
+			...rawOps,
+			move: async (paths: string[], dest: string) => {
+				const onBoard = dest !== path && entries.some((e) => e.path === dest && e.kind === "folder");
+				// The exit plays first, so the path is always seen however fast the move is.
+				const exit = exitCards(paths, onBoard ? { into: dest } : "away");
+				await exit.finished;
+				const result = await rawOps.move(paths, dest);
+				if (!result) exit.undo();
+				return result;
+			},
+			trash: async (paths: string[]) => {
+				const exit = exitCards(paths, "trash");
+				await exit.finished;
+				const result = await rawOps.trash(paths);
+				if (!result) exit.undo();
+				return result;
+			},
+		}),
+		[rawOps, entries, path],
+	);
 	const selection = useSelection(entries, folderKey);
-	const camera = useBoardViewport({ folderKey, ready: Boolean(listing && listing.path === path), onBackgroundClick: selection.clear });
+	// Drag-select: every card the box touches, on top of the selection it started from (Shift/Ctrl/⌘).
+	const marqueeBase = React.useRef<ReadonlySet<string> | null>(null);
+	const onMarquee = (box: { x: number; y: number; w: number; h: number }, additive: boolean) => {
+		if (!marqueeBase.current) marqueeBase.current = additive ? new Set(selection.selected) : new Set();
+		const touched = [...document.querySelectorAll<HTMLElement>("[data-clip]")]
+			.filter((el) => {
+				const r = el.getBoundingClientRect();
+				return r.right > box.x && r.left < box.x + box.w && r.bottom > box.y && r.top < box.y + box.h;
+			})
+			.map((el) => el.dataset.path!);
+		selection.set([...new Set([...marqueeBase.current, ...touched])]);
+	};
+	const camera = useBoardViewport({ folderKey, ready: Boolean(listing && listing.path === path), onBackgroundClick: selection.clear, onMarquee });
+	React.useEffect(() => {
+		if (!camera.marquee) marqueeBase.current = null;
+	}, [camera.marquee]);
 
 	const open = (entry: DirEntry) => {
 		dir.acknowledge(entry.path);
-		if (entry.kind === "folder") dir.enter(entry.path);
-		else setViewing(entry);
+		if (entry.kind === "folder") {
+			divingInto(entry.path, camera.content.current, camera.view.z);
+			dir.enter(entry.path);
+		} else setViewing(entry);
 	};
+	const enter = (target: string) => {
+		if (target === path) return;
+		if (target.startsWith(path ? `${path}/` : "")) divingInto(target, camera.content.current, camera.view.z);
+		else climbingOut();
+		dir.enter(target);
+	};
+	// The new folder's board grows out of the card it was opened from (or settles back out).
+	const shownFolder = React.useRef(folderKey);
+	React.useLayoutEffect(() => {
+		if (!listing || listing.path !== path || shownFolder.current === folderKey) return;
+		shownFolder.current = folderKey;
+		playFolderChange(camera.content.current);
+	}, [listing, path, folderKey, camera.content]);
 	const { actions, selected, clipboard, dialog, closeDialog } = useBoardActions({ dir, cwd, entries, selection, ops, toaster, open });
-	const cutPaths = React.useMemo(() => new Set(clipboard?.mode === "cut" ? clipboard.paths : []), [clipboard]);
 
 	const dragMove = useDragMove({
 		selected: selection.selected,
 		onGrab: (entry) => selection.set([entry.path]),
 		onDrop: (paths, dest) => void ops.move(paths, dest),
+		onSpring: (folder) => open(entries.find((e) => e.path === folder) ?? ({ path: folder, kind: "folder" } as DirEntry)),
+		here: () => path,
 	});
 
 	// Columns follow the panel width; each clipping keeps its column while the count holds.
-	const cols = columnCount(gridEntries.length, camera.width);
-	// HTML canvases span the panel, so the board is at least panel-wide when one is on it. The
-	// masonry below stays at its column width, aligned left under the canvas.
-	const contentWidth =
-		htmlEntries.length > 0 ? Math.max(boardWidth(cols), Math.min(1800, Math.max(720, camera.width - 96))) : boardWidth(cols);
+	const cols = columnCount(entries.length, camera.width, view.density);
+	const contentWidth = boardWidth(cols, view.density);
+	// "As it happens", each card keeps its column while the folder, size and column count hold;
+	// strict orders are laid out fresh every time, so the order always holds.
 	const placed = React.useRef(new Map<string, number>());
 	const placedKey = React.useRef("");
-	if (placedKey.current !== `${folderKey}:${cols}`) {
-		placedKey.current = `${folderKey}:${cols}`;
+	const layoutKey = `${folderKey}:${cols}:${view.density}:${view.sort}`;
+	if (placedKey.current !== layoutKey || view.sort !== "live") {
+		placedKey.current = layoutKey;
 		placed.current = new Map();
 	}
 	// New files can add a column; keep the whole board in view unless the person has taken over.
 	React.useLayoutEffect(camera.followLayout, [cols, entries.length, camera.followLayout]);
+	// A new size or order shows the whole board again once the cards have moved.
+	const firstView = React.useRef(true);
+	React.useEffect(() => {
+		if (firstView.current) return void (firstView.current = false);
+		const timer = setTimeout(camera.fit, 450);
+		return () => clearTimeout(timer);
+	}, [view.density, view.sort, camera.fit]);
 
 	// Leaving a folder closes what was open in it.
 	React.useEffect(() => setViewing(null), [path, cwd]);
@@ -114,7 +175,9 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 		const key = e.key.toLowerCase();
 		const act = (fn: () => void) => (e.preventDefault(), fn());
 		const only = selected.length === 1 ? selected[0] : undefined;
-		if (mod && key === "a") act(selection.selectAll);
+		const size = DENSITIES.find((d) => d.key === e.key);
+		if (mod && size) act(() => view.setDensity(size.id));
+		else if (mod && key === "a") act(selection.selectAll);
 		else if (mod && key === "c") act(actions.copy);
 		else if (mod && key === "x") act(actions.cut);
 		else if (mod && key === "v") act(() => actions.paste(path));
@@ -129,7 +192,7 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 				selection.set([next.dataset.path!]);
 				next.querySelector("button")?.focus({ preventScroll: true });
 			});
-		else if ((e.key === "Backspace" || (e.altKey && e.key === "ArrowLeft")) && path) act(() => dir.enter(parentOf(path)));
+		else if ((e.key === "Backspace" || (e.altKey && e.key === "ArrowLeft")) && path) act(() => enter(parentOf(path)));
 		else if (!mod && (e.key === "+" || e.key === "=")) camera.zoomAt(1.2);
 		else if (!mod && e.key === "-") camera.zoomAt(1 / 1.2);
 		else if (!mod && e.key === "0") camera.fit();
@@ -158,53 +221,34 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 				ref={camera.viewport}
 				onContextMenu={onContextMenu}
 				{...camera.panHandlers}
-				className={cn("absolute inset-0 touch-none", camera.panning ? "cursor-grabbing" : "cursor-grab")}
-				style={{
-					backgroundImage: "linear-gradient(var(--board-line) 1px, transparent 1px), linear-gradient(90deg, var(--board-line) 1px, transparent 1px)",
-					backgroundSize: `${64 * camera.view.z}px ${64 * camera.view.z}px`,
-					backgroundPosition: `${camera.view.x}px ${camera.view.y}px`,
-				}}
+				data-board-surface
+				className={cn("absolute inset-0 touch-none", camera.panning && "cursor-grabbing")}
 			>
 				<div ref={camera.content} className="absolute top-0 left-0 origin-top-left" style={{ width: contentWidth, transform: `translate(${camera.view.x}px, ${camera.view.y}px) scale(${camera.view.z})` }}>
 					{base && cwd && listing && entries.length > 0 && (
-						<div className="flex flex-col">
-							{htmlEntries.length > 0 && (
-								<HtmlCanvas
-									entries={htmlEntries}
+						<DensityContext.Provider value={view.density}>
+						<MasonryLayout
+							cols={cols}
+							columns={distribute(entries, cols, placed.current, view.density)}
+							density={view.density}
+							render={(entry) => (
+								<Clipping
+									entry={entry}
 									base={base}
-									fresh={fresh}
-									selected={selection.selected}
-									cut={cutPaths}
+									fresh={fresh.has(entry.path)}
+									writing={dir.writing?.has(entry.path)}
+									selected={selection.selected.has(entry.path)}
+									cut={clipboard?.mode === "cut" && clipboard.paths.includes(entry.path)}
+									dropActive={dragMove.target === entry.path}
+									tone={tones.get(entry.name)}
 									onSelect={(e, ev) => selection.click(e, { ctrl: ev.ctrlKey || ev.metaKey, shift: ev.shiftKey })}
 									onOpen={open}
 									onPointerDown={dragMove.start}
 									swallowClick={() => dragMove.justDragged.current}
 								/>
 							)}
-							{gridEntries.length > 0 && (
-								<div className="flex items-start" style={{ columnGap: GAP }}>
-									{distribute(gridEntries, cols, placed.current).map((column, i) => (
-										<div key={i} className="shrink-0" style={{ width: COL_WIDTH, paddingTop: i % 2 ? 30 : 0 }}>
-											{column.map((entry) => (
-												<Clipping
-													key={entry.path}
-													entry={entry}
-													base={base}
-													fresh={fresh.has(entry.path)}
-													selected={selection.selected.has(entry.path)}
-													cut={clipboard?.mode === "cut" && clipboard.paths.includes(entry.path)}
-													dropActive={dragMove.target === entry.path}
-													onSelect={(e, ev) => selection.click(e, { ctrl: ev.ctrlKey || ev.metaKey, shift: ev.shiftKey })}
-													onOpen={open}
-													onPointerDown={dragMove.start}
-													swallowClick={() => dragMove.justDragged.current}
-												/>
-											))}
-										</div>
-									))}
-								</div>
-							)}
-						</div>
+						/>
+						</DensityContext.Provider>
 					)}
 				</div>
 			</div>
@@ -213,14 +257,24 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 			<BoardMenuContent target={menuTarget} selection={selected} hasClipboard={clipboard !== null} folders={entries.filter((e) => e.kind === "folder")} path={path} actions={actions} />
 			</ContextMenu>
 
-			<BoardHeader path={path} cwd={cwd} title={title} busy={busy} dropTarget={dragMove.target} onEnter={dir.enter} />
+			{camera.marquee && (
+				<div
+					aria-hidden
+					className="pointer-events-none fixed z-20 rounded-[4px] border border-tint/80 bg-tint/12"
+					style={{ left: camera.marquee.x, top: camera.marquee.y, width: camera.marquee.w, height: camera.marquee.h }}
+				/>
+			)}
 
-			<div data-no-pan className="absolute top-4 right-4 z-10 flex items-center gap-0.5 rounded-lg border bg-card/95 p-0.5 shadow-sm">
+			<BoardHeader path={path} cwd={cwd} title={title} busy={busy} dropTarget={dragMove.target} onEnter={enter} />
+
+			<div data-no-pan className="glass absolute top-4 right-4 z-10 flex items-center gap-0.5 rounded-full px-1.5 py-1">
 				<Tip label="Refresh">
 					<Button variant="ghost" size="icon-sm" onClick={() => void dir.refresh()} aria-label="Refresh folder" disabled={!cwd}>
 						<RefreshCwIcon className={cn(dir.loading && "animate-spin")} />
 					</Button>
 				</Tip>
+				<ArrangeControls sort={view.sort} density={view.density} onSort={view.setSort} onDensity={view.setDensity} />
+				<span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
 				<Tip label="Zoom out (-)">
 					<Button variant="ghost" size="icon-sm" onClick={() => camera.zoomAt(1 / 1.2)} aria-label="Zoom out">
 						<MinusIcon />
@@ -271,6 +325,55 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 	);
 }
 
+const DENSITY_ICONS: Record<Density, typeof Grid2X2Icon> = { large: Grid2X2Icon, medium: Grid3X3Icon, small: LayoutGridIcon };
+
+/** The order menu and the three card sizes (Ctrl/⌘ 1, 2, 3). */
+function ArrangeControls({ sort, density, onSort, onDensity }: { sort: Sort; density: Density; onSort: (s: Sort) => void; onDensity: (d: Density) => void }) {
+	const title = SORTS.find((s) => s.id === sort)!.title;
+	return (
+		<>
+			<DropdownMenu>
+				<Tip label={`Order: ${title}`}>
+					<DropdownMenuTrigger asChild>
+						<Button variant="ghost" size="icon-sm" aria-label={`Order: ${title}`}>
+							<ArrowDownUpIcon />
+						</Button>
+					</DropdownMenuTrigger>
+				</Tip>
+				<DropdownMenuContent align="end">
+					<DropdownMenuLabel>Order</DropdownMenuLabel>
+					<DropdownMenuRadioGroup value={sort} onValueChange={(v) => onSort(v as Sort)}>
+						{SORTS.map((s) => (
+							<DropdownMenuRadioItem key={s.id} value={s.id}>
+								{s.title}
+							</DropdownMenuRadioItem>
+						))}
+					</DropdownMenuRadioGroup>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<div role="radiogroup" aria-label="Card size" className="flex items-center rounded-full bg-foreground/5 p-0.5">
+				{DENSITIES.map((d) => {
+					const Icon = DENSITY_ICONS[d.id];
+					return (
+						<Tip key={d.id} label={`${d.title} (Ctrl+${d.key})`}>
+							<button
+								type="button"
+								role="radio"
+								aria-checked={density === d.id}
+								aria-label={d.title}
+								onClick={() => onDensity(d.id)}
+								className={cn("grid size-7 place-items-center rounded-full text-foreground/70 transition-colors hover:text-foreground [&_svg]:size-3.5", density === d.id && "bg-tint text-[var(--on-tint)] hover:text-[var(--on-tint)]")}
+							>
+								<Icon />
+							</button>
+						</Tip>
+					);
+				})}
+			</div>
+		</>
+	);
+}
+
 function Tip({ label, children }: { label: string; children: React.ReactElement }) {
 	return (
 		<Tooltip>
@@ -283,47 +386,42 @@ function Tip({ label, children }: { label: string; children: React.ReactElement 
 function BoardHeader({ path, cwd, title, busy, dropTarget, onEnter }: { path: string; cwd: string | null; title: string; busy: boolean; dropTarget: string | null; onEnter: (path: string) => void }) {
 	const segments = path ? path.split("/") : [];
 	return (
-		<div className="pointer-events-none absolute top-5 left-6 z-10 max-w-[60%]">
-			{/* A slate paper label keeps the title legible over any part of the statue. */}
-			<div className="clip relative inline-block max-w-full px-6 py-4" style={{ "--paper-mask": paperMask(2), "--clip-paper": "var(--slate-deep)", "--r": "-0.8deg" } as React.CSSProperties}>
-				<span aria-hidden className="paper absolute -inset-2" />
-				<div className="relative text-[oklch(0.985_0.004_245)]">
-					<h2 className="font-display truncate text-[2.4rem] leading-[1.05] font-medium">{title}</h2>
-					<nav aria-label="Folder path" data-no-pan className="pointer-events-auto mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 font-mono text-[11.5px] text-[oklch(0.93_0.015_245)]">
-						{cwd && !path ? (
-							<span className="truncate" title={cwd}>
-								{cwd}
-							</span>
-						) : cwd ? (
-							<>
-								<button type="button" data-drop-path="" className={cn("rounded px-1 py-0.5 hover:bg-white/15", dropTarget === "" && "bg-white/30 ring-2 ring-white")} onClick={() => onEnter("")}>
-									{folderName(cwd)}
-								</button>
-								{segments.map((seg, i) => {
-									const target = segments.slice(0, i + 1).join("/");
-									const last = i === segments.length - 1;
-									return (
-										<React.Fragment key={target}>
-											<span aria-hidden className="opacity-60">/</span>
-											<button type="button" data-drop-path={target} className={cn("rounded px-1 py-0.5 hover:bg-white/15", last && "font-semibold text-white", dropTarget === target && "bg-white/30 ring-2 ring-white")} onClick={() => onEnter(target)} aria-current={last ? "page" : undefined}>
-												{seg}
-											</button>
-										</React.Fragment>
-									);
-								})}
-							</>
-						) : (
-							<span>no folder chosen</span>
-						)}
-						{busy && (
-							<span className="ml-2 inline-flex items-center gap-1.5" role="status">
-								<span aria-hidden className="size-1.5 animate-pulse rounded-full bg-ember" />
-								agent working
-							</span>
-						)}
-					</nav>
-				</div>
-			</div>
+		<div className="pointer-events-none absolute top-5 left-7 z-10 max-w-[60%]">
+			{/* The folder's name set large straight on the studio backdrop, its path in mono beneath. */}
+			<h2 className="font-display truncate text-[2.9rem] leading-[1.05] tracking-[-0.03em]">{title}</h2>
+			<nav aria-label="Folder path" data-no-pan className="pointer-events-auto mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 font-mono text-[12px] text-foreground/75">
+				{cwd && !path ? (
+					<span className="truncate" title={cwd}>
+						{cwd}
+					</span>
+				) : cwd ? (
+					<>
+						<button type="button" data-drop-path="" className={cn("rounded px-1 py-0.5 hover:bg-foreground/10", dropTarget === "" && "bg-tint/20 ring-2 ring-tint")} onClick={() => onEnter("")}>
+							{folderName(cwd)}
+						</button>
+						{segments.map((seg, i) => {
+							const target = segments.slice(0, i + 1).join("/");
+							const last = i === segments.length - 1;
+							return (
+								<React.Fragment key={target}>
+									<span aria-hidden className="opacity-60">/</span>
+									<button type="button" data-drop-path={target} className={cn("rounded px-1 py-0.5 hover:bg-foreground/10", last && "font-semibold text-foreground", dropTarget === target && "bg-tint/20 ring-2 ring-tint")} onClick={() => onEnter(target)} aria-current={last ? "page" : undefined}>
+										{seg}
+									</button>
+								</React.Fragment>
+							);
+						})}
+					</>
+				) : (
+					<span>no folder chosen</span>
+				)}
+				{busy && (
+					<span className="ml-2 inline-flex items-center gap-1.5" role="status">
+						<span aria-hidden className="size-1.5 animate-pulse rounded-full bg-ember" />
+						agent working
+					</span>
+				)}
+			</nav>
 		</div>
 	);
 }
@@ -335,7 +433,7 @@ function BoardState({ dir, cwd, onPickFolder, empty }: { dir: DirectoryState; cw
 	if (!cwd) {
 		body = (
 			<>
-				<p className="font-display text-2xl">Pick a folder to pin</p>
+				<p className="font-display text-[1.75rem] leading-tight">Pick a folder to work in</p>
 				<p className="text-sm text-muted-foreground">Everything inside it appears here, and updates while the agent works.</p>
 				<Button onClick={onPickFolder}>
 					<FolderSearchIcon /> Choose folder
@@ -357,8 +455,8 @@ function BoardState({ dir, cwd, onPickFolder, empty }: { dir: DirectoryState; cw
 	} else if (empty && dir.listing) {
 		body = (
 			<>
-				<p className="font-display text-2xl">Nothing pinned yet</p>
-				<p className="text-sm text-muted-foreground">Files the agent creates in this folder will drop onto the board.</p>
+				<p className="font-display text-[1.75rem] leading-tight">Nothing here yet</p>
+				<p className="text-sm text-muted-foreground">Files the agent creates in this folder will appear on the board.</p>
 			</>
 		);
 	}
@@ -366,10 +464,7 @@ function BoardState({ dir, cwd, onPickFolder, empty }: { dir: DirectoryState; cw
 
 	return (
 		<div data-no-pan className="pointer-events-none absolute inset-0 z-[5] grid place-items-center p-8">
-			<div className="clip pointer-events-auto relative flex max-w-xs flex-col items-center gap-3 px-9 py-8 text-center" style={{ "--paper-mask": paperMask(4) } as React.CSSProperties}>
-				<span aria-hidden className="paper absolute -inset-3" />
-				<div className="relative flex flex-col items-center gap-3">{body}</div>
-			</div>
+			<div className="panel pointer-events-auto flex max-w-sm flex-col items-center gap-3 px-9 py-8 text-center">{body}</div>
 		</div>
 	);
 }
@@ -378,7 +473,7 @@ function BoardState({ dir, cwd, onPickFolder, empty }: { dir: DirectoryState; cw
 function DragGhost({ drag, target, cwd }: { drag: { label: string; x: number; y: number }; target: string | null; cwd: string | null }) {
 	const where = target === null ? null : target === "" ? (cwd ? folderName(cwd) : "top folder") : folderName(target);
 	return (
-		<div className="pointer-events-none fixed z-50 flex flex-col gap-0.5 rounded-md bg-[var(--slate-deep)] px-3 py-1.5 text-sm text-[oklch(0.985_0.004_245)] shadow-lg" style={{ left: drag.x + 14, top: drag.y + 14 }}>
+		<div className="pointer-events-none fixed z-50 flex flex-col gap-0.5 glass rounded-xl px-3 py-1.5 text-sm text-foreground" style={{ left: drag.x + 14, top: drag.y + 14 }}>
 			<span className="max-w-56 truncate font-medium">{drag.label}</span>
 			<span className="font-mono text-[11px] opacity-80">{where ? `Move to ${where}` : "Drop on a folder to move"}</span>
 		</div>

@@ -4,9 +4,12 @@
 
 ## Platform
 
-web
+adaptive
 
-(Ships as a Rust/Tauri desktop app in `apps/vulcanus-ui`, hosting a React/Tailwind interface. Linux first. Design language is web, not native.)
+One product, two clients that are maintained side by side:
+
+- **macOS:** a native SwiftUI app in `apps/vulcanus-macos` (macOS 15+, Liquid Glass on macOS 26+). Native structure and controls, brand on the board (see Brand Commitments).
+- **Windows and Linux:** the Rust/Tauri desktop app in `apps/vulcanus-ui`, hosting a React/Tailwind interface. Design language is web, not native. It does not run agents on macOS; the SwiftUI app is the macOS client.
 
 ## Users
 
@@ -38,17 +41,21 @@ It is not another chat client and not a harness. It mounts on top of the harness
 - One model dropdown inside the chat, sectioned by harness. Choosing a model from another harness starts a fresh chat (each harness keeps its own session); the folder view stays.
 - Folder view is an auto-arranged board (no user-managed positions): pan and zoom, newly created files animate in and are marked new, folders can be entered, and a breadcrumb leads back.
 - Previews: images shown, audio playable, PDFs readable, text/code readable, folders enterable. Other files show metadata.
-- Files are served to the webview only from the chosen folder, over a localhost server with a per-launch token.
+- Files are exposed only from the chosen folder. Tauri serves them to its webview over a localhost server with a per-launch token; the macOS app reads validated file URLs with native viewers (AVKit, PDFKit, images) and shows HTML only through a sandboxed web view with no network, storage or app access.
+- Agents run confined: Seatbelt on macOS, bubblewrap on Linux. They can write only the working folder and a private home; capabilities (MCP servers, CLIs) run on the host behind a bridge.
 - Terminology: harness (the external agent CLI), model, effort, run, working folder, board.
 
 ## Brand Commitments
 
-The user pinned an aesthetic: a surreal classical-statue collage in the vein of the supplied reference poster, with a statue of Vulcan (Roman god of the forge) as a low-opacity background image generated for this app.
+The user pinned a modern, clean look (2026-11-18), "something like desertant.com, not literally": a studio canvas, softly rounded cards, a modern grotesk with a mono beside it, and generous space. The statue of Vulcan (Roman god of the forge) remains the brand: a marble bust photographed on a seamless studio backdrop (one photograph per appearance, generated for this app), standing on the right of the board at full strength. This replaces the earlier classical-statue paper collage (torn paper, Bodoni), which the user retired.
+
+Choices the user made: background photo "C" (dark slate with forge light) and its light-mode twin; cards keep a slight hand-placed tilt; Funnel Display replaces Bodoni for display moments; Liquid Glass shows on the card rims and the floating chrome on macOS, with text kept on solid surfaces so it stays legible. On macOS the app stays "more native": window structure, toolbars, menus and sheets are native. The ember stays the one signal, now as the forge light (running, new, send).
 
 ## Evidence on Hand
 
-- Reference poster supplied by the user (classical bust collage). Copied to `.impeccable/references/statue-collage.png` for future sessions.
-- The Vulcanus statue background is in `apps/vulcanus-ui/src/mainview/assets/`.
+- Look reference supplied by the user: https://desertant.com (sets the craft bar and the spirit, not the composition).
+- The studio photographs of Vulcan are `apps/vulcanus-macos/VulcanusKit/Sources/VulcanusUI/Resources/statue-light.jpg` and `statue-dark.jpg` (the app icon is cropped from the dark one). The Tauri app still carries the earlier collage statue in `apps/vulcanus-ui/src/mainview/assets/` until it is ported.
+- The earlier collage reference poster is in `.impeccable/references/statue-collage.png` (retired direction).
 - No logo, testimonials or usage data exist; do not invent any.
 
 ## Product Principles

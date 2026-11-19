@@ -130,7 +130,7 @@ export function ChatApp() {
 			<CapabilitiesProvider>
 			<MessageScrollerProvider>
 				<div className="grid h-screen grid-cols-1 min-[900px]:grid-cols-[minmax(380px,2fr)_3fr]">
-					<section className={`flex min-h-0 min-w-0 flex-col overflow-x-clip border-r bg-background ${showBoard ? "max-[899px]:hidden" : ""}`}>
+					<section className={`flex min-h-0 min-w-0 flex-col overflow-x-clip bg-desk ${showBoard ? "max-[899px]:hidden" : ""}`}>
 						<ChatHeader
 							harness={harness}
 							onNewChat={newChat}

@@ -3,6 +3,9 @@ import { errorMessage } from "../../shared/errors";
 import type { DirListing } from "../../shared/files";
 import { api, onDirChanged } from "@/lib/rpc";
 
+/** How long after its last change a file still counts as being written. */
+const WRITING_WINDOW = 2500;
+
 export interface DirectoryState {
 	/** Folder on the board, relative to the working folder ("" is the root). */
 	path: string;
@@ -11,6 +14,8 @@ export interface DirectoryState {
 	error?: string;
 	/** Paths that appeared after the folder was first shown: the agent's new files. */
 	fresh: ReadonlySet<string>;
+	/** Files changed within the last moments: still being written (the forge light breathes). */
+	writing: ReadonlySet<string>;
 	/** Where files are served from, once known. */
 	base: string | null;
 	enter: (path: string) => void;
@@ -32,6 +37,7 @@ export function useDirectory(cwd: string | null): DirectoryState {
 	const [error, setError] = React.useState<string>();
 	const [fresh, setFresh] = React.useState<ReadonlySet<string>>(new Set());
 	const [base, setBase] = React.useState<string | null>(null);
+	const [writing, setWriting] = React.useState<ReadonlySet<string>>(new Set());
 	const seen = React.useRef(new Map<string, Set<string>>());
 	const quietUntil = React.useRef(new Map<string, number>());
 	const current = React.useRef({ cwd, path });
@@ -82,12 +88,31 @@ export function useDirectory(cwd: string | null): DirectoryState {
 
 	React.useEffect(() => onDirChanged((changed) => changed === current.current.path && void load(changed)), [load]);
 
+	// A file modified within the writing window is still being written; recheck once the newest settles.
+	React.useEffect(() => {
+		if (!listing) return setWriting(new Set());
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const update = () => {
+			const now = Date.now();
+			const current = listing.entries.filter((e) => e.kind !== "folder" && now - e.mtimeMs < WRITING_WINDOW && (quietUntil.current.get(e.path) ?? 0) < now);
+			setWriting((prev) => {
+				const next = new Set(current.map((e) => e.path));
+				return next.size === prev.size && [...next].every((p) => prev.has(p)) ? prev : next;
+			});
+			const newest = Math.max(0, ...current.map((e) => e.mtimeMs));
+			if (newest) timer = setTimeout(update, WRITING_WINDOW - (now - newest) + 50);
+		};
+		update();
+		return () => clearTimeout(timer);
+	}, [listing]);
+
 	return {
 		path,
 		listing,
 		loading,
 		error,
 		fresh,
+		writing,
 		base,
 		enter: (next) => setPath(next),
 		refresh: () => load(current.current.path),

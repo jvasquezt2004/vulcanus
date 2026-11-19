@@ -654,10 +654,7 @@ impl HarnessManager {
     }
     async fn opencode_models(&self) -> Result<Vec<Value>, String> {
         let bin = self.env.require("opencode").await?;
-        // The background service is a shared, long-lived server on a fixed loopback port. On macOS
-        // (no network namespace) that port belongs to the host's own, unsandboxed OpenCode, so use a
-        // private server that lives and dies with the command, as the sandboxed Linux one effectively does.
-        let api: &[&str] = if cfg!(target_os = "macos") { &["api", "--standalone"] } else { &["api"] };
+        let api: &[&str] = &["api"];
         let mut list = self.env.command(&bin).await;
         list.args(api).arg("model.list");
         let mut default = self.env.command(&bin).await;
@@ -991,7 +988,7 @@ pub async fn sandbox_cli(
         return Ok(if status["ready"] == true { 0 } else { 1 });
     }
     if !crate::sandbox::ENFORCED {
-        return Err("The sandbox CLI needs native confinement (Linux or macOS); refusing to run this command unconfined.".into());
+        return Err("The sandbox CLI needs native confinement (Linux); refusing to run this command unconfined. On macOS, use the native Vulcanus app's `sandbox` command.".into());
     }
     let mut command = if action == "python" {
         env.command("python").await
