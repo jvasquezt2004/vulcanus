@@ -63,6 +63,8 @@ interface ClippingProps {
 	dropActive: boolean;
 	/** For folders: its colour among its siblings. */
 	tone?: number;
+	/** Being carried by a drag (board pixels from rest, and a sway in degrees), or parked where dropped. */
+	carry?: { x: number; y: number; sway: number };
 	onSelect: (entry: DirEntry, event: React.MouseEvent) => void;
 	onOpen: (entry: DirEntry) => void;
 	onPointerDown: (event: React.PointerEvent, entry: DirEntry) => void;
@@ -71,7 +73,7 @@ interface ClippingProps {
 }
 
 /** One file or folder on the board: a softly rounded card of tinted glass, shaped by what it holds. */
-export function Clipping({ entry, base, fresh, writing = false, selected, cut, dropActive, tone, onSelect, onOpen, onPointerDown, swallowClick }: ClippingProps) {
+export function Clipping({ entry, base, fresh, writing = false, selected, cut, dropActive, tone, carry, onSelect, onOpen, onPointerDown, swallowClick }: ClippingProps) {
 	const density = React.useContext(DensityContext);
 	const RADIUS = RADII[density];
 	const hash = hashName(entry.name);
@@ -98,8 +100,14 @@ export function Clipping({ entry, base, fresh, writing = false, selected, cut, d
 			}}
 			onDoubleClick={() => onOpen(entry)}
 			data-density={density}
+			data-carried={carry ? "" : undefined}
 			className="clip-slot cursor-default select-none"
-			style={{ width: cardWidth(entry.kind, density), marginLeft: span(entry.kind) === 2 ? 0 : Math.round(nudge * GEOMETRY[density].scale), "--card-radius": `${RADIUS}px` } as React.CSSProperties}
+			style={{
+				width: cardWidth(entry.kind, density),
+				marginLeft: span(entry.kind) === 2 ? 0 : Math.round(nudge * GEOMETRY[density].scale),
+				"--card-radius": `${RADIUS}px`,
+				...(carry && { translate: `${carry.x}px ${carry.y}px`, "--sway": `${carry.sway}deg` }),
+			} as React.CSSProperties}
 		>
 			<div className={cn("clip-card", fresh && "clip-fresh")} style={{ "--r": `${tilt}deg` } as React.CSSProperties}>
 				<span aria-hidden className="clip-shade" />

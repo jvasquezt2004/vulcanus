@@ -224,12 +224,20 @@ struct MasonryLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let frames = place(subviews)
-        return CGSize(width: BoardLayout.boardWidth(columns: columns, density: density), height: frames.map(\.maxY).max() ?? 0)
+        // At least the columns' width; wider (and taller) when a card was placed further out.
+        return CGSize(
+            width: max(BoardLayout.boardWidth(columns: columns, density: density), frames.map(\.maxX).max() ?? 0),
+            height: frames.map(\.maxY).max() ?? 0)
     }
 
     /// How many columns a card covers (wide video cards: two).
     struct Span: LayoutValueKey {
         static let defaultValue = 1
+    }
+
+    /// A card placed by hand: its origin. It leaves the flow, and the others close up behind it.
+    struct Pinned: LayoutValueKey {
+        static let defaultValue: CGPoint? = nil
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -247,6 +255,11 @@ struct MasonryLayout: Layout {
         var started = Array(repeating: false, count: columns)
         return subviews.map { subview in
             let wide = subview[Span.self] == 2 && columns > 1
+            if let pinned = subview[Pinned.self] {
+                let width = wide ? 2 * density.columnWidth + density.gap : density.columnWidth
+                let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+                return CGRect(origin: pinned, size: size)
+            }
             let column = min(max(subview[Column.self], 0), columns - (wide ? 2 : 1))
             let cells = wide ? [column, column + 1] : [column]
             let width = wide ? 2 * density.columnWidth + density.gap : density.columnWidth

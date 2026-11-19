@@ -3,8 +3,8 @@ import { ArrowDownUpIcon, FolderOpenIcon, FolderSearchIcon, Grid2X2Icon, Grid3X3
 import type { DirEntry } from "../../../shared/files";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { DENSITIES, type Density, SORTS, type Sort, useBoardView } from "@/lib/board-view";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DENSITIES, type Density, type Point, SORTS, type Sort, useBoardView, useHandPlacement } from "@/lib/board-view";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useBoardActions } from "@/hooks/use-board-actions";
 import { useBoardViewport } from "@/hooks/use-board-viewport";
@@ -59,10 +59,31 @@ function nextClipping(container: HTMLElement | null, selected: ReadonlySet<strin
  * The working folder as a pannable board of clippings, with explorer behaviour: selection,
  * clipboard, context menu, keyboard shortcuts, drag-to-move and a viewer for files.
  */
-export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; cwd: string | null; busy: boolean; onPickFolder: () => void }) {
+/** Lets the chat take a file out of the board's selection (a chip's remove button). */
+export interface BoardSelectionHandle {
+	deselect: (path: string) => void;
+}
+
+export function Board({
+	dir,
+	cwd,
+	busy,
+	onPickFolder,
+	onSelectionChange,
+	selectionHandle,
+}: {
+	dir: DirectoryState;
+	cwd: string | null;
+	busy: boolean;
+	onPickFolder: () => void;
+	/** The selected files in board order, attached as context to the next message. */
+	onSelectionChange?: (paths: string[]) => void;
+	selectionHandle?: React.RefObject<BoardSelectionHandle | null>;
+}) {
 	const { listing, fresh, base, path } = dir;
 	const folderKey = `${cwd}:${path}`;
 	const view = useBoardView();
+	const hand = useHandPlacement(folderKey);
 	const entries = React.useMemo(() => (listing ? arrange(listing.entries, fresh, view.sort) : []), [listing, fresh, view.sort]);
 	const tones = React.useMemo(() => folderTones(entries.filter((e) => e.kind === "folder").map((e) => e.name)), [entries]);
 	const [viewing, setViewing] = React.useState<DirEntry | null>(null);
@@ -106,6 +127,11 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 		selection.set([...new Set([...marqueeBase.current, ...touched])]);
 	};
 	const camera = useBoardViewport({ folderKey, ready: Boolean(listing && listing.path === path), onBackgroundClick: selection.clear, onMarquee });
+	// The chat attaches the selection to the next message.
+	React.useEffect(() => {
+		onSelectionChange?.(entries.filter((e) => selection.selected.has(e.path)).map((e) => e.path));
+	}, [entries, selection.selected, onSelectionChange]);
+	if (selectionHandle) selectionHandle.current = { deselect: (p) => selection.set([...selection.selected].filter((x) => x !== p)) };
 	React.useEffect(() => {
 		if (!camera.marquee) marqueeBase.current = null;
 	}, [camera.marquee]);
@@ -132,13 +158,50 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 	}, [listing, path, folderKey, camera.content]);
 	const { actions, selected, clipboard, dialog, closeDialog } = useBoardActions({ dir, cwd, entries, selection, ops, toaster, open });
 
+	// Cards dropped onto a folder stay drawn where they were let go until they fly in.
+	const [parked, setParked] = React.useState<{ paths: string[]; dx: number; dy: number } | null>(null);
 	const dragMove = useDragMove({
 		selected: selection.selected,
 		onGrab: (entry) => selection.set([entry.path]),
-		onDrop: (paths, dest) => void ops.move(paths, dest),
+		onDrop: (paths, dest) => {
+			const last = dragMoveRef.current?.drag;
+			if (last) setParked({ paths, dx: last.dx, dy: last.dy });
+			void ops.move(paths, dest).finally(() => setParked(null));
+		},
 		onSpring: (folder) => open(entries.find((e) => e.path === folder) ?? ({ path: folder, kind: "folder" } as DirEntry)),
 		here: () => path,
+		// Dropped on empty board: the grabbed card is centred under the pointer, the others keep
+		// their places relative to it. Purely visual.
+		// Dropped on empty board: the cards stay exactly where they were carried to. Purely visual.
+		onPlace: (paths, delta) => {
+			const board = camera.content.current?.querySelector<HTMLElement>(".masonry");
+			if (!board) return;
+			const z = camera.view.z;
+			const origin = board.getBoundingClientRect();
+			const origins = new Map<string, Point>();
+			for (const p of paths) {
+				const item = board.querySelector<HTMLElement>(`[data-slot="${CSS.escape(p)}"]`);
+				if (!item) continue;
+				const r = item.getBoundingClientRect();
+				origins.set(p, { x: (r.left - origin.left + delta.x) / z, y: (r.top - origin.top + delta.y) / z });
+			}
+			// The cards land where they are drawn: no glide from the old place.
+			board.classList.add("masonry-still");
+			hand.place(origins);
+			requestAnimationFrame(() => requestAnimationFrame(() => board.classList.remove("masonry-still")));
+		},
 	});
+	const dragMoveRef = React.useRef(dragMove);
+	dragMoveRef.current = dragMove;
+	/** Where carried (or parked) cards are drawn: board pixels from rest, swaying with the drag's speed. */
+	const carryOf = (p: string): { x: number; y: number; sway: number } | undefined => {
+		const z = camera.view.z;
+		const d = dragMove.drag;
+		if (d && d.paths.includes(p)) return { x: d.dx / z, y: d.dy / z, sway: Math.max(-5, Math.min(5, d.vx / 260)) };
+		if (parked && parked.paths.includes(p)) return { x: parked.dx / z, y: parked.dy / z, sway: 0 };
+		return undefined;
+	};
+	const carried = new Set([...(dragMove.drag?.paths ?? []), ...(parked?.paths ?? [])]);
 
 	// Columns follow the panel width; each clipping keeps its column while the count holds.
 	const cols = columnCount(entries.length, camera.width, view.density);
@@ -154,10 +217,15 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 	}
 	// New files can add a column; keep the whole board in view unless the person has taken over.
 	React.useLayoutEffect(camera.followLayout, [cols, entries.length, camera.followLayout]);
-	// A new size or order shows the whole board again once the cards have moved.
+	// Placements of files that are gone are forgotten.
+	React.useEffect(() => {
+		if (listing && listing.path === path) hand.prune(new Set(listing.entries.map((e) => e.path)));
+	}, [listing, path, hand]);
+	// A new size or order tidies the board up and shows all of it once the cards have moved.
 	const firstView = React.useRef(true);
 	React.useEffect(() => {
 		if (firstView.current) return void (firstView.current = false);
+		hand.tidyUp();
 		const timer = setTimeout(camera.fit, 450);
 		return () => clearTimeout(timer);
 	}, [view.density, view.sort, camera.fit]);
@@ -231,6 +299,8 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 							cols={cols}
 							columns={distribute(entries, cols, placed.current, view.density)}
 							density={view.density}
+							pinned={hand.positions}
+							raised={carried}
 							render={(entry) => (
 								<Clipping
 									entry={entry}
@@ -241,6 +311,7 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 									cut={clipboard?.mode === "cut" && clipboard.paths.includes(entry.path)}
 									dropActive={dragMove.target === entry.path}
 									tone={tones.get(entry.name)}
+									carry={carryOf(entry.path)}
 									onSelect={(e, ev) => selection.click(e, { ctrl: ev.ctrlKey || ev.metaKey, shift: ev.shiftKey })}
 									onOpen={open}
 									onPointerDown={dragMove.start}
@@ -273,7 +344,7 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 						<RefreshCwIcon className={cn(dir.loading && "animate-spin")} />
 					</Button>
 				</Tip>
-				<ArrangeControls sort={view.sort} density={view.density} onSort={view.setSort} onDensity={view.setDensity} />
+				<ArrangeControls sort={view.sort} density={view.density} onSort={view.setSort} onDensity={view.setDensity} canTidy={hand.positions.size > 0} onTidy={hand.tidyUp} />
 				<span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
 				<Tip label="Zoom out (-)">
 					<Button variant="ghost" size="icon-sm" onClick={() => camera.zoomAt(1 / 1.2)} aria-label="Zoom out">
@@ -328,7 +399,22 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 const DENSITY_ICONS: Record<Density, typeof Grid2X2Icon> = { large: Grid2X2Icon, medium: Grid3X3Icon, small: LayoutGridIcon };
 
 /** The order menu and the three card sizes (Ctrl/⌘ 1, 2, 3). */
-function ArrangeControls({ sort, density, onSort, onDensity }: { sort: Sort; density: Density; onSort: (s: Sort) => void; onDensity: (d: Density) => void }) {
+function ArrangeControls({
+	sort,
+	density,
+	onSort,
+	onDensity,
+	canTidy,
+	onTidy,
+}: {
+	sort: Sort;
+	density: Density;
+	onSort: (s: Sort) => void;
+	onDensity: (d: Density) => void;
+	/** Cards were placed by hand; Tidy Up puts them back in the automatic layout. */
+	canTidy: boolean;
+	onTidy: () => void;
+}) {
 	const title = SORTS.find((s) => s.id === sort)!.title;
 	return (
 		<>
@@ -341,6 +427,10 @@ function ArrangeControls({ sort, density, onSort, onDensity }: { sort: Sort; den
 					</DropdownMenuTrigger>
 				</Tip>
 				<DropdownMenuContent align="end">
+					<DropdownMenuItem disabled={!canTidy} onSelect={onTidy}>
+						<LayoutGridIcon /> Tidy Up
+					</DropdownMenuItem>
+					<DropdownMenuSeparator />
 					<DropdownMenuLabel>Order</DropdownMenuLabel>
 					<DropdownMenuRadioGroup value={sort} onValueChange={(v) => onSort(v as Sort)}>
 						{SORTS.map((s) => (
@@ -469,13 +559,14 @@ function BoardState({ dir, cwd, onPickFolder, empty }: { dir: DirectoryState; cw
 	);
 }
 
-/** What is being dragged, following the pointer, and where it would land. */
-function DragGhost({ drag, target, cwd }: { drag: { label: string; x: number; y: number }; target: string | null; cwd: string | null }) {
+/** Where the carried cards would land, as a small hint under the pointer (the cards themselves move). */
+function DragGhost({ drag, target, cwd }: { drag: { label: string; x: number; y: number; placing?: boolean }; target: string | null; cwd: string | null }) {
 	const where = target === null ? null : target === "" ? (cwd ? folderName(cwd) : "top folder") : folderName(target);
+	const hint = where ? `Move to ${where}` : drag.placing ? "Place here" : null;
+	if (!hint) return null;
 	return (
-		<div className="pointer-events-none fixed z-50 flex flex-col gap-0.5 glass rounded-xl px-3 py-1.5 text-sm text-foreground" style={{ left: drag.x + 14, top: drag.y + 14 }}>
-			<span className="max-w-56 truncate font-medium">{drag.label}</span>
-			<span className="font-mono text-[11px] opacity-80">{where ? `Move to ${where}` : "Drop on a folder to move"}</span>
+		<div className="glass pointer-events-none fixed z-50 rounded-full px-2.5 py-1 font-mono text-[11px] text-foreground" style={{ left: drag.x + 16, top: drag.y + 22 }}>
+			{hint}
 		</div>
 	);
 }

@@ -37,7 +37,7 @@ struct BoardColumn: View {
                 ZoomCanvas(
                     camera: camera, zoom: camera.zoom,
                     backdrop: BoardBackdrop(camera: camera, board: board, actions: actions),
-                    content: BoardContent(board: board, workspace: workspace, actions: actions, viewportWidth: camera.viewport.width),
+                    content: BoardContent(camera: camera, board: board, workspace: workspace, actions: actions, viewportWidth: camera.viewport.width),
                     wrap: { root in
                         AnyView(BoardKeyboard(board: board, camera: camera, actions: actions) { root }.environment(model))
                     }
@@ -59,7 +59,7 @@ struct BoardColumn: View {
             }
             if let cwd = model.settings.cwd {
                 BoardTitle(
-                    root: cwd, path: board.path, busy: model.chat.isRunning, dropTarget: breadcrumbDrop,
+                    root: cwd, path: board.path, busy: model.chat.isRunning, dropTarget: breadcrumbDrop, crumbTarget: board.crumbTarget,
                     onEnter: { board.enter($0) },
                     onDrop: { urls, target in drop(urls, into: target, workspace: workspace, actions: actions) },
                     targeted: { breadcrumbDrop = $0 }
@@ -131,6 +131,7 @@ struct BoardColumn: View {
 
 /// HTML pages first, as wide live cards; then the masonry columns of clippings.
 struct BoardContent: View {
+    let camera: BoardCamera
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { Motion.reduced(systemReduceMotion) }
     let board: BoardModel
@@ -172,11 +173,21 @@ struct BoardContent: View {
         board.passage.anchor.map { CGPoint(x: $0.x - BoardCamera.sideInset, y: $0.y - BoardCamera.contentTop) }
     }
 
+    /// How a card is being carried: following a live drag, or parked where it was dropped.
+    private func dragState(_ entry: DirEntry) -> ClippingView.Carry? {
+        if let live = board.live, live.paths.contains(entry.path) {
+            return .init(offset: live.translation, lifted: true, velocity: live.velocity)
+        }
+        if let parked = board.parked[entry.path] { return .init(offset: parked, lifted: parked != .zero || board.departures[entry.path] == nil, velocity: 0) }
+        return nil
+    }
+
     private func zIndex(_ entry: DirEntry) -> Double {
+        if board.live?.paths.contains(entry.path) == true { return 5 }
         switch board.departures[entry.path] {
-        case .into: 3
-        case .trash, .away: -1
-        case nil: 0
+        case .into: return 3
+        case .trash, .away: return -1
+        case nil: return 0
         }
     }
 
@@ -186,7 +197,9 @@ struct BoardContent: View {
         case .trash: return .fall
         case .into(let folder):
             guard let from = BoardFrames.shared.center(entry.path), let to = BoardFrames.shared.center(folder) else { return .fade }
-            return .fly(CGSize(width: to.x - from.x, height: to.y - from.y))
+            // From where the card was dropped, when it was carried there.
+            let carried = board.parked[entry.path] ?? .zero
+            return .fly(CGSize(width: to.x - from.x - carried.width, height: to.y - from.y - carried.height))
         case .away, nil: return .fade
         }
     }
@@ -212,12 +225,14 @@ struct BoardContent: View {
                     ClippingView(
                         entry: entry, workspace: workspace, fresh: board.fresh.contains(entry.path),
                         selected: board.selection.contains(entry.path), cut: isCut(entry), dropActive: dropTarget == entry.path,
-                        writing: board.writing.contains(entry.path), bump: board.bumps[entry.path] ?? 0, toneIndex: tones[entry.name]
+                        writing: board.writing.contains(entry.path), bump: board.bumps[entry.path] ?? 0, toneIndex: tones[entry.name],
+                        drag: dragState(entry)
                     )
-                    .modifier(ClippingInteraction(entry: entry, board: board, actions: actions, workspace: workspace, dropTarget: $dropTarget))
+                    .modifier(ClippingInteraction(entry: entry, board: board, actions: actions, workspace: workspace, camera: camera, dropTarget: $dropTarget))
                     .accessibilityFocused($focused, equals: entry.path)
                     .layoutValue(key: MasonryLayout.Column.self, value: slot.column)
                     .layoutValue(key: MasonryLayout.Span.self, value: BoardLayout.span(entry.kind))
+                    .layoutValue(key: MasonryLayout.Pinned.self, value: board.positions[entry.path])
                     .transition(ClippingPassage.transition(exit(entry), reduceMotion: reduceMotion))
                     // A card flying into a folder passes over the others; one falling or fading
                     // goes under the neighbour sliding into its place.
@@ -229,7 +244,8 @@ struct BoardContent: View {
             // and close their gap.
             .animation(
                 reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: Motion.s(0.5), bounce: 0.12),
-                value: slots.map { "\($0.column):\($0.entry.path)" } + [density.rawValue, board.sort.rawValue])
+                value: slots.map { "\($0.column):\($0.entry.path)" } + [density.rawValue, board.sort.rawValue]
+                    + board.positions.sorted { $0.key < $1.key }.map { "\($0.key)@\(Int($0.value.x)),\(Int($0.value.y))" })
         }
     }
 
@@ -257,6 +273,7 @@ struct ClippingInteraction: ViewModifier {
     let board: BoardModel
     let actions: BoardActions
     let workspace: Workspace
+    let camera: BoardCamera
     @Binding var dropTarget: String?
     /// Spring-loading: holding a file over a folder opens it, as in Finder.
     @State private var springLoad: Task<Void, Never>?
@@ -268,12 +285,15 @@ struct ClippingInteraction: ViewModifier {
                 board.click(entry, command: flags.contains(.command), shift: flags.contains(.shift))
             }
             .simultaneousGesture(TapGesture(count: 2).onEnded { actions.open(entry) })
-            .onDrag {
-                if !board.selection.contains(entry.path) { board.select([entry.path]) }
-                board.dragging = board.selectedEntries.map(\.path)
-                guard let url = try? workspace.absolute(entry.path) else { return NSItemProvider() }
-                return NSItemProvider(object: url as NSURL)
-            }
+            // Dragging moves the cards themselves: on the board they follow the pointer, a folder or
+            // breadcrumb under them lights up, and they land where they are dropped (placed by hand,
+            // or moved into the folder). Leaving the board hands the drag to the system (Finder).
+            .gesture(
+                DragGesture(minimumDistance: 4, coordinateSpace: .named(BoardCamera.space))
+                    .onChanged { value in dragChanged(value) }
+                    .onEnded { value in dragEnded(value) }
+            )
+            .pointerStyle(board.live != nil ? .grabActive : .grabIdle)
             .onDrop(
                 of: entry.kind == .folder ? [.fileURL] : [],
                 isTargeted: Binding(get: { dropTarget == entry.path }, set: { dropTarget = $0 ? entry.path : (dropTarget == entry.path ? nil : dropTarget) })
@@ -287,7 +307,9 @@ struct ClippingInteraction: ViewModifier {
             }
             .onChange(of: dropTarget == entry.path) { _, targeted in
                 springLoad?.cancel()
-                guard targeted, entry.kind == .folder else { return }
+                // Spring-loading is for system drags (from Finder); a card carried on the board would
+                // vanish with the folder it came from.
+                guard targeted, entry.kind == .folder, board.live == nil else { return }
                 springLoad = Task {
                     try? await Task.sleep(for: .seconds(0.9))
                     guard !Task.isCancelled, dropTarget == entry.path else { return }
@@ -308,6 +330,80 @@ struct ClippingInteraction: ViewModifier {
     }
 }
 
+extension ClippingInteraction {
+    private func dragChanged(_ value: DragGesture.Value) {
+        if board.live == nil {
+            if !board.selection.contains(entry.path) { board.select([entry.path]) }
+            let paths = board.selectedEntries.map(\.path).filter { BoardFrames.shared.frames[$0] != nil }
+            board.live = BoardModel.LiveDrag(paths: paths.isEmpty ? [entry.path] : paths, translation: .zero, velocity: 0)
+        }
+        guard var live = board.live else { return }
+        live.translation = value.translation
+        live.velocity = value.velocity.width
+        board.live = live
+        // Off the board: the system takes over, so the files can go to Finder or another app.
+        if let window = camera.windowRect(), let pointer = camera.windowPoint(fromBoard: value.location), !window.insetBy(dx: -2, dy: -2).contains(pointer) {
+            let urls = live.paths.compactMap { try? workspace.absolute($0) }
+            board.dragging = live.paths
+            board.live = nil
+            dropTarget = nil
+            board.crumbTarget = nil
+            camera.beginSystemDrag(urls)
+            return
+        }
+        let target = folder(at: value.location, excluding: live.paths)
+        if dropTarget != target { dropTarget = target }
+        let crumb = target == nil ? camera.windowPoint(fromBoard: value.location).flatMap(BoardFrames.shared.crumb(at:)) : nil
+        if board.crumbTarget != crumb { board.crumbTarget = crumb }
+    }
+
+    private func dragEnded(_ value: DragGesture.Value) {
+        guard let live = board.live else { return }
+        let paths = live.paths
+        let target = dropTarget
+        let crumb = board.crumbTarget
+        dropTarget = nil
+        board.crumbTarget = nil
+        let parentOf = { (path: String) in path.contains("/") ? String(path[..<path.lastIndex(of: "/")!]) : "" }
+        if let destination = target ?? crumb, destination != board.path || paths.contains(where: { parentOf($0) != destination }) {
+            // Into a folder: the cards leave from where they were dropped.
+            for path in paths { board.parked[path] = live.translation }
+            board.live = nil
+            Task {
+                if await actions.move(paths, to: destination) == nil {
+                    withAnimation(.spring(duration: 0.4, bounce: 0.2)) { for path in paths { board.parked[path] = nil } }
+                }
+            }
+            return
+        }
+        // On empty board: placed by hand where they landed, without a jump.
+        var origins: [String: CGPoint] = [:]
+        for path in paths {
+            guard let frame = BoardFrames.shared.frames[path] else { continue }
+            origins[path] = CGPoint(
+                x: frame.minX + live.translation.width - BoardCamera.sideInset, y: frame.minY + live.translation.height - BoardCamera.contentTop)
+        }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            board.place(origins)
+            board.live = nil
+            for path in paths { board.parked[path] = .zero }
+        }
+        // …then they settle down from the lift.
+        DispatchQueue.main.async {
+            withAnimation(.spring(duration: 0.35, bounce: 0.3)) { for path in paths { board.parked[path] = nil } }
+        }
+    }
+
+    /// The folder card under a board point, if it is not one of the cards being dragged.
+    private func folder(at point: CGPoint, excluding paths: [String]) -> String? {
+        board.entries.first { candidate in
+            candidate.kind == .folder && !paths.contains(candidate.path) && (BoardFrames.shared.frames[candidate.path]?.contains(point) ?? false)
+        }?.path
+    }
+}
+
 /// Clipping frames on the board, for arrow-key navigation and for motion that starts or ends at
 /// a card. Frames of folders left behind are remembered, so coming back out zooms to the right card.
 @MainActor
@@ -315,6 +411,12 @@ final class BoardFrames {
     static let shared = BoardFrames()
     var frames: [String: CGRect] = [:]
     private(set) var remembered: [String: [String: CGRect]] = [:]
+    /// Breadcrumb segments in window coordinates (their folder → frame), for live drags.
+    var crumbs: [String: CGRect] = [:]
+
+    func crumb(at point: CGPoint) -> String? {
+        crumbs.first { $0.value.contains(point) }?.key
+    }
 
     func remember(_ folder: String) {
         if !frames.isEmpty { remembered[folder] = frames }
@@ -420,17 +522,21 @@ struct BoardBackdrop: View {
             )
             .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { origin = $0 }
             .contextMenu { FolderMenu(board: board, actions: actions) }
-            // Files dropped on empty board move into the folder on screen (the one a spring-loaded
-            // folder just opened, or back from a subfolder via Finder).
-            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+            // Files dropped on empty board: cards of this folder are placed there by hand (purely
+            // visual; the files stay put); files from elsewhere (a folder that sprang open, Finder)
+            // move into the folder on screen.
+            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers, location in
+                let anchor = board.dragAnchor
+                board.dragAnchor = nil
                 BoardDrop.load(providers) { urls in
                     let here = board.path
-                    let paths = BoardDrop.paths(urls, workspace: actions.workspace, board: board).filter { path in
-                        let parent = path.contains("/") ? String(path[..<path.lastIndex(of: "/")!]) : ""
-                        return parent != here && here != path && !here.hasPrefix(path + "/")
-                    }
-                    guard !paths.isEmpty else { return }
-                    Task { await actions.move(paths, to: here) }
+                    let parentOf = { (path: String) in path.contains("/") ? String(path[..<path.lastIndex(of: "/")!]) : "" }
+                    let paths = BoardDrop.paths(urls, workspace: actions.workspace, board: board)
+                    let local = paths.filter { path in parentOf(path) == here && board.entries.contains { $0.path == path } }
+                    place(local, droppedAt: location, anchor: anchor)
+                    let incoming = paths.filter { path in parentOf(path) != here && here != path && !here.hasPrefix(path + "/") }
+                    guard !incoming.isEmpty else { return }
+                    Task { await actions.move(incoming, to: here) }
                 }
                 return true
             }
@@ -543,6 +649,23 @@ struct BoardKeyboard<Content: View>: View {
 }
 
 extension BoardBackdrop {
+    /// Moves the dragged cards so the one grabbed is centred under the drop point; the others keep
+    /// their places relative to it.
+    private func place(_ paths: [String], droppedAt location: CGPoint, anchor: String?) {
+        let frames = BoardFrames.shared.frames
+        let lead = anchor.flatMap { paths.contains($0) ? $0 : nil } ?? paths.first
+        guard let lead, let grabbed = frames[lead] else { return }
+        let drop = camera.boardPoint(fromDocument: location)
+        let delta = CGPoint(x: drop.x - grabbed.midX, y: drop.y - grabbed.midY)
+        // Card frames are measured on the padded board; positions are in the masonry's own space.
+        var origins: [String: CGPoint] = [:]
+        for path in paths {
+            guard let frame = frames[path] else { continue }
+            origins[path] = CGPoint(x: frame.minX + delta.x - BoardCamera.sideInset, y: frame.minY + delta.y - BoardCamera.contentTop)
+        }
+        board.place(origins)
+    }
+
     /// Selects every clipping the box touches, on top of the selection it started from.
     private func select(in box: CGRect) {
         marquee = box
@@ -648,6 +771,8 @@ struct FolderMenu: View {
         Button("Paste", systemImage: "doc.on.clipboard") { Task { await actions.paste(into: board.path) } }
             .disabled(board.clipboard == nil)
         Button("Select All", systemImage: "checkmark.circle") { board.selectAll() }
+        Button("Tidy Up", systemImage: "square.grid.3x3") { board.tidyUp() }
+            .disabled(!board.hasHandPlacement)
         Divider()
         Button("Refresh", systemImage: "arrow.clockwise") { board.refresh() }
         Button("Show This Folder in Finder", systemImage: "folder") { actions.reveal(board.path) }
@@ -663,6 +788,8 @@ struct BoardTitle: View {
     let path: String
     let busy: Bool
     let dropTarget: String?
+    /// A breadcrumb under a live drag on the board.
+    var crumbTarget: String? = nil
     var onEnter: (String) -> Void
     var onDrop: ([URL], String) -> Void
     var targeted: (String?) -> Void
@@ -717,7 +844,8 @@ struct BoardTitle: View {
             .foregroundStyle(last ? Brand.ink : Brand.ink.opacity(0.74))
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
-            .background(dropTarget == target ? Brand.tint.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 5))
+            .background(dropTarget == target || crumbTarget == target ? Brand.tint.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 5))
+            .background(WindowFrameProbe { BoardFrames.shared.crumbs[target] = $0 })
             .onDrop(
                 of: [.fileURL],
                 isTargeted: Binding(get: { dropTarget == target }, set: { targeted($0 ? target : nil) })
@@ -780,6 +908,9 @@ struct BoardControls: View {
                     .help("Refresh")
                     .symbolEffect(.rotate, isActive: loading)
                 Menu {
+                    Button("Tidy Up", systemImage: "square.grid.3x3") { board.tidyUp() }
+                        .disabled(!board.hasHandPlacement)
+                    Divider()
                     Picker("Order", selection: Binding(get: { board.sort }, set: { board.sort = $0 })) {
                         ForEach(BoardSort.allCases) { Text($0.title).tag($0) }
                     }
@@ -870,5 +1001,32 @@ struct ToastView: View {
             .padding(.vertical, 9)
             .glassSurface(in: Capsule())
             .accessibilityAddTraits(.updatesFrequently)
+    }
+}
+
+/// Reports its frame in window coordinates whenever it is laid out (for hit-testing live drags
+/// against views outside the board's own hierarchy).
+struct WindowFrameProbe: NSViewRepresentable {
+    var report: (CGRect) -> Void
+
+    func makeNSView(context: Context) -> ProbeView { ProbeView(report: report) }
+    func updateNSView(_ view: ProbeView, context: Context) { view.report = report }
+
+    final class ProbeView: NSView {
+        var report: (CGRect) -> Void
+        init(report: @escaping (CGRect) -> Void) {
+            self.report = report
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func layout() {
+            super.layout()
+            report(convert(bounds, to: nil))
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            report(convert(bounds, to: nil))
+        }
     }
 }

@@ -23,7 +23,11 @@ public final class HostSupervisor: HostSupervising {
     private let listener = Locked<Int32?>(nil)
     private let nextConnection = Locked(0)
 
-    public static func socketPath(data: URL) -> String { data.appending(path: "bridge/bridge.sock").path }
+    /// One socket per running copy of the app (`bridge-<pid>.sock`): copies never take over, or
+    /// delete, each other's bridge, and each serves the capabilities it registered itself.
+    public static func socketPath(data: URL, pid: Int32 = getpid()) -> String {
+        data.appending(path: "bridge/bridge-\(pid).sock").path
+    }
 
     public init(data: URL, environment: ShellEnvironment, executable: URL? = Bundle.main.executableURL) {
         socket = Self.socketPath(data: data)
@@ -52,6 +56,7 @@ public final class HostSupervisor: HostSupervising {
         } catch {
             throw VulcanusError("Cannot create host bridge directory: \(error.userMessage)")
         }
+        Self.removeStaleSockets(in: directory)
         unlink(socket)
         let fd = try UnixSocket.listen(at: socket)
         // Only this user may connect; the sandbox profile grants this exact path.
@@ -79,6 +84,32 @@ public final class HostSupervisor: HostSupervising {
         }
         thread.name = "vulcanus.bridge.accept"
         thread.start()
+    }
+
+    /// Restarts the bridge when it is not listening or its socket is gone (something removed it),
+    /// so a run never starts without its capabilities.
+    public func ensureListening() {
+        let listening = listener.withLock { $0 != nil }
+        if listening && FileManager.default.fileExists(atPath: socket) { return }
+        Log.warning("Host bridge was not listening; restarting it.")
+        stop()
+        do { try start() } catch { Log.error("Host bridge could not restart: \(error.userMessage)") }
+    }
+
+    /// Sockets left by copies of the app that are no longer running (and the old shared one).
+    static func removeStaleSockets(in directory: String) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return }
+        for name in names {
+            let path = (directory as NSString).appendingPathComponent(name)
+            if name == "bridge.sock" {
+                unlink(path)
+                continue
+            }
+            guard name.hasPrefix("bridge-"), name.hasSuffix(".sock"),
+                let pid = Int32(name.dropFirst("bridge-".count).dropLast(".sock".count)), pid != getpid()
+            else { continue }
+            if kill(pid, 0) != 0 && errno == ESRCH { unlink(path) }
+        }
     }
 
     /// Stops listening, kills running capabilities and removes the socket.

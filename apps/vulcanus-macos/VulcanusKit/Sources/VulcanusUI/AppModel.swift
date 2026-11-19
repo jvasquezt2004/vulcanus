@@ -128,6 +128,19 @@ final class AppModel {
                     case "up": if let parent = board.parent { board.enter(parent) }
                     case "enter": board.enter(argument, from: BoardFrames.shared.center(argument))
                     case "select": board.select(argument.split(separator: ",").map(String.init))
+                    case "carry":
+                        // `carry:<path>@<dx>,<dy>,<velocity>` shows a card held mid-drag.
+                        let parts = argument.split(separator: "@").map(String.init)
+                        let v = parts.last?.split(separator: ",").compactMap { Double($0) } ?? []
+                        if parts.count == 2, v.count == 3 {
+                            board.select([parts[0]])
+                            board.live = BoardModel.LiveDrag(paths: [parts[0]], translation: CGSize(width: v[0], height: v[1]), velocity: v[2])
+                        }
+                    case "pin":
+                        // `pin:<path>@<x>,<y>` places a card by hand (masonry coordinates).
+                        let parts = argument.split(separator: "@").map(String.init)
+                        let xy = parts.last?.split(separator: ",").compactMap { Double($0) } ?? []
+                        if parts.count == 2, xy.count == 2 { board.place([parts[0]: CGPoint(x: xy[0], y: xy[1])]) }
                     case "trash":
                         board.select([argument])
                         Task { await actions.trash() }

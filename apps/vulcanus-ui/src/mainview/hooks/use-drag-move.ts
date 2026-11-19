@@ -6,6 +6,13 @@ export interface DragState {
 	label: string;
 	x: number;
 	y: number;
+	/** Over empty board of the cards' own folder: dropping places them there. */
+	placing?: boolean;
+	/** How far the pointer has moved since the drag began (window pixels): the cards follow it. */
+	dx: number;
+	dy: number;
+	/** Horizontal speed (px/s), for the carried cards' sway. */
+	vx: number;
 }
 
 const THRESHOLD = 6;
@@ -21,12 +28,15 @@ export function useDragMove({
 	onDrop,
 	onSpring,
 	here,
+	onPlace,
 }: {
 	selected: ReadonlySet<string>;
 	/** Holding a drag over a folder card opens it (spring-loading, as in file managers). */
 	onSpring?: (folder: string) => void;
 	/** The folder on screen: empty board is a drop target for it. */
 	here?: () => string;
+	/** Cards of this folder dropped on empty board are placed there by hand (purely visual). */
+	onPlace?: (paths: string[], delta: { x: number; y: number }) => void;
 	/** Called when a drag starts on an entry that wasn't selected, so it becomes the selection. */
 	onGrab: (entry: DirEntry) => void;
 	onDrop: (paths: string[], dest: string) => void;
@@ -35,8 +45,8 @@ export function useDragMove({
 	const [target, setTarget] = React.useState<string | null>(null);
 	/** True right after a drag ends, so the click that follows it is ignored. */
 	const justDragged = React.useRef(false);
-	const latest = React.useRef({ selected, onGrab, onDrop, onSpring, here });
-	latest.current = { selected, onGrab, onDrop, onSpring, here };
+	const latest = React.useRef({ selected, onGrab, onDrop, onSpring, here, onPlace });
+	latest.current = { selected, onGrab, onDrop, onSpring, here, onPlace };
 
 	const start = React.useCallback((event: React.PointerEvent, entry: DirEntry) => {
 		if (event.button !== 0) return;
@@ -44,6 +54,10 @@ export function useDragMove({
 		let active = false;
 		let paths: string[] = [];
 		let current: string | null = null;
+		let pointer = origin;
+		let last = { x: origin.x, t: performance.now(), vx: 0 };
+		/** Over empty board of the folder the cards are already in: they will be placed by hand. */
+		let placing = false;
 		let spring: { folder: string; timer: ReturnType<typeof setTimeout> } | null = null;
 		const cancelSpring = () => {
 			if (spring) clearTimeout(spring.timer);
@@ -69,8 +83,19 @@ export function useDragMove({
 				const sel = latest.current.selected;
 				if (!sel.has(entry.path)) latest.current.onGrab(entry);
 				paths = sel.has(entry.path) ? [...sel] : [entry.path];
+				document.body.style.cursor = "grabbing";
 			}
+			const now = performance.now();
+			const vx = ((e.clientX - last.x) / Math.max(now - last.t, 1)) * 1000;
+			last = { x: e.clientX, t: now, vx: last.vx * 0.6 + vx * 0.4 };
+			pointer = { x: e.clientX, y: e.clientY };
 			current = validTarget(e.clientX, e.clientY);
+			const here = latest.current.here?.();
+			placing =
+				current === null &&
+				here !== undefined &&
+				Boolean(document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-board-surface]")) &&
+				paths.every((p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "") === here);
 			setTarget(current);
 			// A folder card held under the pointer for a moment opens.
 			const card = current !== null && document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-clip][data-drop-path]");
@@ -81,10 +106,11 @@ export function useDragMove({
 					spring = { folder, timer: setTimeout(() => (latest.current.onSpring?.(folder), (spring = null)), 900) };
 				}
 			} else cancelSpring();
-			setDrag({ paths, label: paths.length === 1 ? entry.name : `${paths.length} items`, x: e.clientX, y: e.clientY });
+			setDrag({ paths, label: paths.length === 1 ? entry.name : `${paths.length} items`, x: e.clientX, y: e.clientY, placing, dx: e.clientX - origin.x, dy: e.clientY - origin.y, vx: last.vx });
 		};
 		const finish = (commit: boolean) => {
 			cancelSpring();
+			document.body.style.cursor = "";
 			window.removeEventListener("pointermove", onMove);
 			window.removeEventListener("pointerup", onUp);
 			window.removeEventListener("keydown", onKey, true);
@@ -92,6 +118,7 @@ export function useDragMove({
 				justDragged.current = true;
 				setTimeout(() => (justDragged.current = false), 0);
 				if (commit && current !== null) latest.current.onDrop(paths, current);
+				else if (commit && placing) latest.current.onPlace?.(paths, { x: pointer.x - origin.x, y: pointer.y - origin.y });
 			}
 			setDrag(null);
 			setTarget(null);

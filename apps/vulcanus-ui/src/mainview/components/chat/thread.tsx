@@ -1,4 +1,6 @@
 import * as React from "react";
+import { splitSelected } from "../../../shared/selected-files";
+import { FileChips } from "./file-chips";
 import type { UIMessage } from "ai";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -32,6 +34,21 @@ function toBlocks(message: UIMessage): Block[] {
 	return blocks;
 }
 
+/** The person's words, and the files they had selected on the board as chips beneath. */
+function UserWords({ text }: { text: string }) {
+	const { text: words, paths } = splitSelected(text);
+	return (
+		<BubbleContent className="flex flex-col items-end gap-2">
+			<span className="whitespace-pre-wrap">{words}</span>
+			{paths.length > 0 && (
+				<span aria-label={`With ${paths.length} ${paths.length === 1 ? "file" : "files"} selected: ${paths.join(", ")}`}>
+					<FileChips paths={paths} />
+				</span>
+			)}
+		</BubbleContent>
+	);
+}
+
 function userText(message: UIMessage): string {
 	return message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 }
@@ -60,7 +77,7 @@ export function Thread({
 									<Message align="end">
 										<MessageContent>
 											<Bubble align="end" variant="muted">
-												<BubbleContent className="whitespace-pre-wrap">{userText(message)}</BubbleContent>
+												<UserWords text={userText(message)} />
 											</Bubble>
 										</MessageContent>
 									</Message>

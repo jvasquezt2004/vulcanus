@@ -165,3 +165,38 @@ struct LiveConfinedHarnessTests {
         }
     }
 }
+
+@Suite struct HostBridgeCopiesTests {
+    @Test func eachCopyOfTheAppHasItsOwnSocket() {
+        let data = URL(filePath: "/tmp/vb-x", directoryHint: .isDirectory)
+        #expect(HostSupervisor.socketPath(data: data, pid: 41) != HostSupervisor.socketPath(data: data, pid: 42))
+        #expect(HostSupervisor.socketPath(data: data).hasSuffix("bridge/bridge-\(getpid()).sock"))
+    }
+
+    @Test func startingClearsSocketsOfCopiesThatAreGoneButNotOfLiveOnes() throws {
+        let data = try shortDataDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let directory = data.appending(path: "bridge").path
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        // A pid that cannot be running, the old shared socket, and a live process (launchd, pid 1).
+        for name in ["bridge-999999.sock", "bridge.sock", "bridge-1.sock"] {
+            FileManager.default.createFile(atPath: "\(directory)/\(name)", contents: Data())
+        }
+        HostSupervisor.removeStaleSockets(in: directory)
+        let left = try FileManager.default.contentsOfDirectory(atPath: directory).sorted()
+        #expect(left == ["bridge-1.sock"])
+    }
+
+    @Test func aRemovedSocketComesBackBeforeTheNextRun() throws {
+        let data = try shortDataDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let supervisor = HostSupervisor(data: data, environment: ShellEnvironment(resources: nil, path: "/usr/bin:/bin"))
+        try supervisor.start()
+        defer { supervisor.stop() }
+        unlink(supervisor.socket)
+        supervisor.ensureListening()
+        #expect(FileManager.default.fileExists(atPath: supervisor.socket))
+        supervisor.register("echo", HostLaunch(command: "/bin/echo", args: ["back"], cwd: nil))
+        #expect(try talk(to: supervisor.socket, id: "echo") == "back\n")
+    }
+}

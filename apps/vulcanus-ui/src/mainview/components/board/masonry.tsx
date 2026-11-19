@@ -73,7 +73,23 @@ export function distribute(entries: DirEntry[], cols: number, placed: Map<string
  * measured height, so a wide card can span two columns and cards that change place glide there
  * (the same card, not one torn down in one column and rebuilt in another).
  */
-export function MasonryLayout({ columns, cols, density = "large", render }: { columns: DirEntry[][]; cols: number; density?: Density; render: (entry: DirEntry) => React.ReactNode }) {
+export function MasonryLayout({
+	columns,
+	cols,
+	density = "large",
+	pinned,
+	raised,
+	render,
+}: {
+	columns: DirEntry[][];
+	cols: number;
+	density?: Density;
+	/** Cards placed by hand: they leave the flow, and the others close up behind them. */
+	pinned?: ReadonlyMap<string, { x: number; y: number }>;
+	/** Cards being carried: drawn above the others. */
+	raised?: ReadonlySet<string>;
+	render: (entry: DirEntry) => React.ReactNode;
+}) {
 	const g = GEOMETRY[density];
 	const heights = React.useRef(new Map<string, number>());
 	const [, remeasured] = React.useReducer((n: number) => n + 1, 0);
@@ -105,6 +121,8 @@ export function MasonryLayout({ columns, cols, density = "large", render }: { co
 	const tops: number[] = Array.from({ length: cols }, (_, c) => (c % 2 ? g.oddOffset : 0));
 	const started = new Array<boolean>(cols).fill(false);
 	const frames = order.map(({ entry, col }) => {
+		const hand = pinned?.get(entry.path);
+		if (hand) return { entry, x: hand.x, y: hand.y };
 		const wide = span(entry.kind) === 2 && cols > 1;
 		const c = Math.min(col, cols - (wide ? 2 : 1));
 		const cells = wide ? [c, c + 1] : [c];
@@ -117,10 +135,13 @@ export function MasonryLayout({ columns, cols, density = "large", render }: { co
 		}
 		return { entry, x: c * (g.column + g.gap), y: top };
 	});
-	const height = Math.max(0, ...tops);
+	// At least the columns; wider and taller when a card was placed further out.
+	const far = frames.filter((f) => pinned?.has(f.entry.path));
+	const height = Math.max(0, ...tops, ...far.map((f) => f.y + (heights.current.get(f.entry.path) ?? estimate(f.entry.kind, density))));
+	const width = Math.max(boardWidth(cols, density), ...far.map((f) => f.x + 2 * g.column + g.gap));
 
 	return (
-		<div className="masonry relative" style={{ width: boardWidth(cols, density), height }}>
+		<div className="masonry relative" style={{ width, height }}>
 			{frames.map(({ entry, x, y }) => (
 				<div
 					key={entry.path}
@@ -131,7 +152,7 @@ export function MasonryLayout({ columns, cols, density = "large", render }: { co
 						return () => observer.unobserve(el);
 					}}
 					className="masonry-item absolute top-0 left-0"
-					style={{ transform: `translate(${x}px, ${y}px)` }}
+					style={{ transform: `translate(${x}px, ${y}px)`, zIndex: raised?.has(entry.path) ? 5 : undefined }}
 				>
 					{render(entry)}
 				</div>

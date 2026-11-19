@@ -514,3 +514,23 @@
   background: color-mix(in oklch, var(--desk) 40%, transparent);
   padding: 16px 18px;
 }
+
+/*
+ * Dragging moves the card itself: grab cursor on cards; a carried card follows the pointer exactly
+ * (no transition on its translate), lifted a little with a deeper shadow, swaying with the drag's
+ * speed and settling back when it lands.
+ */
+.clip-slot { cursor: grab; }
+/* The carried card lets the pointer see what is under it (folders, breadcrumbs, empty board). */
+.clip-slot[data-carried] { z-index: 5; cursor: grabbing; pointer-events: none; }
+.clip-slot[data-carried] .clip-card {
+  scale: 1.045;
+  rotate: var(--sway, 0deg);
+  transition: rotate 0.25s ease-out, scale 0.3s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.clip-slot[data-carried] .clip-shade { opacity: 1; }
+/* Cards placed by hand land where they are drawn, without gliding from their old place. */
+.masonry-still .masonry-item { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .clip-slot[data-carried] .clip-card { rotate: none; transition: none; }
+}

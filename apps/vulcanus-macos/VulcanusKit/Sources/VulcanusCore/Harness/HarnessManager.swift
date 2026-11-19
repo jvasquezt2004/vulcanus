@@ -258,6 +258,8 @@ public final class HarnessManager: Sendable {
     private func prepareAndRun(_ request: inout RunRequest, session: inout ChatStore.Session, sink: EventSink) async throws {
         let cwd = request.cwd
         let chat = request.chatID
+        // A run never starts without its capabilities: bring the bridge back if anything took it down.
+        supervisor?.ensureListening()
         let servers = try await capabilities(cwd: cwd)
         if Task.isCancelled { return }
         let routing = try await capabilityFinder.routing(servers: servers, cwd: cwd, bridge: bridge)

@@ -168,3 +168,26 @@ public struct SavedChat: Sendable, Hashable {
     public var chat: ChatSummary
     public var messages: [ChatMessage]
 }
+
+/// Files the person selected on the board, attached to a message as context. They travel with
+/// the prompt as a short labelled list after the person's own words, so the agent reads exactly
+/// which files "these" means; the apps split it off again to show the files as chips. The Tauri
+/// app uses the same format (`src/shared/selected-files.ts`), so a chat reads the same in both.
+public enum SelectedFiles {
+    public static let marker = "[Files I selected on the board, relative to the working folder]"
+
+    /// The prompt for `text` with `paths` attached (just `text` when there are none).
+    public static func compose(_ text: String, paths: [String]) -> String {
+        guard !paths.isEmpty else { return text }
+        return text + "\n\n" + marker + "\n" + paths.map { "- " + $0 }.joined(separator: "\n")
+    }
+
+    /// A sent prompt split back into the person's words and the attached paths.
+    public static func split(_ prompt: String) -> (text: String, paths: [String]) {
+        guard let range = prompt.range(of: "\n\n" + marker + "\n", options: .backwards) else { return (prompt, []) }
+        let paths = prompt[range.upperBound...].split(separator: "\n").compactMap { line -> String? in
+            line.hasPrefix("- ") ? String(line.dropFirst(2)) : nil
+        }
+        return (String(prompt[..<range.lowerBound]), paths)
+    }
+}

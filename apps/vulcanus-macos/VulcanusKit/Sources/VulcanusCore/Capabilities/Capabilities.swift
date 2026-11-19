@@ -173,7 +173,7 @@ public struct PreparedRouting: Sendable {
 
 /// Added to a new session's first prompt when tools are served through the router.
 public let toolFirstNotice =
-    "\n\n[Tool note from the app, not the user] Before writing code or a script for this request, use a listed CLI capability when it fits; otherwise call the `search_tools` tool with what the user asked for: it finds ready-made local tools (audio, video, image and text models, among others), which you run with `call_tool`. Write your own code only when search_tools finds nothing that fits, or a CLI skill directs you to its script runner."
+    "\n\n[Tool note from the app, not the user] Before writing code or a script for this request, use a listed CLI capability when it fits; otherwise call the `search_tools` tool with what the user asked for: it finds ready-made local tools (audio, video, image and text models, among others), which you run with `call_tool`. Write your own code only when search_tools finds nothing that fits, or a CLI skill directs you to its script runner. If `search_tools` is not among your tools, or calling it fails, the app's tools did not start: tell the user that and stop, instead of building substitutes (installing models or packages, compiling programs, writing your own transcriber)."
 
 /// Memory stays direct; every other enabled MCP server is served through one `mcp-gateway --mode proxy`.
 public struct RoutingPlan: Sendable, Hashable, Codable {

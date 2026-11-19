@@ -99,3 +99,48 @@ export function useBoardView() {
 	const [sort, setSort] = usePreference<Sort>("board.sort", "live", ["live", "name", "kind", "date", "size"]);
 	return { density, setDensity, sort, setSort };
 }
+
+export type Point = { x: number; y: number };
+
+/**
+ * Cards the person placed by hand on one folder's board (card origin, in the masonry's own
+ * coordinates). Purely visual: files do not move. Remembered per folder on this machine.
+ */
+export function useHandPlacement(folderKey: string) {
+	const key = `board.positions:${folderKey}`;
+	const read = React.useCallback((): Map<string, Point> => {
+		try {
+			return new Map(Object.entries(JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, Point>));
+		} catch {
+			return new Map();
+		}
+	}, [key]);
+	const [positions, setPositions] = React.useState(read);
+	React.useEffect(() => setPositions(read()), [read]);
+	const store = React.useCallback(
+		(next: Map<string, Point>) => {
+			setPositions(next);
+			try {
+				if (next.size === 0) localStorage.removeItem(key);
+				else localStorage.setItem(key, JSON.stringify(Object.fromEntries(next)));
+			} catch {
+				// Private mode or blocked storage: placements last for this session.
+			}
+		},
+		[key],
+	);
+	return {
+		positions,
+		place: (origins: Map<string, Point>) => {
+			const next = new Map(positions);
+			for (const [path, p] of origins) next.set(path, { x: Math.max(0, Math.round(p.x)), y: Math.max(0, Math.round(p.y)) });
+			store(next);
+		},
+		/** Back to the automatic layout. */
+		tidyUp: () => positions.size > 0 && store(new Map()),
+		/** Forgets placements of files that are gone. */
+		prune: (alive: ReadonlySet<string>) => {
+			if ([...positions.keys()].some((p) => !alive.has(p))) store(new Map([...positions].filter(([p]) => alive.has(p))));
+		},
+	};
+}
