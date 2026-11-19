@@ -35,6 +35,20 @@ final class BoardModel {
     /// The card a drag was started on, so a multi-card drag keeps the cards' arrangement.
     var dragAnchor: String?
 
+    /// Cards being dragged on the board: the cards themselves follow the pointer (at board scale),
+    /// lifted, tilting a little with the drag's speed.
+    struct LiveDrag: Equatable {
+        var paths: [String]
+        var translation: CGSize
+        /// Horizontal speed, for the tilt (points per second, board scale).
+        var velocity: CGFloat
+    }
+    var live: LiveDrag?
+    /// Where dropped cards stay drawn while they leave or settle (their offset from rest).
+    var parked: [String: CGSize] = [:]
+    /// A breadcrumb segment under a live drag (its folder), highlighted on the title.
+    var crumbTarget: String?
+
     /// What is being dragged: the selection when the drag began (it survives opening a folder
     /// mid-drag, which clears the selection).
     var dragging: [String] = []
@@ -181,6 +195,9 @@ final class BoardModel {
         }
         passage = Passage(deeper: deeper, anchor: anchor)
         navigations += 1
+        live = nil
+        parked = [:]
+        crumbTarget = nil
         viewing = nil
         selection = []
         self.anchor = nil
@@ -244,6 +261,7 @@ final class BoardModel {
                 }
                 // Hand placements of files that are gone are forgotten.
                 let present = Set(next.entries.map(\.path))
+                parked = parked.filter { present.contains($0.key) }
                 if positions.keys.contains(where: { !present.contains($0) }) {
                     positions = positions.filter { present.contains($0.key) }
                     savePositions()

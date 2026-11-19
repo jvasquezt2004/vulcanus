@@ -168,6 +168,38 @@ final class BoardCamera {
         scrollView.reflectScrolledClipView(clip)
     }
 
+    /// The visible panel in window coordinates, and a board point in window coordinates.
+    func windowRect() -> NSRect? {
+        guard let scrollView else { return nil }
+        return scrollView.convert(scrollView.bounds, to: nil)
+    }
+
+    func windowPoint(fromBoard point: CGPoint) -> CGPoint? {
+        guard let document = scrollView?.documentView else { return nil }
+        let inDocument = documentRect(fromBoard: CGRect(origin: point, size: .zero)).origin
+        return document.convert(inDocument, to: nil)
+    }
+
+    /// Hands a drag that left the board over to the system, so the files can be dropped in Finder
+    /// or another app. Must be called while the mouse-dragged event is being handled.
+    @discardableResult
+    func beginSystemDrag(_ urls: [URL]) -> Bool {
+        guard let view = scrollView?.documentView, let event = NSApp.currentEvent, event.type == .leftMouseDragged, !urls.isEmpty else {
+            return false
+        }
+        let point = view.convert(event.locationInWindow, from: nil)
+        let items = urls.enumerated().map { index, url -> NSDraggingItem in
+            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            icon.size = NSSize(width: 64, height: 64)
+            let shift = CGFloat(index) * 6
+            item.setDraggingFrame(NSRect(x: point.x - 32 + shift, y: point.y - 32 - shift, width: 64, height: 64), contents: icon)
+            return item
+        }
+        view.beginDraggingSession(with: items, event: event, source: SystemDragSource.shared)
+        return true
+    }
+
     /// Pans by a distance in screen points (dragging empty board).
     func pan(by delta: CGSize) {
         guard let scrollView else { return }
@@ -337,5 +369,16 @@ final class BoardScrollView: NSScrollView {
     override func smartMagnify(with event: NSEvent) {
         // Two-finger double-tap fits the board, like the 0 key.
         MainActor.assumeIsolated { camera?.fit() }
+    }
+}
+
+/// Files dragged out of the board: copied by other apps (Finder moves within the same volume when
+/// asked to with ⌘), moved when dropped back onto the board.
+@MainActor
+final class SystemDragSource: NSObject, NSDraggingSource {
+    static let shared = SystemDragSource()
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .move, .generic] : [.move, .generic]
     }
 }

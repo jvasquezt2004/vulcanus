@@ -21,6 +21,14 @@ struct ClippingView: View {
     var bump = 0
     /// For folders: its colour among its siblings (see `Brand.folderTones(for:)`).
     var toneIndex: Int?
+    /// Being carried by a drag (or parked where it was dropped).
+    var drag: Carry?
+
+    struct Carry: Equatable {
+        var offset: CGSize
+        var lifted: Bool
+        var velocity: CGFloat
+    }
 
     @State private var hovering = false
     @State private var landed = false
@@ -39,6 +47,7 @@ struct ClippingView: View {
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.16, 1, 0.3, 1, duration: Motion.s(0.35)), value: writing)
             .modifier(Handling(tilt: tilt, hovering: hovering, dropActive: dropActive, fresh: fresh, landed: landed, cut: cut))
             .modifier(Bump(trigger: bump, enabled: !reduceMotion))
+            .modifier(Carried(carry: drag, reduceMotion: reduceMotion))
             // The card's resting frame is the target: hover and clicks start at its edge, not at the
             // margin, shadow or stamp, and the lifted card never slides out from under the pointer.
             .contentShape(Rectangle())
@@ -187,6 +196,25 @@ private struct Handling: ViewModifier {
             .opacity(fresh && !landed ? 0 : 1)
             .offset(y: fresh && !landed ? -22 : 0)
             .scaleEffect(fresh && !landed ? 1.07 : 1)
+    }
+}
+
+/// A card in the hand: lifted a little, with a deeper shadow, swaying with the drag's speed and
+/// straightening as it slows; it follows the pointer exactly (no lag), only the sway is eased.
+private struct Carried: ViewModifier {
+    let carry: ClippingView.Carry?
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        let lifted = carry?.lifted == true
+        let sway = reduceMotion ? 0 : min(max((carry?.velocity ?? 0) / 260, -5), 5)
+        content
+            .scaleEffect(lifted ? 1.045 : 1)
+            .rotationEffect(.degrees(lifted ? sway : 0))
+            .shadow(color: Brand.shadow.opacity(lifted ? 0.28 : 0), radius: lifted ? 22 : 0, y: lifted ? 16 : 0)
+            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.35), value: lifted)
+            .animation(reduceMotion ? nil : .interactiveSpring(duration: 0.25), value: sway)
+            .offset(carry?.offset ?? .zero)
     }
 }
 

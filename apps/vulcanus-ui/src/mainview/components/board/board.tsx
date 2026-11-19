@@ -158,35 +158,50 @@ export function Board({
 	}, [listing, path, folderKey, camera.content]);
 	const { actions, selected, clipboard, dialog, closeDialog } = useBoardActions({ dir, cwd, entries, selection, ops, toaster, open });
 
+	// Cards dropped onto a folder stay drawn where they were let go until they fly in.
+	const [parked, setParked] = React.useState<{ paths: string[]; dx: number; dy: number } | null>(null);
 	const dragMove = useDragMove({
 		selected: selection.selected,
 		onGrab: (entry) => selection.set([entry.path]),
-		onDrop: (paths, dest) => void ops.move(paths, dest),
+		onDrop: (paths, dest) => {
+			const last = dragMoveRef.current?.drag;
+			if (last) setParked({ paths, dx: last.dx, dy: last.dy });
+			void ops.move(paths, dest).finally(() => setParked(null));
+		},
 		onSpring: (folder) => open(entries.find((e) => e.path === folder) ?? ({ path: folder, kind: "folder" } as DirEntry)),
 		here: () => path,
 		// Dropped on empty board: the grabbed card is centred under the pointer, the others keep
 		// their places relative to it. Purely visual.
-		onPlace: (paths, at, anchor) => {
+		// Dropped on empty board: the cards stay exactly where they were carried to. Purely visual.
+		onPlace: (paths, delta) => {
 			const board = camera.content.current?.querySelector<HTMLElement>(".masonry");
-			const slotOf = (p: string) => board?.querySelector<HTMLElement>(`[data-slot="${CSS.escape(p)}"]`);
-			const lead = slotOf(anchor) ?? slotOf(paths[0]!);
-			if (!board || !lead) return;
+			if (!board) return;
 			const z = camera.view.z;
 			const origin = board.getBoundingClientRect();
-			const toBoard = (r: DOMRect): Point => ({ x: (r.left - origin.left) / z, y: (r.top - origin.top) / z });
-			const leadRect = lead.getBoundingClientRect();
-			const dx = (at.x - (leadRect.left + leadRect.width / 2)) / z;
-			const dy = (at.y - (leadRect.top + leadRect.height / 2)) / z;
 			const origins = new Map<string, Point>();
 			for (const p of paths) {
-				const slot = slotOf(p);
-				if (!slot) continue;
-				const o = toBoard(slot.getBoundingClientRect());
-				origins.set(p, { x: o.x + dx, y: o.y + dy });
+				const item = board.querySelector<HTMLElement>(`[data-slot="${CSS.escape(p)}"]`);
+				if (!item) continue;
+				const r = item.getBoundingClientRect();
+				origins.set(p, { x: (r.left - origin.left + delta.x) / z, y: (r.top - origin.top + delta.y) / z });
 			}
+			// The cards land where they are drawn: no glide from the old place.
+			board.classList.add("masonry-still");
 			hand.place(origins);
+			requestAnimationFrame(() => requestAnimationFrame(() => board.classList.remove("masonry-still")));
 		},
 	});
+	const dragMoveRef = React.useRef(dragMove);
+	dragMoveRef.current = dragMove;
+	/** Where carried (or parked) cards are drawn: board pixels from rest, swaying with the drag's speed. */
+	const carryOf = (p: string): { x: number; y: number; sway: number } | undefined => {
+		const z = camera.view.z;
+		const d = dragMove.drag;
+		if (d && d.paths.includes(p)) return { x: d.dx / z, y: d.dy / z, sway: Math.max(-5, Math.min(5, d.vx / 260)) };
+		if (parked && parked.paths.includes(p)) return { x: parked.dx / z, y: parked.dy / z, sway: 0 };
+		return undefined;
+	};
+	const carried = new Set([...(dragMove.drag?.paths ?? []), ...(parked?.paths ?? [])]);
 
 	// Columns follow the panel width; each clipping keeps its column while the count holds.
 	const cols = columnCount(entries.length, camera.width, view.density);
@@ -285,6 +300,7 @@ export function Board({
 							columns={distribute(entries, cols, placed.current, view.density)}
 							density={view.density}
 							pinned={hand.positions}
+							raised={carried}
 							render={(entry) => (
 								<Clipping
 									entry={entry}
@@ -295,6 +311,7 @@ export function Board({
 									cut={clipboard?.mode === "cut" && clipboard.paths.includes(entry.path)}
 									dropActive={dragMove.target === entry.path}
 									tone={tones.get(entry.name)}
+									carry={carryOf(entry.path)}
 									onSelect={(e, ev) => selection.click(e, { ctrl: ev.ctrlKey || ev.metaKey, shift: ev.shiftKey })}
 									onOpen={open}
 									onPointerDown={dragMove.start}
@@ -542,13 +559,14 @@ function BoardState({ dir, cwd, onPickFolder, empty }: { dir: DirectoryState; cw
 	);
 }
 
-/** What is being dragged, following the pointer, and where it would land. */
+/** Where the carried cards would land, as a small hint under the pointer (the cards themselves move). */
 function DragGhost({ drag, target, cwd }: { drag: { label: string; x: number; y: number; placing?: boolean }; target: string | null; cwd: string | null }) {
 	const where = target === null ? null : target === "" ? (cwd ? folderName(cwd) : "top folder") : folderName(target);
+	const hint = where ? `Move to ${where}` : drag.placing ? "Place here" : null;
+	if (!hint) return null;
 	return (
-		<div className="pointer-events-none fixed z-50 flex flex-col gap-0.5 glass rounded-xl px-3 py-1.5 text-sm text-foreground" style={{ left: drag.x + 14, top: drag.y + 14 }}>
-			<span className="max-w-56 truncate font-medium">{drag.label}</span>
-			<span className="font-mono text-[11px] opacity-80">{where ? `Move to ${where}` : drag.placing ? "Place here" : "Drop on a folder to move"}</span>
+		<div className="glass pointer-events-none fixed z-50 rounded-full px-2.5 py-1 font-mono text-[11px] text-foreground" style={{ left: drag.x + 16, top: drag.y + 22 }}>
+			{hint}
 		</div>
 	);
 }

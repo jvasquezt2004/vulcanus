@@ -78,6 +78,7 @@ export function MasonryLayout({
 	cols,
 	density = "large",
 	pinned,
+	raised,
 	render,
 }: {
 	columns: DirEntry[][];
@@ -85,6 +86,8 @@ export function MasonryLayout({
 	density?: Density;
 	/** Cards placed by hand: they leave the flow, and the others close up behind them. */
 	pinned?: ReadonlyMap<string, { x: number; y: number }>;
+	/** Cards being carried: drawn above the others. */
+	raised?: ReadonlySet<string>;
 	render: (entry: DirEntry) => React.ReactNode;
 }) {
 	const g = GEOMETRY[density];
@@ -149,7 +152,7 @@ export function MasonryLayout({
 						return () => observer.unobserve(el);
 					}}
 					className="masonry-item absolute top-0 left-0"
-					style={{ transform: `translate(${x}px, ${y}px)` }}
+					style={{ transform: `translate(${x}px, ${y}px)`, zIndex: raised?.has(entry.path) ? 5 : undefined }}
 				>
 					{render(entry)}
 				</div>
