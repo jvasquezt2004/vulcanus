@@ -354,6 +354,11 @@ impl HarnessManager {
         })
     }
     pub fn start_run(self: &Arc<Self>, req: Value, emit: Emit) -> Result<(), String> {
+        // A run never starts without its capabilities: bring the bridge back if anything took it down.
+        #[cfg(unix)]
+        if let Some(supervisor) = &self.supervisor {
+            supervisor.ensure_listening();
+        }
         for field in ["runId", "chatId", "harness", "prompt", "cwd"] {
             if req.get(field).and_then(Value::as_str).is_none() {
                 return Err(format!("Missing run field: {field}"));

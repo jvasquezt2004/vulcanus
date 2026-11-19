@@ -387,7 +387,8 @@ public final class SeatbeltSandbox: HarnessSandbox {
         let local = harness == "opencode" ? LocalProviders.fromHost() : LocalProviders()
         if harness == "opencode" { try writeOpenCodeProviders(profile: profile, config: local.config) }
         // Host-run capabilities are reached through the app's bridge socket: grant that exact socket only.
-        let bridge = parentPath(root).map { joinPath($0, "bridge/bridge.sock") }.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+        let bridge = parentPath(root).map { HostSupervisor.socketPath(data: URL(filePath: $0, directoryHint: .isDirectory)) }
+            .flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
         let loopback = try await Loopback.snapshot(harness: harness, local: local.ports)
         let (text, params) = Self.render(read: grants, write: writable, loopback: loopback, bridge: bridge)
 

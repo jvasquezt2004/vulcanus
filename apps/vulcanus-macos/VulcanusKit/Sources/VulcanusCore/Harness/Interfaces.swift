@@ -67,6 +67,12 @@ public protocol HostSupervising: Sendable {
     func register(_ id: String, _ launch: HostLaunch)
     /// Runs a registered capability once with extra arguments and returns its stdout.
     func runOnce(_ id: String, extra: [String], timeout: Double) async throws -> String
+    /// Brings the bridge back if it stopped listening or its socket was removed.
+    func ensureListening()
+}
+
+extension HostSupervising {
+    public func ensureListening() {}
 }
 
 /// A complete immutable view of enabled skills, kept until the harness that uses it exits.

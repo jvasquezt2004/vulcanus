@@ -48,8 +48,31 @@ pub struct HostLaunch {
     pub cwd: Option<PathBuf>,
 }
 
+/// One socket per running copy of the app (`bridge-<pid>.sock`): copies never take over, or delete,
+/// each other's bridge, and each serves the capabilities it registered itself.
 pub fn socket_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("bridge").join("bridge.sock")
+    data_dir.join("bridge").join(format!("bridge-{}.sock", std::process::id()))
+}
+
+/// Sockets left by copies of the app that are no longer running (and the old shared one).
+fn remove_stale_sockets(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "bridge.sock" {
+            let _ = fs::remove_file(entry.path());
+            continue;
+        }
+        let Some(pid) = name.strip_prefix("bridge-").and_then(|n| n.strip_suffix(".sock")).and_then(|n| n.parse::<i32>().ok()) else { continue };
+        if pid as u32 == std::process::id() {
+            continue;
+        }
+        // SAFETY: signal 0 only checks whether the process exists.
+        let alive = unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH);
+        if !alive {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 pub fn bridge_command() -> Result<PathBuf, String> {
@@ -95,10 +118,22 @@ impl Supervisor {
         fs::create_dir_all(dir).map_err(|e| format!("Cannot create host bridge directory: {e}"))?;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
             .map_err(|e| format!("Cannot protect host bridge directory: {e}"))?;
+        remove_stale_sockets(dir);
         let _ = fs::remove_file(&self.socket);
         let this = self.clone();
         tauri::async_runtime::spawn(async move { this.serve().await });
         Ok(())
+    }
+
+    /// Brings the bridge back when its socket is gone (something removed it), so a run never starts
+    /// without its capabilities.
+    pub fn ensure_listening(self: &Arc<Self>) {
+        if !self.started.load(std::sync::atomic::Ordering::SeqCst) || self.socket.exists() {
+            return;
+        }
+        eprintln!("Host bridge socket was missing; listening again.");
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move { this.serve().await });
     }
 
     pub(crate) async fn serve(self: Arc<Self>) {
