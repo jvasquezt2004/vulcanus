@@ -4,22 +4,27 @@ import type { DirEntry } from "../../../shared/files";
 import { useInView } from "@/hooks/use-in-view";
 import { useCapabilities } from "@/lib/capabilities";
 import { fileUrl, formatAgo, formatBytes, formatDuration } from "@/lib/files";
+import { type Density, GEOMETRY } from "@/lib/board-view";
 import { hashName } from "@/lib/paper";
 import { openPdf, renderPdfPage } from "@/lib/pdf";
 import { cn } from "@/lib/utils";
 
-/** Column width; cards vary around it so the board reads placed by hand, not tiled. */
-export const COL_WIDTH = 232;
-/** Horizontal space between columns, in board pixels. */
-export const GAP = 34;
-
 /** Videos are landscape: their card spans two columns so the whole frame shows. */
 export const span = (kind: DirEntry["kind"]) => (kind === "video" ? 2 : 1);
 
-const WIDTH: Record<DirEntry["kind"], number> = { folder: 196, text: 208, pdf: 190, audio: 232, image: 232, video: 2 * COL_WIDTH + GAP, archive: 188, other: 188, html: 232 };
-export const cardWidth = (kind: DirEntry["kind"]) => WIDTH[kind];
+/** Card widths at Large; they scale with the column at the other sizes. */
+const LARGE: Record<DirEntry["kind"], number> = { folder: 196, text: 208, pdf: 190, audio: 232, image: 232, video: 0, archive: 188, other: 188, html: 232 };
 
-const RADIUS = 20;
+export function cardWidth(kind: DirEntry["kind"], density: Density = "large"): number {
+	const g = GEOMETRY[density];
+	if (span(kind) === 2) return 2 * g.column + g.gap;
+	return density === "small" ? (kind === "folder" ? 116 : 112) : Math.round(LARGE[kind] * g.scale);
+}
+
+const RADII: Record<Density, number> = { large: 20, medium: 16, small: 13 };
+
+/** The board's size, for every card on it. */
+export const DensityContext = React.createContext<Density>("large");
 /** The thin band of the card's own glass left around a file's face. */
 const RIM = 5;
 
@@ -66,6 +71,8 @@ interface ClippingProps {
 
 /** One file or folder on the board: a softly rounded card of tinted glass, shaped by what it holds. */
 export function Clipping({ entry, base, fresh, writing = false, selected, cut, dropActive, tone, onSelect, onOpen, onPointerDown, swallowClick }: ClippingProps) {
+	const density = React.useContext(DensityContext);
+	const RADIUS = RADII[density];
 	const hash = hashName(entry.name);
 	const tilt = ((hash % 301) / 100 - 1.5).toFixed(2); // -1.5deg .. +1.5deg, stable per name
 	const nudge = (hash >> 7) % 12; // px, so edges do not line up
@@ -89,8 +96,9 @@ export function Clipping({ entry, base, fresh, writing = false, selected, cut, d
 				onSelect(entry, event);
 			}}
 			onDoubleClick={() => onOpen(entry)}
+			data-density={density}
 			className="clip-slot cursor-default select-none"
-			style={{ width: WIDTH[entry.kind], marginLeft: span(entry.kind) === 2 ? 0 : nudge, "--card-radius": `${RADIUS}px` } as React.CSSProperties}
+			style={{ width: cardWidth(entry.kind, density), marginLeft: span(entry.kind) === 2 ? 0 : Math.round(nudge * GEOMETRY[density].scale), "--card-radius": `${RADIUS}px` } as React.CSSProperties}
 		>
 			<div className={cn("clip-card", fresh && "clip-fresh")} style={{ "--r": `${tilt}deg` } as React.CSSProperties}>
 				<span aria-hidden className="clip-shade" />
@@ -115,7 +123,7 @@ export function Clipping({ entry, base, fresh, writing = false, selected, cut, d
 							onOpen(entry);
 						}
 					}}
-					className="absolute inset-0 z-[1] rounded-[20px] outline-offset-4"
+					className="absolute inset-0 z-[1] rounded-[var(--card-radius)] outline-offset-4"
 				/>
 				{fresh && !writing && (
 					<span className="absolute -top-2.5 left-3 z-[3] -rotate-[4deg] rounded-full bg-ember px-2 py-[3px] font-mono text-[10.5px] leading-none font-bold tracking-wider text-ember-foreground shadow-md">NEW</span>
@@ -133,14 +141,14 @@ function Caption({ entry, writing, selected, kind = true, detail }: { entry: Dir
 		<div className="min-w-0">
 			<div className="flex items-start gap-1.5">
 				<p
-					className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] leading-tight font-semibold [overflow-wrap:anywhere]", selected && "-mx-1 rounded-[5px] px-1", selected && (isFolder ? "bg-[var(--slate-deep)]" : "bg-tint text-[var(--on-tint)]"))}
+					className={cn("cap-name line-clamp-2 min-w-0 flex-1 text-[13px] leading-tight font-semibold [overflow-wrap:anywhere]", selected && "-mx-1 rounded-[5px] px-1", selected && (isFolder ? "bg-[var(--slate-deep)]" : "bg-tint text-[var(--on-tint)]"))}
 					title={entry.name}
 				>
 					{middle(entry.name)}
 				</p>
 				{kind && !isFolder && <KindPill entry={entry} />}
 			</div>
-			<p className={cn("mt-0.5 truncate font-mono text-[12px] leading-tight", isFolder ? "opacity-95" : "text-muted-foreground")}>
+			<p className={cn("cap-meta mt-0.5 truncate font-mono text-[12px] leading-tight", isFolder ? "opacity-95" : "text-muted-foreground", !isFolder && !writing && "cap-detail")}>
 				{writing ? (
 					<span className="inline-flex items-center gap-1.5">
 						<span aria-hidden className="size-1.5 animate-pulse rounded-full bg-ember" /> writing…
@@ -163,7 +171,7 @@ function middle(name: string, max = 52): string {
 function KindPill({ entry, glass = false }: { entry: DirEntry; glass?: boolean }) {
 	const label = entry.ext ? entry.ext.toUpperCase().slice(0, 5) : entry.kind === "archive" ? "ZIP" : "FILE";
 	return (
-		<span aria-hidden className={cn("shrink-0 rounded-full px-[7px] py-[3px] font-mono text-[9.5px] leading-none font-medium tracking-[0.09em] text-foreground/80", glass ? "glass-veil" : "bg-paper/90 ring-[0.5px] ring-foreground/10")}>
+		<span aria-hidden className={cn("kind-pill shrink-0 rounded-full px-[7px] py-[3px] font-mono text-[9.5px] leading-none font-medium tracking-[0.09em] text-foreground/80", glass ? "glass-veil" : "bg-paper/90 ring-[0.5px] ring-foreground/10")}>
 			{label}
 		</span>
 	);
@@ -219,7 +227,8 @@ function FileFace({ entry, url, writing, selected }: { entry: DirEntry; url: str
 
 /** The picture edge to edge at its own shape; the name and details on a glass bar over its lower edge. */
 function MediaFace({ entry, url, writing, selected }: { entry: DirEntry; url: string; writing: boolean; selected: boolean }) {
-	const width = WIDTH[entry.kind] - 2 * RIM;
+	const density = React.useContext(DensityContext);
+	const width = cardWidth(entry.kind, density) - 2 * RIM;
 	const [duration, setDuration] = React.useState<number>();
 	const [pages, setPages] = React.useState<number>();
 	const detail = duration ? formatDuration(duration) : pages ? `${pages} ${pages === 1 ? "page" : "pages"}` : undefined;
@@ -387,8 +396,8 @@ function DocumentPreview({ entry, url }: { entry: DirEntry; url: string }) {
 			<span className="absolute top-0 right-0">
 				<KindPill entry={entry} />
 			</span>
-			{title && <p className="line-clamp-2 pr-10 text-[14px] leading-tight font-semibold">{title}</p>}
-			<p className={cn("mt-1 whitespace-pre-wrap text-foreground/65 [overflow-wrap:anywhere]", code ? "font-mono text-[11px] leading-snug" : "text-[12px] leading-relaxed", title ? "line-clamp-6" : "line-clamp-8 pr-10")}>
+			{title && <p className="page-title line-clamp-2 pr-10 text-[14px] leading-tight font-semibold">{title}</p>}
+			<p className={cn("page-body mt-1 whitespace-pre-wrap text-foreground/65 [overflow-wrap:anywhere]", code ? "font-mono text-[11px] leading-snug" : "text-[12px] leading-relaxed", title ? "line-clamp-6" : "line-clamp-8 pr-10")}>
 				{text === undefined ? " " : body}
 			</p>
 		</div>

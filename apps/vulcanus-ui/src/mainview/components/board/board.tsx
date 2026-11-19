@@ -1,8 +1,10 @@
 import * as React from "react";
-import { FolderOpenIcon, FolderSearchIcon, MaximizeIcon, MinusIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowDownUpIcon, FolderOpenIcon, FolderSearchIcon, Grid2X2Icon, Grid3X3Icon, LayoutGridIcon, MaximizeIcon, MinusIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import type { DirEntry } from "../../../shared/files";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DENSITIES, type Density, SORTS, type Sort, useBoardView } from "@/lib/board-view";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useBoardActions } from "@/hooks/use-board-actions";
 import { useBoardViewport } from "@/hooks/use-board-viewport";
@@ -15,7 +17,7 @@ import { arrange } from "@/lib/files";
 import { api } from "@/lib/rpc";
 import { cn } from "@/lib/utils";
 import { BoardMenuContent } from "./board-menu";
-import { Clipping, folderTones } from "./clipping";
+import { Clipping, DensityContext, folderTones } from "./clipping";
 import { boardWidth, columnCount, distribute, MasonryLayout } from "./masonry";
 import { NameDialog } from "./name-dialog";
 import { Toasts } from "./toasts";
@@ -59,7 +61,8 @@ function nextClipping(container: HTMLElement | null, selected: ReadonlySet<strin
 export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; cwd: string | null; busy: boolean; onPickFolder: () => void }) {
 	const { listing, fresh, base, path } = dir;
 	const folderKey = `${cwd}:${path}`;
-	const entries = React.useMemo(() => (listing ? arrange(listing.entries, fresh) : []), [listing, fresh]);
+	const view = useBoardView();
+	const entries = React.useMemo(() => (listing ? arrange(listing.entries, fresh, view.sort) : []), [listing, fresh, view.sort]);
 	const tones = React.useMemo(() => folderTones(entries.filter((e) => e.kind === "folder").map((e) => e.name)), [entries]);
 	const [viewing, setViewing] = React.useState<DirEntry | null>(null);
 
@@ -82,16 +85,26 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 	});
 
 	// Columns follow the panel width; each clipping keeps its column while the count holds.
-	const cols = columnCount(entries.length, camera.width);
-	const contentWidth = boardWidth(cols);
+	const cols = columnCount(entries.length, camera.width, view.density);
+	const contentWidth = boardWidth(cols, view.density);
+	// "As it happens", each card keeps its column while the folder, size and column count hold;
+	// strict orders are laid out fresh every time, so the order always holds.
 	const placed = React.useRef(new Map<string, number>());
 	const placedKey = React.useRef("");
-	if (placedKey.current !== `${folderKey}:${cols}`) {
-		placedKey.current = `${folderKey}:${cols}`;
+	const layoutKey = `${folderKey}:${cols}:${view.density}:${view.sort}`;
+	if (placedKey.current !== layoutKey || view.sort !== "live") {
+		placedKey.current = layoutKey;
 		placed.current = new Map();
 	}
 	// New files can add a column; keep the whole board in view unless the person has taken over.
 	React.useLayoutEffect(camera.followLayout, [cols, entries.length, camera.followLayout]);
+	// A new size or order shows the whole board again once the cards have moved.
+	const firstView = React.useRef(true);
+	React.useEffect(() => {
+		if (firstView.current) return void (firstView.current = false);
+		const timer = setTimeout(camera.fit, 450);
+		return () => clearTimeout(timer);
+	}, [view.density, view.sort, camera.fit]);
 
 	// Leaving a folder closes what was open in it.
 	React.useEffect(() => setViewing(null), [path, cwd]);
@@ -106,7 +119,9 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 		const key = e.key.toLowerCase();
 		const act = (fn: () => void) => (e.preventDefault(), fn());
 		const only = selected.length === 1 ? selected[0] : undefined;
-		if (mod && key === "a") act(selection.selectAll);
+		const size = DENSITIES.find((d) => d.key === e.key);
+		if (mod && size) act(() => view.setDensity(size.id));
+		else if (mod && key === "a") act(selection.selectAll);
 		else if (mod && key === "c") act(actions.copy);
 		else if (mod && key === "x") act(actions.cut);
 		else if (mod && key === "v") act(() => actions.paste(path));
@@ -154,9 +169,11 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 			>
 				<div ref={camera.content} className="absolute top-0 left-0 origin-top-left" style={{ width: contentWidth, transform: `translate(${camera.view.x}px, ${camera.view.y}px) scale(${camera.view.z})` }}>
 					{base && cwd && listing && entries.length > 0 && (
+						<DensityContext.Provider value={view.density}>
 						<MasonryLayout
 							cols={cols}
-							columns={distribute(entries, cols, placed.current)}
+							columns={distribute(entries, cols, placed.current, view.density)}
+							density={view.density}
 							render={(entry) => (
 								<Clipping
 									entry={entry}
@@ -174,6 +191,7 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 								/>
 							)}
 						/>
+						</DensityContext.Provider>
 					)}
 				</div>
 			</div>
@@ -190,6 +208,8 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 						<RefreshCwIcon className={cn(dir.loading && "animate-spin")} />
 					</Button>
 				</Tip>
+				<ArrangeControls sort={view.sort} density={view.density} onSort={view.setSort} onDensity={view.setDensity} />
+				<span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
 				<Tip label="Zoom out (-)">
 					<Button variant="ghost" size="icon-sm" onClick={() => camera.zoomAt(1 / 1.2)} aria-label="Zoom out">
 						<MinusIcon />
@@ -237,6 +257,55 @@ export function Board({ dir, cwd, busy, onPickFolder }: { dir: DirectoryState; c
 				<Viewer entry={viewing} base={base} siblings={viewable} onClose={() => setViewing(null)} onStep={(e) => (dir.acknowledge(e.path), setViewing(e))} />
 			)}
 		</div>
+	);
+}
+
+const DENSITY_ICONS: Record<Density, typeof Grid2X2Icon> = { large: Grid2X2Icon, medium: Grid3X3Icon, small: LayoutGridIcon };
+
+/** The order menu and the three card sizes (Ctrl/⌘ 1, 2, 3). */
+function ArrangeControls({ sort, density, onSort, onDensity }: { sort: Sort; density: Density; onSort: (s: Sort) => void; onDensity: (d: Density) => void }) {
+	const title = SORTS.find((s) => s.id === sort)!.title;
+	return (
+		<>
+			<DropdownMenu>
+				<Tip label={`Order: ${title}`}>
+					<DropdownMenuTrigger asChild>
+						<Button variant="ghost" size="icon-sm" aria-label={`Order: ${title}`}>
+							<ArrowDownUpIcon />
+						</Button>
+					</DropdownMenuTrigger>
+				</Tip>
+				<DropdownMenuContent align="end">
+					<DropdownMenuLabel>Order</DropdownMenuLabel>
+					<DropdownMenuRadioGroup value={sort} onValueChange={(v) => onSort(v as Sort)}>
+						{SORTS.map((s) => (
+							<DropdownMenuRadioItem key={s.id} value={s.id}>
+								{s.title}
+							</DropdownMenuRadioItem>
+						))}
+					</DropdownMenuRadioGroup>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<div role="radiogroup" aria-label="Card size" className="flex items-center rounded-full bg-foreground/5 p-0.5">
+				{DENSITIES.map((d) => {
+					const Icon = DENSITY_ICONS[d.id];
+					return (
+						<Tip key={d.id} label={`${d.title} (Ctrl+${d.key})`}>
+							<button
+								type="button"
+								role="radio"
+								aria-checked={density === d.id}
+								aria-label={d.title}
+								onClick={() => onDensity(d.id)}
+								className={cn("grid size-7 place-items-center rounded-full text-foreground/70 transition-colors hover:text-foreground [&_svg]:size-3.5", density === d.id && "bg-tint text-[var(--on-tint)] hover:text-[var(--on-tint)]")}
+							>
+								<Icon />
+							</button>
+						</Tip>
+					);
+				})}
+			</div>
+		</>
 	);
 }
 

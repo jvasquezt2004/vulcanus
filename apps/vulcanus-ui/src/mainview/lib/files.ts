@@ -1,4 +1,3 @@
-import type { DirEntry } from "../../shared/files";
 
 /** URL that streams a file of the working folder through the native loopback server. */
 export function fileUrl(base: string, path: string): string {
@@ -47,8 +46,4 @@ export function formatAgo(mtimeMs: number, now = Date.now()): string {
 	return new Date(mtimeMs).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-/** Fresh first, then folders, then files newest first: what just happened is at the top. */
-export function arrange(entries: DirEntry[], fresh: ReadonlySet<string>): DirEntry[] {
-	const rank = (e: DirEntry) => (fresh.has(e.path) ? 0 : e.kind === "folder" ? 1 : 2);
-	return [...entries].sort((a, b) => rank(a) - rank(b) || (a.kind === "folder" && b.kind === "folder" ? a.name.localeCompare(b.name) : b.mtimeMs - a.mtimeMs));
-}
+export { arrange } from "./board-view";

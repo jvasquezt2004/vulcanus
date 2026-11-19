@@ -1,31 +1,30 @@
 import * as React from "react";
 import type { DirEntry } from "../../../shared/files";
-import { COL_WIDTH, GAP, span } from "./clipping";
-
-export { GAP };
+import { type Density, GEOMETRY } from "@/lib/board-view";
+import { span } from "./clipping";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Rough height of each kind of card, so columns stay balanced before pictures have loaded. */
 const ESTIMATE: Record<DirEntry["kind"], number> = { folder: 110, image: 220, audio: 114, video: 290, pdf: 270, text: 156, archive: 104, other: 106, html: 220 };
-/** Vertical rhythm between cards. */
-const SPACING = 36;
-/** Odd columns start lower, so rows never line up like a table. */
-const ODD_OFFSET = 30;
+const estimate = (kind: DirEntry["kind"], density: Density) => ESTIMATE[kind] * (density === "large" ? 1 : density === "medium" ? 0.72 : 0.5);
 
 /**
  * How many columns to lay out: roughly square for the number of entries, but no more than
  * fit the panel's empty side at about full zoom (so cards stop short of Vulcan), between 2 and 6.
  */
-export function columnCount(entries: number, viewportWidth: number): number {
-	const bySquare = Math.ceil(Math.sqrt(entries) * 1.15);
+export function columnCount(entries: number, viewportWidth: number, density: Density = "large"): number {
+	const g = GEOMETRY[density];
+	// Smaller cards, more columns for the same count.
+	const bySquare = Math.ceil((Math.sqrt(entries) * 1.15 * 232) / g.column);
 	const usable = viewportWidth * 0.66;
-	const byWidth = viewportWidth > 0 ? Math.floor((usable - 96 + GAP) / (COL_WIDTH + GAP)) : bySquare;
-	return clamp(Math.min(bySquare, byWidth), 2, 6);
+	const byWidth = viewportWidth > 0 ? Math.floor((usable - 96 + g.gap) / (g.column + g.gap)) : bySquare;
+	return clamp(Math.min(bySquare, byWidth), 2, g.maxColumns);
 }
 
-export function boardWidth(cols: number): number {
-	return cols * COL_WIDTH + (cols - 1) * GAP;
+export function boardWidth(cols: number, density: Density = "large"): number {
+	const g = GEOMETRY[density];
+	return cols * g.column + (cols - 1) * g.gap;
 }
 
 /**
@@ -34,7 +33,8 @@ export function boardWidth(cols: number): number {
  * place and a new file drops in on top of its column without shoving the rest around. The first
  * arrangement of a folder reads in order, top to bottom.
  */
-export function distribute(entries: DirEntry[], cols: number, placed: Map<string, number>): DirEntry[][] {
+export function distribute(entries: DirEntry[], cols: number, placed: Map<string, number>, density: Density = "large"): DirEntry[][] {
+	const spacing = GEOMETRY[density].spacing;
 	const first = placed.size === 0;
 	const columns: DirEntry[][] = Array.from({ length: cols }, () => []);
 	const heights = new Array<number>(cols).fill(0);
@@ -42,7 +42,7 @@ export function distribute(entries: DirEntry[], cols: number, placed: Map<string
 	const add = (e: DirEntry, col: number) => {
 		const cells = wide(e) ? [col, col + 1] : [col];
 		const top = Math.max(...cells.map((c) => heights[c]!));
-		for (const c of cells) heights[c] = top + ESTIMATE[e.kind] + SPACING;
+		for (const c of cells) heights[c] = top + estimate(e.kind, density) + spacing;
 	};
 	const arrivals: DirEntry[] = [];
 	for (const entry of entries) {
@@ -73,7 +73,8 @@ export function distribute(entries: DirEntry[], cols: number, placed: Map<string
  * measured height, so a wide card can span two columns and cards that change place glide there
  * (the same card, not one torn down in one column and rebuilt in another).
  */
-export function MasonryLayout({ columns, cols, render }: { columns: DirEntry[][]; cols: number; render: (entry: DirEntry) => React.ReactNode }) {
+export function MasonryLayout({ columns, cols, density = "large", render }: { columns: DirEntry[][]; cols: number; density?: Density; render: (entry: DirEntry) => React.ReactNode }) {
+	const g = GEOMETRY[density];
 	const heights = React.useRef(new Map<string, number>());
 	const [, remeasured] = React.useReducer((n: number) => n + 1, 0);
 	const observer = React.useMemo(
@@ -101,25 +102,25 @@ export function MasonryLayout({ columns, cols, render }: { columns: DirEntry[][]
 		.flatMap((column, col) => column.map((entry, row) => ({ entry, col, row })))
 		.sort((a, b) => a.row - b.row || a.col - b.col);
 
-	const tops: number[] = Array.from({ length: cols }, (_, c) => (c % 2 ? ODD_OFFSET : 0));
+	const tops: number[] = Array.from({ length: cols }, (_, c) => (c % 2 ? g.oddOffset : 0));
 	const started = new Array<boolean>(cols).fill(false);
 	const frames = order.map(({ entry, col }) => {
 		const wide = span(entry.kind) === 2 && cols > 1;
 		const c = Math.min(col, cols - (wide ? 2 : 1));
 		const cells = wide ? [c, c + 1] : [c];
 		let top = Math.max(...cells.map((i) => tops[i]!));
-		if (cells.some((i) => started[i])) top += SPACING;
-		const h = heights.current.get(entry.path) ?? ESTIMATE[entry.kind];
+		if (cells.some((i) => started[i])) top += g.spacing;
+		const h = heights.current.get(entry.path) ?? estimate(entry.kind, density);
 		for (const i of cells) {
 			tops[i] = top + h;
 			started[i] = true;
 		}
-		return { entry, x: c * (COL_WIDTH + GAP), y: top };
+		return { entry, x: c * (g.column + g.gap), y: top };
 	});
 	const height = Math.max(0, ...tops);
 
 	return (
-		<div className="masonry relative" style={{ width: boardWidth(cols), height }}>
+		<div className="masonry relative" style={{ width: boardWidth(cols, density), height }}>
 			{frames.map(({ entry, x, y }) => (
 				<div
 					key={entry.path}

@@ -468,3 +468,14 @@
     transition: none;
   }
 }
+
+/* Card sizes: Medium tightens the type; Small is a tile (picture and name, no details line). */
+.clip-slot[data-density="medium"] .cap-name { font-size: 12.5px; }
+.clip-slot[data-density="medium"] .cap-meta { font-size: 11px; }
+.clip-slot[data-density="medium"] .page-title { font-size: 12.5px; }
+.clip-slot[data-density="medium"] .page-body { font-size: 11px; -webkit-line-clamp: 5; }
+.clip-slot[data-density="small"] .cap-name { font-size: 11.5px; }
+.clip-slot[data-density="small"] .cap-detail,
+.clip-slot[data-density="small"] .kind-pill { display: none; }
+.clip-slot[data-density="small"] .page-title { font-size: 10.5px; }
+.clip-slot[data-density="small"] .page-body { font-size: 9px; -webkit-line-clamp: 3; }
