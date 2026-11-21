@@ -282,7 +282,7 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
 - **Scope:**
   - Implement `crates/vulcanus-charts` with `vl-convert-rs` producing bundled offline HTML (`bundle: true`) and identical headless PNG (`--png`).
   - Implement all chart subcommands + `vulcanus-charts render --spec <file.vl.json>` (replacing `charts run script.py`), inlining local workspace `data.url` files and rejecting external/remote resource URLs with a clear error.
-  - Update `skills/chart-selection/SKILL.md` to reference `vulcanus-charts` commands and `render --spec` for custom multi-panel/faceted charts.
+  - Update `skills/chart-selection/SKILL.md` to direct agents to the app's resolved CLI prefix (`<cli> list`), using `render --spec` for custom multi-panel/faceted charts when `vulcanus-charts` is active while keeping the `run script.py` fallback instructions usable when discovery selects `apps/charts-mcp` (removing the `run script.py` guidance when `apps/charts-mcp` is retired in Phase 4).
   - Wire desktop discovery to prefer `vulcanus-charts` when installed on `PATH` or built in a checkout, while keeping `apps/charts-mcp` as an explicit transition fallback so fresh installs remain functional until the Phase 4 modular installer ships `vulcanus-charts` binaries.
 - **Verification:**
   - Visual and automated tests verifying every chart type outputs valid offline HTML (zero external URLs) and valid PNG bytes, plus explicit tests for `render --spec` confirming local workspace data files are inlined and external URLs are rejected with a clear error.
