@@ -164,8 +164,9 @@ Replaces `packages/mcp-toolkit`'s `mcp-gateway` binary.
 
 Key behavioral upgrades over the current Python gateway:
 1. **Static/cached tool catalogs (no eager downstream booting):**
-   - Each MCP manifest (`vulcanus-mcp.json`) can point to a static `catalog.json` (generated at build time or cached on first connect in `<data_dir>/cache/catalogs/<id>.json` keyed by binary mtime/hash).
-   - `vulcanus-gateway` indexes all enabled MCP capabilities immediately from their cached catalogs at startup (**<10 ms**, zero downstream processes spawned!).
+   - Each MCP manifest (`vulcanus-mcp.json`) can point to a static `catalog.json` (generated at build time for first-party servers) or cache the discovered catalog on first connect in `<data_dir>/cache/catalogs/<id>.json`.
+   - Dynamic cache keys incorporate the full server configuration (`command`, `args`, relevant `env`, or `url`) in addition to the target binary's mtime/hash so configuration or binary changes automatically invalidate stale entries.
+   - Cached catalogs remain valid across turns (preserving lazy startup with **<10 ms** indexing and zero downstream spawns) and refresh on configuration/binary change, TTL expiry for remote/third-party servers, an explicit **Refresh** in Capabilities settings, or a `tools/list_changed` notification once a server is running.
 2. **Lazy downstream spawn on first `call_tool`:**
    - Downstream MCP servers (such as `apps/mcp`) are only spawned when the agent actually invokes `call_tool` targeting that namespace.
    - If a server lacks a cached catalog (e.g., an external user-provided third-party MCP in `servers.json`), `vulcanus-gateway` connects to uncached servers **in parallel** (`tokio::join!` / `JoinSet`) instead of sequentially, then caches their catalogs.
@@ -188,14 +189,14 @@ Ports `apps/memory-mcp` directly while preserving 100% SQLite database compatibi
 Replaces `apps/charts-mcp` (617 MB Python venv, 2.05 s startup, dual Plotly/Matplotlib renderers).
 
 - **Rendering engine:** [`vl-convert-rs`](https://github.com/vega/vl-convert) (Vega-Lite + Vega compiler/renderer).
-  - HTML output: `vegalite_to_html(..., HtmlOpts { bundle: true, .. })` → 100% self-contained offline HTML (no external CDN, works inside Vulcanus's sandboxed board webview).
+  - HTML output: `vegalite_to_html(..., HtmlOpts { bundle: true, .. })` inlines the Vega/Vega-Lite JS runtime (no external CDN scripts); combined with the resource rules below, the generated HTML is self-contained and offline-ready inside Vulcanus's sandboxed board webview.
   - PNG/SVG/PDF output: `vegalite_to_png(..., PngOpts { scale: Some(2.0), .. })` → **pixel-identical** to the interactive HTML, rendered headlessly with no browser.
 - **Data loading & transforms:** `csv` + `serde` + `statrs` (or `polars` if needed for larger CSVs) for column validation, aggregation (`sum`, `mean`, `min`, `max`), OLS/LOWESS trendlines, binning, and KDE curves.
 - **Custom chart escape hatch:** Replaces `charts run script.py` with:
   ```sh
   vulcanus-charts render --spec chart.vl.json --out output/custom [--png] [--theme dark]
   ```
-  Accepts any full Vega-Lite or Vega JSON specification (facets, multi-panel, dual y-axes, layered annotations) and outputs matching bundled HTML + optional PNG.
+  Accepts any full Vega-Lite or Vega JSON specification (facets, multi-panel, dual y-axes, layered annotations) and outputs matching bundled HTML + optional PNG. Before rendering, `vulcanus-charts` inspects spec resource references: local data files inside the working folder (`data.url`) are inlined as embedded data values, while remote/external URLs (`http://`, `https://`, external image/font/plugin URLs) are rejected with a clear error (and `vl-convert-rs` network fetching is disabled) so rendered HTML never depends on external resources.
 - **Chart catalog parity (all 15 families from `skills/chart-selection/SKILL.md`):**
   - Native Vega-Lite specs: `scatter` (2D), `bubble` (2D), `line` (straight/spline/step/area/stacked), `bar` (grouped/stacked/relative/horizontal), `pie`/`donut`, `error_bar`, `box`, `histogram`, `distplot` (histogram + KDE/normal + rug), `2d_histogram`, `heatmap`, `imshow`, `log`, `contour` (precomputed iso-contours / density grid rendered as Vega-Lite/Vega geoshape/rect/line layers), `ternary` (barycentric coordinate transform to 2D simplex axes in Vega-Lite).
   - **3D scatter/bubble note:** Vega-Lite is 2D. Decide during Phase 3 whether to (a) drop 3D scatter/bubble (note `skills/chart-selection/SKILL.md` already cautions against 3D overlap) or (b) project 3D scatter/bubble interactively in a tiny optional ECharts/Vega template.
@@ -280,13 +281,13 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
 ### Phase 3 — `vulcanus-charts` (Rust + `vl-convert-rs`)
 - **Scope:**
   - Implement `crates/vulcanus-charts` with `vl-convert-rs` producing bundled offline HTML (`bundle: true`) and identical headless PNG (`--png`).
-  - Implement all chart subcommands + `vulcanus-charts render --spec <file.vl.json>` (replacing `charts run script.py`).
+  - Implement all chart subcommands + `vulcanus-charts render --spec <file.vl.json>` (replacing `charts run script.py`), inlining local workspace `data.url` files and rejecting external/remote resource URLs with a clear error.
   - Update `skills/chart-selection/SKILL.md` to reference `vulcanus-charts` commands and `render --spec` for custom multi-panel/faceted charts.
-  - Update `vulcanus-capability.json` to point to `vulcanus-charts`.
+  - Wire desktop discovery to prefer `vulcanus-charts` when installed on `PATH` or built in a checkout, while keeping `apps/charts-mcp` as an explicit transition fallback so fresh installs remain functional until the Phase 4 modular installer ships `vulcanus-charts` binaries.
 - **Verification:**
-  - Visual and automated tests verifying every chart type outputs valid offline HTML (zero external URLs) and valid PNG bytes.
+  - Visual and automated tests verifying every chart type outputs valid offline HTML (zero external URLs) and valid PNG bytes, plus explicit tests for `render --spec` confirming local workspace data files are inlined and external URLs are rejected with a clear error.
   - Run desktop board preview tests (Tauri + macOS SwiftUI `SandboxedWebView`) for both HTML and PNG cards.
-  - Retire `apps/charts-mcp` once desktop checks pass on Claude Code, Codex, and OpenCode.
+  - Validate `vulcanus-charts` end-to-end on Claude Code, Codex, and OpenCode; retire `apps/charts-mcp` and switch the default bundled manifest to `vulcanus-charts` once Phase 4's modular release installer is in place.
 
 ### Phase 4 — Host supervisor warm sessions & modular capability installer
 - **Scope:**
