@@ -1,3 +1,8 @@
+import ctypes
+import errno
+import os
+import sys
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -64,3 +69,52 @@ def test_a_profile_for_another_color_space_is_not_carried_over(tmp_path):
 def test_16_bit_grayscale_is_scaled_not_clipped(tmp_path):
     Image.fromarray(np.array([[0, 32896, 65535]], dtype=np.uint16)).save(tmp_path / "deep.png")
     assert [load_photo(tmp_path / "deep.png").rgb.getpixel((x, 0))[0] for x in range(3)] == [0, 128, 255]
+
+
+def test_16_bit_transparency_survives_the_conversion_to_8_bits(tmp_path):
+    # 1000 and 1001 both scale to 4, so only the original samples can tell the transparent one apart.
+    Image.fromarray(np.array([[1000, 1001, 60000]], dtype=np.uint16)).save(tmp_path / "deep.png", transparency=1000)
+    photo = load_photo(tmp_path / "deep.png")
+    assert [photo.alpha.getpixel((x, 0)) for x in range(3)] == [0, 255, 255]
+    assert [photo.rgb.getpixel((x, 0))[0] for x in range(3)] == [4, 4, 233]
+
+
+def _without_hard_links(monkeypatch):
+    def link(*_):
+        raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+
+    monkeypatch.setattr(os, "link", link)
+
+
+@pytest.mark.skipif(sys.platform not in ("darwin", "linux"), reason="Windows does not use hard links to save")
+def test_without_hard_links_an_exclusive_rename_still_never_replaces(tmp_path, monkeypatch):
+    """The real system call; only the hard link is made to fail."""
+    _without_hard_links(monkeypatch)
+    path = tmp_path / "out.png"
+
+    save_png(Image.new("L", (2, 2), 10), path, overwrite=False)
+    with pytest.raises(FileExistsError):
+        save_png(Image.new("L", (2, 2), 20), path, overwrite=False)
+
+    assert Image.open(path).getpixel((0, 0)) == 10
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows renames without replacing by itself")
+def test_a_drive_without_either_fails_and_creates_nothing(tmp_path, monkeypatch):
+    """macOS answers ENOTSUP to both on exFAT and FAT32."""
+    _without_hard_links(monkeypatch)
+
+    class Unsupported:
+        def renamex_np(self, *_):
+            ctypes.set_errno(errno.ENOTSUP)
+            return -1
+
+        renameat2 = renamex_np
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda *_, **__: Unsupported())
+
+    with pytest.raises(OSError, match="exFAT"):
+        save_png(Image.new("L", (2, 2)), tmp_path / "out.png", overwrite=False)
+
+    assert list(tmp_path.iterdir()) == []

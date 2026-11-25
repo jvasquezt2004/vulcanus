@@ -1,4 +1,5 @@
 import os
+import unicodedata
 from itertools import count
 from pathlib import Path
 from typing import Annotated, Literal
@@ -34,7 +35,7 @@ class RemoveBackgroundArgs(BaseModel):
     image_file: AbsolutePath = Field(description="Absolute path to the input photo: JPEG, PNG, WebP, GIF, BMP or TIFF.")
     output_file: PngPath | None = Field(None, description="Absolute path for the transparent PNG. Default: <name>_cutout.png next to the input, numbered if that name is taken.")
     mask_file: PngPath | None = Field(None, description="Absolute path to also save the alpha matte as a grayscale PNG.")
-    overwrite: bool = Field(False, description="Replace output_file or mask_file if they already exist. The input photo is never replaced.")
+    overwrite: bool = Field(False, description="Replace output_file or mask_file if they already exist. The input photo and files under default names are never replaced.")
 
 
 class RemoveBackgroundResult(BaseModel):
@@ -54,6 +55,13 @@ def _same_file(a: Path, b: Path) -> bool:
         return a.resolve() == b.resolve()
 
 
+def _spelling(path: Path) -> str:
+    """The resolved path with case and Unicode form (composed or decomposed accents) evened out, as macOS compares
+    names. Needed for files that do not exist yet, which `samefile` cannot compare."""
+    decomposed = unicodedata.normalize("NFD", str(path.resolve()))
+    return unicodedata.normalize("NFC", decomposed.casefold())
+
+
 def _taken(path: Path) -> bool:
     return path.exists() or path.is_symlink()
 
@@ -63,7 +71,7 @@ def default_output(image_file: Path, mask_file: Path | None) -> Path:
     for n in count(1):
         suffix = "" if n == 1 else f"_{n}"
         candidate = image_file.with_name(f"{image_file.stem}_cutout{suffix}.png")
-        if not _taken(candidate) and (mask_file is None or candidate.resolve() != mask_file.resolve()):
+        if not _taken(candidate) and (mask_file is None or _spelling(candidate) != _spelling(mask_file)):
             return candidate
     raise AssertionError("unreachable")
 
@@ -94,8 +102,9 @@ class RemoveBackground(Tool[RemoveBackgroundArgs, RemoveBackgroundResult]):
             if not args.overwrite and _taken(path):
                 raise ValueError(f"{name}: {path} already exists; choose another path or set overwrite")
         output_file = args.output_file or default_output(args.image_file, args.mask_file)
-        # Ignoring case is too strict on Linux and right on macOS and Windows; two names that close are a mistake anyway.
-        if args.mask_file and (_same_file(args.mask_file, output_file) or str(args.mask_file).casefold() == str(output_file).casefold()):
+        # Ignoring case and Unicode form is too strict on some systems and right on others; two names that close are a
+        # mistake anyway.
+        if args.mask_file and (_same_file(args.mask_file, output_file) or _spelling(args.mask_file) == _spelling(output_file)):
             raise ValueError("mask_file: it must differ from output_file")
 
         photo = load_photo(args.image_file)
@@ -105,7 +114,16 @@ class RemoveBackground(Tool[RemoveBackgroundArgs, RemoveBackgroundResult]):
         cutout = photo.rgb.copy()
         cutout.putalpha(mask)
 
-        save_png(cutout, output_file, overwrite=args.overwrite, icc_profile=photo.icc_profile)
+        # `overwrite` is about paths the caller named. A default name was free when it was chosen, but the model takes
+        # a while and another run may have created it since: never replace it, take the next number.
+        while True:
+            try:
+                save_png(cutout, output_file, overwrite=args.overwrite and args.output_file is not None, icc_profile=photo.icc_profile)
+                break
+            except FileExistsError:
+                if args.output_file is not None or not _taken(output_file):
+                    raise
+                output_file = default_output(args.image_file, args.mask_file)
         if args.mask_file:
             save_png(mask, args.mask_file, overwrite=args.overwrite)
 

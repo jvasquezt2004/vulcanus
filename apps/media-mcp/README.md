@@ -95,7 +95,7 @@ other image tools, paths must be absolute. Each command loads the model again; t
 | `image_file` | required | JPEG, PNG, WebP, GIF (first frame), BMP or TIFF. HEIC is not supported |
 | `output_file` | `<name>_cutout.png` beside the input | Must end in `.png`. The default is numbered rather than replacing a file |
 | `mask_file` | none | Also save the alpha matte as a grayscale PNG |
-| `overwrite` | `false` | Allow replacing `output_file` and `mask_file`. The input photo is never replaced |
+| `overwrite` | `false` | Allow replacing an `output_file` or `mask_file` you named. The input photo and files under default names are never replaced |
 
 The result has the saved paths, the photo's size, the `backend` used and `foreground_fraction`, the share of pixels kept.
 A value near 0 or 1 usually means no clear subject was found.
@@ -103,6 +103,11 @@ A value near 0 or 1 usually means no clear subject was found.
 The cutout keeps the photo's full resolution, applies its EXIF rotation, keeps an RGB color profile (such as Display P3)
 and keeps pixels that were already transparent transparent. Other metadata, including GPS position, is not copied. The
 model sees a 512x512 version, so fine detail such as hair is soft at large sizes.
+
+**Drives without safe file creation:** unless `overwrite` replaces a file you named, a result is created with a hard link
+or an exclusive rename, so it appears complete and replaces nothing. macOS offers neither on **exFAT and FAT32** (USB
+sticks, camera cards). Saving there fails with an explanation and leaves no file, including under the default name next
+to the photo. Choose an `output_file` on another drive, or name `output_file` and set `overwrite`.
 
 **Where it works well:** product photos and portraits with one clear subject. Busy scenes can leave grey haze or partial
 objects, and it cannot be told which object to keep. See the

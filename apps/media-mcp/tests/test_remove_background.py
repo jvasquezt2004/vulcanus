@@ -1,6 +1,9 @@
 """The tool's rules about files, with a stand-in for the model."""
 
 import os
+import threading
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from PIL import Image
@@ -127,6 +130,76 @@ def test_a_missing_input_and_a_broken_image_are_errors(tool, tmp_path):
     with pytest.raises(OSError, match="cannot identify image"):
         tool.call({"image_file": str(tmp_path / "broken.png")})
     assert sorted(p.name for p in tmp_path.iterdir()) == ["broken.png"]
+
+
+@pytest.mark.parametrize("output, mask", [
+    (unicodedata.normalize("NFC", "café.png"), unicodedata.normalize("NFD", "café.png")),
+    (unicodedata.normalize("NFD", "café.png"), unicodedata.normalize("NFC", "CAFÉ.png")),
+    ("same.png", "sub/../SAME.png"),
+])
+def test_a_mask_spelled_differently_cannot_replace_the_cutout(tool, photo, tmp_path, output, mask):
+    (tmp_path / "sub").mkdir()
+    with pytest.raises(ValueError, match="differ"):
+        tool.call({"image_file": str(photo), "output_file": f"{tmp_path}/{output}", "mask_file": f"{tmp_path}/{mask}", "overwrite": True})
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["my.photo.jpg", "sub"]
+
+
+def _while_the_model_runs(monkeypatch, action):
+    class Slow(LeftHalf):
+        def matte(self, photo):
+            action()
+            return super().matte(photo)
+
+    monkeypatch.setattr(Eraser, "load", classmethod(lambda cls, *args, **kwargs: Slow()))
+    return RemoveBackground()
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_a_default_name_taken_during_inference_is_not_replaced(monkeypatch, photo, tmp_path, overwrite):
+    other = tmp_path / "my.photo_cutout.png"
+    tool = _while_the_model_runs(monkeypatch, lambda: other.write_bytes(b"another run's result"))
+
+    result = tool.call({"image_file": str(photo), "overwrite": overwrite})
+
+    assert other.read_bytes() == b"another run's result"
+    assert result.output_file.name == "my.photo_cutout_2.png"
+    assert Image.open(result.output_file).mode == "RGBA"
+
+
+def test_the_next_default_name_also_stays_clear_of_the_mask(monkeypatch, photo, tmp_path):
+    tool = _while_the_model_runs(monkeypatch, lambda: (tmp_path / "my.photo_cutout.png").write_bytes(b"taken"))
+
+    result = tool.call({"image_file": str(photo), "mask_file": str(tmp_path / "MY.PHOTO_CUTOUT_2.png"), "overwrite": True})
+
+    assert result.output_file.name == "my.photo_cutout_3.png"
+    assert Image.open(result.output_file).mode == "RGBA"
+    assert Image.open(result.mask_file).mode == "L"
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_simultaneous_runs_each_keep_their_own_result(monkeypatch, photo, overwrite):
+    runs = 6
+    # Every run has picked its default name before any of them saves.
+    together = threading.Barrier(runs, timeout=30)
+    tool = _while_the_model_runs(monkeypatch, together.wait)
+
+    with ThreadPoolExecutor(runs) as pool:
+        results = list(pool.map(lambda _: tool.call({"image_file": str(photo), "overwrite": overwrite}), range(runs)))
+
+    assert len({result.output_file for result in results}) == runs
+    assert all(Image.open(result.output_file).mode == "RGBA" for result in results)
+
+
+def test_an_explicit_output_taken_during_inference_follows_overwrite(monkeypatch, photo, tmp_path):
+    chosen = tmp_path / "chosen.png"
+    tool = _while_the_model_runs(monkeypatch, lambda: chosen.write_bytes(b"appeared meanwhile"))
+
+    with pytest.raises(FileExistsError):
+        tool.call({"image_file": str(photo), "output_file": str(chosen)})
+    assert chosen.read_bytes() == b"appeared meanwhile"
+
+    tool.call({"image_file": str(photo), "output_file": str(chosen), "overwrite": True})
+    assert Image.open(chosen).mode == "RGBA"
 
 
 def _folder(path):
