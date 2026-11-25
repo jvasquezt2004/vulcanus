@@ -154,6 +154,7 @@ and lists its skills in the prompt; Windows uses the same prompt-based catalog w
 | [`apps/mcp`](apps/mcp) | Model tools and searchable MCP gateway | Python 3.13, [uv](https://docs.astral.sh/uv/) |
 | [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server | Python 3.13, uv |
 | [`apps/charts-mcp`](apps/charts-mcp) | Chart CLI and optional MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) | Python 3.13, uv |
+| [`apps/media-mcp`](apps/media-mcp) | Media model MCP server and CLI: background removal | Python 3.13, uv; MLX on Apple Silicon, ONNX Runtime elsewhere |
 | [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model shared by both servers | Python 3.13, uv |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
 | [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app (Windows, Linux) | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
@@ -294,6 +295,7 @@ uv sync --project packages/mcp-toolkit
 uv sync --project apps/mcp
 uv sync --project apps/memory-mcp
 uv sync --project apps/charts-mcp
+uv sync --project apps/media-mcp
 cd apps/vulcanus-ui
 bun install
 bun run dev
@@ -621,6 +623,7 @@ apps/
   mcp/        Python package `vulcanus`: models and MCP gateway (uv project)
   memory-mcp/ Independent long-term memory MCP (uv project)
   charts-mcp/ Chart CLI and optional MCP server (uv project)
+  media-mcp/  Media model MCP server and CLI (uv project)
   vulcanus-ui/ Rust/Tauri desktop app
     src-tauri/      native host, agent adapters, SQLite, filesystem, file server
     src/mainview/   React chat, folder board, viewers

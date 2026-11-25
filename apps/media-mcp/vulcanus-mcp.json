@@ -1,0 +1,8 @@
+{
+  "id": "media",
+  "name": "Media",
+  "description": "Local AI models for images: remove the background from photos.",
+  "command": "media-mcp",
+  "args": ["--no-embeddings"],
+  "overrideEnv": "VULCANUS_MEDIA_PROJECT"
+}
