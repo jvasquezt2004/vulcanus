@@ -637,6 +637,18 @@ DESIGN.md     the visual system (slate, paper and ink; torn-paper clippings)
 
 The background statue was generated with Codex from the reference in `.impeccable/references/`.
 
+## Models & attribution
+
+All model weights are downloaded on first use directly from Hugging Face and run locally on your machine. Nothing is bundled in this repository.
+
+- **[Desert Ant Labs](https://desertant.com/) (`apps/mcp`, `packages/vulcanus-redact`):** The local audio, vision and text pipelines (`Ear`, `Who`, `Align`, `Uhm`, `Clear`, `Tongue`, `Toxic`, `Toxic-en`, `Redact`, `Emo`, `Gist`, `Clips`, `Eye`, `Moderator`) are Python ports of Desert Ant Labs' SDK logic using their Hugging Face weights. Their models are released under the [Desert Ant Labs Source-Available License](https://license.desertant.com/) (free below 100,000 monthly active devices per platform, with attribution; commercial license required above that threshold). `Clear` is based on DeepFilterNet 3 (MIT), fine-tuned by Desert Ant Labs. `Voz` runs NVIDIA's Parakeet TDT 0.6B v3 (CC BY 4.0), following Desert Ant Labs' Voz pipeline. See [apps/mcp/docs/README.md](apps/mcp/docs/README.md) for the full model table and details.
+- **Eraser (`apps/media-mcp`):** First-party 3.9M-parameter (16 MB) background-removal model ([`JvasquezT/eraser`](https://huggingface.co/JvasquezT/eraser), CC BY-NC 4.0), running natively on MLX (Apple Silicon) and ONNX Runtime elsewhere. See [apps/media-mcp/README.md](apps/media-mcp/README.md).
+- **Search & memory embeddings:** `intfloat/multilingual-e5-small` (gateway search) and `sentence-transformers/all-MiniLM-L6-v2` (long-term memory), both downloaded on demand and optional (`--no-embeddings`).
+
 ## Status
 
 Early and moving fast. No license has been chosen yet.
+
+### Planned architecture (Bun + Python)
+
+Core MCP infrastructure, charts, and stateless CLIs (`gateway`, `memory`, `charts`, and future utility CLIs like `algo`) are planned to move to **TypeScript on [Bun](https://bun.sh/)**—sharing one bundled `bun` runtime in the desktop app and lightweight Homebrew formulas (`depends_on "oven-sh/bun/bun"`) for standalone installs—while local AI/media model servers (`apps/mcp`, `apps/media-mcp`) and future scientific/tabular ML CLIs stay opt-in **Python (`uv`)** capabilities. See [docs/architecture-migration.md](docs/architecture-migration.md) for the full roadmap and design.
