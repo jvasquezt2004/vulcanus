@@ -369,6 +369,63 @@ func params(_ command: Command) -> [(String, String)] {
         #expect(local.config?["provider"].object?.keys.sorted() == ["ollama"])
         #expect(LocalProviders(host: [:]).config == nil)
     }
+
+    @Test func hostAuthSyncCopiesCodexAndClaudeFilesWithoutHostHistory() throws {
+        let host = try temporaryDirectory()
+        let profile = try temporaryDirectory()
+        let hostCodex = host.appending(path: ".codex")
+        let hostClaude = host.appending(path: ".claude")
+        try FileManager.default.createDirectory(at: hostCodex, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: hostClaude, withIntermediateDirectories: true)
+        try Data(#"{"tokens":{"access":"a"}}"#.utf8).write(to: hostCodex.appending(path: "auth.json"))
+        try Data(#"{"claudeAiOauth":{"accessToken":"t"}}"#.utf8).write(to: hostClaude.appending(path: ".credentials.json"))
+        try Data(#"{"oauthAccount":{"emailAddress":"a@b.c"},"projects":{"/secret":{}}}"#.utf8).write(to: host.appending(path: ".claude.json"))
+
+        HostAuth.syncCodex(profile: profile.path, hostDirectory: host.path)
+        HostAuth.syncClaude(profile: profile.path, hostDirectory: host.path, allowKeychain: false)
+
+        let syncedCodex = try String(contentsOf: profile.appending(path: ".codex/auth.json"), encoding: .utf8)
+        #expect(syncedCodex.contains("access"))
+        let syncedCreds = try String(contentsOf: profile.appending(path: ".claude/.credentials.json"), encoding: .utf8)
+        #expect(syncedCreds.contains("accessToken"))
+        let syncedMeta = try JSONValue.parse(Data(contentsOf: profile.appending(path: ".claude/.claude.json")))
+        #expect(syncedMeta["hasCompletedOnboarding"] == true)
+        #expect(syncedMeta["oauthAccount"]["emailAddress"] == "a@b.c")
+        #expect(!syncedMeta["projects"].exists)
+    }
+
+    @Test func hostAuthSyncRenewsAnExpiringClaudeLoginFromTheKeychain() throws {
+        let host = try temporaryDirectory()
+        let profile = try temporaryDirectory()
+        let file = profile.appending(path: ".claude/.credentials.json")
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func login(_ token: String, expiresIn: Int) -> Data {
+            Data(#"{"claudeAiOauth":{"accessToken":"\#(token)","expiresAt":\#((1_000_000 + expiresIn) * 1000)}}"#.utf8)
+        }
+        var reads = 0
+        func sync(_ keychain: Data) {
+            HostAuth.syncClaude(profile: profile.path, hostDirectory: host.path, now: now) {
+                reads += 1
+                return keychain
+            }
+        }
+        func stored() throws -> String { try String(contentsOf: file, encoding: .utf8) }
+
+        sync(login("first", expiresIn: 3600))
+        #expect(try stored().contains("first"))
+        // Still valid: the Keychain is left alone.
+        sync(login("unused", expiresIn: 7200))
+        #expect(reads == 1)
+        #expect(try stored().contains("first"))
+        // About to expire, and the host has renewed its login.
+        try login("expiring", expiresIn: 60).write(to: file)
+        sync(login("renewed", expiresIn: 3600))
+        #expect(try stored().contains("renewed"))
+        // An older host login never replaces the sandbox's own.
+        try login("own", expiresIn: 60).write(to: file)
+        sync(login("older", expiresIn: -60))
+        #expect(try stored().contains("own"))
+    }
 }
 
 /// Enforcement, not construction: real processes under the real kernel policy.

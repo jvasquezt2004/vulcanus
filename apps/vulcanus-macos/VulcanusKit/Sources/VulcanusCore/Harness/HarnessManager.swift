@@ -436,29 +436,100 @@ public final class HarnessManager: Sendable {
 
     private func openCodeModels() async throws -> [ModelInfo] {
         let bin = try await environment.require("opencode")
-        // On macOS there is no network namespace: the shared background service's fixed loopback
-        // port belongs to the host's own OpenCode, so use a private server that lives with the command.
-        let api = ["api", "--standalone"]
         let cwd = try workingFolder()
+        // OpenCode v2.4+ boots its standalone server before providers finish loading asynchronously,
+        // so `opencode api --standalone model.list` can return an empty list before `model.updated` fires.
+        // Start a short-lived private server with an ephemeral password and poll `/api/model` briefly.
+        if let models = try? await openCodeModelsViaServer(bin: bin, cwd: cwd), !models.isEmpty {
+            return models
+        }
+        // Fallback for older OpenCode versions: query the standalone CLI API directly.
+        let api = ["api", "--standalone"]
         let list = try await confine(await environment.command(bin, api + ["model.list"]), harness: "opencode", cwd: cwd)
         let defaultModel = try await confine(await environment.command(bin, api + ["model.default"]), harness: "opencode", cwd: cwd)
         async let listResult = capture(list, timeout: 30)
         async let defaultResult = try? capture(defaultModel, timeout: 15)
         let listed = try await listResult
         let fallback = await defaultResult
-        guard listed.code == 0 else {
-            let detail = listed.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw VulcanusError(detail.isEmpty ? "`opencode api model.list` failed" : detail)
-        }
         var preferred: String?
         if let fallback, fallback.code == 0, let value = try? JSONValue.parse(fallback.stdout),
             let provider = value["data"]["providerID"].string, let model = value["data"]["modelID"].string
         {
             preferred = "\(provider)/\(model)"
         }
-        let models = VulcanusCore.openCodeModels((try? JSONValue.parse(listed.stdout)) ?? .null, default: preferred)
-        if models.isEmpty { throw VulcanusError("OpenCode has no enabled models. Connect a provider with `opencode auth`.") }
-        return models
+        if listed.code == 0 {
+            let models = VulcanusCore.openCodeModels((try? JSONValue.parse(listed.stdout)) ?? .null, default: preferred)
+            if !models.isEmpty { return models }
+        }
+        // Final fallback: `opencode models --standalone` waits for provider boot and prints `provider/model` lines.
+        let plain = try await confine(await environment.command(bin, ["models", "--standalone"]), harness: "opencode", cwd: cwd)
+        let plainOut = try await capture(plain, timeout: 30)
+        if plainOut.code == 0 {
+            let models = VulcanusCore.openCodeModels(lines: plainOut.stdout, default: preferred)
+            if !models.isEmpty { return models }
+        }
+        if listed.code != 0 {
+            let detail = listed.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw VulcanusError(detail.isEmpty ? "`opencode api model.list` failed" : detail)
+        }
+        throw VulcanusError("OpenCode has no enabled models. Connect a provider with `opencode auth`.")
+    }
+
+    private func openCodeModelsViaServer(bin: URL, cwd: String?) async throws -> [ModelInfo] {
+        let password = UUID().uuidString
+        var serve = await environment.command(bin, ["serve", "--stdio", "--port", "0"])
+        serve.environment["OPENCODE_PASSWORD"] = password
+        let confined = try await confine(serve, harness: "opencode", cwd: cwd)
+        let child = try ChildProcess(confined, stdin: .pipe, stdout: .pipe, stderr: .null)
+        defer { child.killGroup() }
+        let stdout = child.stdout!
+        let authHeader = "Basic " + Data("opencode:\(password)".utf8).base64EncodedString()
+        let result = await Result {
+            try await withDeadline(25, message: "OpenCode model discovery timed out") {
+                try await withTaskCancellationHandler {
+                    var serverURL: String?
+                    for await event in jsonLines(stdout) {
+                        if let url = event["url"].string, loopbackPort(url) != nil {
+                            serverURL = url.hasSuffix("/") ? String(url.dropLast()) : url
+                            break
+                        }
+                    }
+                    guard let baseURL = serverURL else { throw VulcanusError("OpenCode server did not report a URL") }
+                    func fetchJSON(_ path: String) async throws -> JSONValue {
+                        guard let url = URL(string: baseURL + path) else { throw VulcanusError("Invalid OpenCode URL") }
+                        var request = URLRequest(url: url)
+                        request.timeoutInterval = 5
+                        request.setValue(authHeader, forHTTPHeaderField: "Authorization")
+                        let (data, response) = try await URLSession.shared.data(for: request)
+                        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                            throw VulcanusError("OpenCode API returned an error for \(path)")
+                        }
+                        return try JSONValue.parse(data)
+                    }
+                    var payload: JSONValue = .null
+                    for attempt in 0..<30 {
+                        if let fetched = try? await fetchJSON("/api/model"), !fetched["data"].items.isEmpty {
+                            payload = fetched
+                            break
+                        }
+                        if attempt < 29 { try await Task.sleep(for: .milliseconds(150)) }
+                    }
+                    var preferred: String?
+                    if let def = try? await fetchJSON("/api/model/default"),
+                        let provider = def["data"]["providerID"].string, let model = def["data"]["modelID"].string
+                    {
+                        preferred = "\(provider)/\(model)"
+                    }
+                    return VulcanusCore.openCodeModels(payload, default: preferred)
+                } onCancel: {
+                    child.killGroup()
+                }
+            }
+        }
+        // Keep stdin open until the probe finishes (`serve --stdio` exits when stdin closes).
+        withExtendedLifetime(child.stdin) {}
+        await child.cleanup()
+        return try result.get()
     }
 
     private func runOpenCode(

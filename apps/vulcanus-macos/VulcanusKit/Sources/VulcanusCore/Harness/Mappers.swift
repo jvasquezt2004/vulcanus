@@ -324,3 +324,14 @@ func openCodeModels(_ payload: JSONValue, default preferred: String?) -> [ModelI
         return ModelInfo(id: id, label: model.optional("name") ?? name, group: provider, efforts: efforts, isDefault: preferred == id)
     }
 }
+
+func openCodeModels(lines stdout: String, default preferred: String?) -> [ModelInfo] {
+    stdout.split(separator: "\n").compactMap { raw in
+        let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, !id.contains(" "), let slash = id.firstIndex(of: "/") else { return nil }
+        let provider = String(id[..<slash])
+        let model = String(id[id.index(after: slash)...])
+        guard !provider.isEmpty, !model.isEmpty else { return nil }
+        return ModelInfo(id: id, label: model, group: provider, efforts: [], isDefault: preferred == id)
+    }
+}

@@ -25,7 +25,7 @@ public final class Backend: Sendable {
         do { try supervisor.start() } catch { Log.error("Host capability supervisor: \(error.userMessage)") }
         harnesses = HarnessManager(
             store: chats, settings: settings, paths: paths, environment: environment,
-            sandbox: SeatbeltSandbox(data: paths.data, resources: paths.resources), skills: skills ?? SkillCatalogStore(paths: paths),
+            sandbox: SeatbeltSandbox(data: paths.data, resources: paths.resources, syncHostCredentials: true), skills: skills ?? SkillCatalogStore(paths: paths),
             supervisor: supervisor)
         harnesses.autoprepareSandbox()
         do {

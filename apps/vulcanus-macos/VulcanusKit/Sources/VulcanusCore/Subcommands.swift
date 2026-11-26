@@ -57,7 +57,7 @@ public enum Subcommands {
         }
         try? DataImport.importOnce(into: paths.data, from: AppPaths.applicationSupport.appending(path: AppPaths.tauriIdentifier))
         let environment = ShellEnvironment(resources: paths.resources)
-        let sandbox = SeatbeltSandbox(data: paths.data, resources: paths.resources)
+        let sandbox = SeatbeltSandbox(data: paths.data, resources: paths.resources, syncHostCredentials: true)
         if action == "prepare" || action == "status" {
             guard rest.isEmpty else { throw VulcanusError("\(action) does not accept extra arguments") }
             let path = await environment.path()

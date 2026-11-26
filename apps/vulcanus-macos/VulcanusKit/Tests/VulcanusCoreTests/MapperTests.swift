@@ -129,5 +129,9 @@ import Testing
             "data": [["model": "gpt", "supportedReasoningEfforts": [["reasoningEffort": "low", "description": "fast"]], "defaultReasoningEffort": "low"]]
         ])
         #expect(codex == [ModelInfo(id: "gpt", label: "gpt", efforts: [EffortOption(id: "low", label: "Low", description: "fast")], defaultEffort: "low", isDefault: false)])
+        let lines = openCodeModels(lines: "opencode/hy4-flash-free\nomlx/Qwen3.8-27B-4bit\nnot a model\n", default: "opencode/hy4-flash-free")
+        #expect(lines.map(\.id) == ["opencode/hy4-flash-free", "omlx/Qwen3.8-27B-4bit"])
+        #expect(lines[0].isDefault == true)
+        #expect(lines[1].group == "omlx")
     }
 }

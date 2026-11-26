@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Security
 
 // Path validation and runtime discovery for the Seatbelt sandbox.
 // Ported from `sandbox/macos.rs`; every rule here is a security boundary, keep them identical.
@@ -487,4 +488,125 @@ func writeOpenCodeProviders(profile: String, config: JSONValue?) throws {
     }
     try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
     try config.data(pretty: true).write(to: URL(filePath: file), options: [.atomic])
+}
+
+// MARK: - Host CLI auth sync
+
+/// Copies only the harness's own login credentials from the host into its private sandbox profile,
+/// so users who already signed into `codex` or `claude` on their Mac do not have to sign in again.
+/// The rest of the host HOME stays inaccessible inside Seatbelt.
+enum HostAuth {
+    /// Set once the user (or macOS) refuses Keychain access, so a run of the app asks only once.
+    /// The lock also keeps concurrent launches from raising two prompts.
+    private static let keychainRefused = Locked(false)
+    /// A sandbox login this close to expiring is replaced by a fresher one from the host.
+    private static let renewalMargin: TimeInterval = 10 * 60
+
+    /// Copies `~/.codex/auth.json` into `<profile>/.codex/auth.json` when missing or newer on the host.
+    static func syncCodex(profile: String, hostDirectory: String? = nil) {
+        guard let home = hostDirectory ?? hostHome else { return }
+        let source = joinPath(home, ".codex/auth.json")
+        let destination = joinPath(profile, ".codex/auth.json")
+        copyIfNewer(from: source, to: destination)
+    }
+
+    /// Syncs Claude Code credentials into `<profile>/.claude/.credentials.json` (and minimal account/onboarding
+    /// metadata into `.claude.json`). Inside Seatbelt, macOS Keychain is denied, so Claude Code reads
+    /// `$CLAUDE_CONFIG_DIR/.credentials.json` directly.
+    ///
+    /// The host's access token lasts hours and the host CLI renews it, so the Keychain is read again
+    /// whenever the sandbox copy is about to expire. It is only replaced by a login that lasts longer.
+    static func syncClaude(
+        profile: String, hostDirectory: String? = nil, allowKeychain: Bool = true, now: Date = Date(),
+        keychain: () -> Data? = readClaudeKeychainCredentials
+    ) {
+        guard let home = hostDirectory ?? hostHome else { return }
+        let claudeDir = joinPath(profile, ".claude")
+        let credentialsDest = joinPath(claudeDir, ".credentials.json")
+        let hostCredentialsFile = joinPath(home, ".claude/.credentials.json")
+
+        if isFile(hostCredentialsFile) {
+            copyIfNewer(from: hostCredentialsFile, to: credentialsDest)
+        } else if allowKeychain {
+            let current = try? Data(contentsOf: URL(filePath: credentialsDest))
+            let expiry = current.flatMap(claudeExpiry)
+            let stale = current == nil || expiry.map { $0 <= now.addingTimeInterval(renewalMargin) } == true
+            if stale, let host = keychain(), current == nil || (claudeExpiry(host) ?? .distantPast) > (expiry ?? .distantPast) {
+                writeSecretFile(host, to: credentialsDest)
+            }
+        }
+
+        if isFile(credentialsDest) {
+            syncClaudeOnboarding(from: joinPath(home, ".claude.json"), to: joinPath(claudeDir, ".claude.json"))
+        }
+    }
+
+    private static func claudeExpiry(_ credentials: Data) -> Date? {
+        guard let value = try? JSONValue.parse(credentials), let milliseconds = value["claudeAiOauth"]["expiresAt"].int else { return nil }
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    }
+
+    static func copyIfNewer(from source: String, to destination: String) {
+        guard isFile(source) else { return }
+        let fm = FileManager.default
+        if isFile(destination),
+            let srcDate = (try? fm.attributesOfItem(atPath: source))?[.modificationDate] as? Date,
+            let dstDate = (try? fm.attributesOfItem(atPath: destination))?[.modificationDate] as? Date,
+            srcDate <= dstDate
+        {
+            return
+        }
+        guard let data = try? Data(contentsOf: URL(filePath: source)), !data.isEmpty else { return }
+        writeSecretFile(data, to: destination)
+    }
+
+    private static func writeSecretFile(_ data: Data, to path: String) {
+        guard let parent = parentPath(path) else { return }
+        try? FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
+        do {
+            try data.write(to: URL(filePath: path), options: [.atomic])
+            chmod(path, 0o600)
+        } catch {
+            Log.warning("Could not sync host credentials to \(path): \(error.userMessage)")
+        }
+    }
+
+    private static func readClaudeKeychainCredentials() -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "Claude Code-credentials",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = keychainRefused.withLock { refused -> OSStatus in
+            if refused { return errSecUserCanceled }
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            refused = status != errSecSuccess && status != errSecItemNotFound
+            return status
+        }
+        guard status == errSecSuccess, let data = item as? Data, !data.isEmpty else { return nil }
+        guard (try? JSONValue.parse(data)) != nil else { return nil }
+        return data
+    }
+
+    /// Merges only `hasCompletedOnboarding` and `oauthAccount` (never host project history or MCP configs).
+    static func syncClaudeOnboarding(from hostFile: String, to destination: String) {
+        var target = (try? Data(contentsOf: URL(filePath: destination))).flatMap { try? JSONValue.parse($0) }?.object ?? [:]
+        var changed = false
+        if target["hasCompletedOnboarding"] != true {
+            target["hasCompletedOnboarding"] = .bool(true)
+            changed = true
+        }
+        if target["oauthAccount"] == nil, isFile(hostFile),
+            let host = (try? Data(contentsOf: URL(filePath: hostFile))).flatMap({ try? JSONValue.parse($0) }),
+            host["oauthAccount"].exists
+        {
+            target["oauthAccount"] = host["oauthAccount"]
+            changed = true
+        }
+        if changed {
+            writeSecretFile(JSONValue.object(target).data(pretty: true), to: destination)
+        }
+    }
 }
