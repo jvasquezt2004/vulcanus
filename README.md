@@ -76,13 +76,13 @@ with separate private logins on Linux, and attaches enabled capabilities to agen
 <table>
 <tr>
 <td width="38%" valign="top">
-<img src="docs/screenshots/models.webp" alt="The model dropdown, sectioned by agent: Claude Code, Codex and OpenCode, each listing the models it reports">
+<img src="docs/screenshots/models.webp" alt="The model dropdown, sectioned by agent: Claude Code and Codex listing the models they report, and OpenCode grouping its models by provider">
 <p><b>One dropdown, every harness.</b> Models and effort levels are asked of each CLI live, never hardcoded, so you
 always see what is really available. Pick a model from another agent and a fresh chat begins.</p>
 </td>
 <td width="62%" valign="top">
 <img src="docs/screenshots/menu.webp" alt="The folder board with a right-click menu offering open, cut, copy, rename, move to, compress, copy path and move to trash">
-<p><b>A board of the folder the agent is working in.</b> Files appear as paper clippings the moment the agent
+<p><b>A board of the folder the agent is working in.</b> Files appear as cards the moment the agent
 creates them, marked NEW. Click to select, double-click to open, drag onto a folder to move, right-click for the rest.</p>
 </td>
 </tr>
@@ -107,9 +107,8 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
 ```
  ┌────────────────────────── Vulcanus Desktop ──────────────────────────┐
  │  Chat                                   Folder board                 │
- │  one model dropdown, sectioned by       the working folder as paper  │
- │  harness (models asked of each CLI)     clippings, live while the    │
- │                                         agent works                  │
+ │  one model dropdown, sectioned by       the working folder as cards, │
+ │  harness (models asked of each CLI)     live while the agent works   │
  └───────────┬───────────────────────────────────────────▲──────────────┘
              │ spawns, per message                       │ files appear,
              ▼                                           │ play / read / open
