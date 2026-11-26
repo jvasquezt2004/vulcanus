@@ -117,6 +117,7 @@ func params(_ command: Command) -> [(String, String)] {
 
     @Test func versionManagerAndHomebrewInstallationsAreWholeUnits() {
         #expect(managedInstallation("/opt/homebrew/Cellar/node/25.1.0/bin/node") == "/opt/homebrew/Cellar/node/25.1.0")
+        #expect(managedInstallation("/opt/homebrew/Caskroom/codex/0.171.0/bin/codex") == "/opt/homebrew/Caskroom/codex/0.171.0")
         #expect(managedInstallation("/home/u/.nvm/versions/node/v26.1.0/bin/node") == "/home/u/.nvm/versions/node/v26.1.0")
         #expect(managedInstallation("/home/u/.local/share/mise/installs/node/26/bin/node") == "/home/u/.local/share/mise/installs/node/26")
         #expect(

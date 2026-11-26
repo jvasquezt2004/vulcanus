@@ -148,8 +148,9 @@ func managedInstallation(_ file: String) -> String? {
                 // mise/asdf: <manager>/installs/<tool>/<version>
                 if ["mise", ".asdf", "asdf"].contains(lastComponent(manager)) || environment["MISE_DATA_DIR"] == manager { return version }
             }
-            // Homebrew: <prefix>/Cellar/<formula>/<version>
-            if lastComponent(installs) == "Cellar" { return version }
+            // Homebrew: <prefix>/Cellar/<formula>/<version> and <prefix>/Caskroom/<cask>/<version>.
+            // Casks such as Codex run helpers that ship beside the binary (codex-code-mode-host, rg).
+            if ["Cellar", "Caskroom"].contains(lastComponent(installs)) { return version }
             // nvm: ~/.nvm/versions/node/<version>
             if lastComponent(parent) == "node", lastComponent(installs) == "versions", let nvm = parentPath(installs),
                 lastComponent(nvm) == ".nvm" || environment["NVM_DIR"] == nvm
