@@ -358,16 +358,44 @@ func params(_ command: Command) -> [(String, String)] {
         #expect(loopbackPort(url) == port)
     }
 
-    @Test func onlyLocalProvidersAreImported() {
-        let local = LocalProviders(host: [
+    @Test func onlyLocalProvidersAreImportedUnlessLoginsAreShared() {
+        let host: JSONValue = [
             "provider": [
                 "ollama": ["options": ["baseURL": "http://localhost:11434/v1"]],
                 "openai": ["options": ["baseURL": "https://api.openai.com/v1", "apiKey": "secret"]],
-            ]
-        ])
-        #expect(local.ports == [11434])
+            ],
+            "providers": [
+                "inkling": ["settings": ["baseURL": "http://127.0.0.1:8010/v1"]],
+                "gateway": ["settings": ["baseURL": "https://llm.example.com/v1", "apiKey": "secret"]],
+            ],
+        ]
+        let local = HostProviders(host: host, includeCloud: false)
+        #expect(local.localPorts == [8010, 11434])
         #expect(local.config?["provider"].object?.keys.sorted() == ["ollama"])
-        #expect(LocalProviders(host: [:]).config == nil)
+        #expect(local.config?["providers"].object?.keys.sorted() == ["inkling"])
+        // Shared logins bring cloud providers along, without opening any more loopback ports.
+        let shared = HostProviders(host: host, includeCloud: true)
+        #expect(shared.localPorts == [8010, 11434])
+        #expect(shared.config?["provider"].object?.keys.sorted() == ["ollama", "openai"])
+        #expect(shared.config?["providers"].object?.keys.sorted() == ["gateway", "inkling"])
+        #expect(HostProviders(host: [:], includeCloud: true).config == nil)
+    }
+
+    @Test func linksPlantedInAProfileAreNotFollowed() throws {
+        let host = try temporaryDirectory()
+        let profile = try temporaryDirectory()
+        let outside = try temporaryDirectory()
+        try Data(#"{"claudeAiOauth":{"accessToken":"t"}}"#.utf8).write(to: host.appending(path: "login.json"))
+        try FileManager.default.createDirectory(at: host.appending(path: ".codex"), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: host.appending(path: ".codex/auth.json"))
+        for name in [".codex", ".config", ".claude"] {
+            try FileManager.default.createSymbolicLink(at: profile.appending(path: name), withDestinationURL: outside)
+        }
+        HostAuth.syncCodex(profile: profile.path, hostDirectory: host.path)
+        HostAuth.syncClaude(profile: profile.path, hostDirectory: host.path) { Data(#"{"claudeAiOauth":{}}"#.utf8) }
+        #expect(throws: VulcanusError.self) { try writeOpenCodeProviders(profile: profile.path, config: ["providers": [:]]) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: outside.path).isEmpty)
+        #expect(throws: Never.self) { try refuseLinkedPath(profile.path + "/tmp/new.json", below: profile.path) }
     }
 
     @Test func hostAuthSyncCopiesCodexAndClaudeFilesWithoutHostHistory() throws {

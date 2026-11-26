@@ -19,6 +19,7 @@ public final class HarnessManager: Sendable {
     private let models = ModelCache()
     private let codex = CodexServers()
     private let claudeFlags = Once<ClaudeFlags>()
+    let openCodeLoginSharing = SerialOperations()
 
     public init(
         store: ChatStore, settings: SettingsStore, paths: AppPaths, environment: ShellEnvironment, sandbox: any HarnessSandbox,
@@ -437,6 +438,7 @@ public final class HarnessManager: Sendable {
     private func openCodeModels() async throws -> [ModelInfo] {
         let bin = try await environment.require("opencode")
         let cwd = try workingFolder()
+        _ = await shareOpenCodeLogins(bin: bin)
         // OpenCode v2.4+ boots its standalone server before providers finish loading asynchronously,
         // so `opencode api --standalone model.list` can return an empty list before `model.updated` fires.
         // Start a short-lived private server with an ephemeral password and poll `/api/model` briefly.
@@ -476,60 +478,34 @@ public final class HarnessManager: Sendable {
     }
 
     private func openCodeModelsViaServer(bin: URL, cwd: String?) async throws -> [ModelInfo] {
-        let password = UUID().uuidString
-        var serve = await environment.command(bin, ["serve", "--stdio", "--port", "0"])
-        serve.environment["OPENCODE_PASSWORD"] = password
-        let confined = try await confine(serve, harness: "opencode", cwd: cwd)
-        let child = try ChildProcess(confined, stdin: .pipe, stdout: .pipe, stderr: .null)
-        defer { child.killGroup() }
-        let stdout = child.stdout!
-        let authHeader = "Basic " + Data("opencode:\(password)".utf8).base64EncodedString()
-        let result = await Result {
-            try await withDeadline(25, message: "OpenCode model discovery timed out") {
-                try await withTaskCancellationHandler {
-                    var serverURL: String?
-                    for await event in jsonLines(stdout) {
-                        if let url = event["url"].string, loopbackPort(url) != nil {
-                            serverURL = url.hasSuffix("/") ? String(url.dropLast()) : url
-                            break
-                        }
-                    }
-                    guard let baseURL = serverURL else { throw VulcanusError("OpenCode server did not report a URL") }
-                    func fetchJSON(_ path: String) async throws -> JSONValue {
-                        guard let url = URL(string: baseURL + path) else { throw VulcanusError("Invalid OpenCode URL") }
-                        var request = URLRequest(url: url)
-                        request.timeoutInterval = 5
-                        request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-                        let (data, response) = try await URLSession.shared.data(for: request)
-                        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                            throw VulcanusError("OpenCode API returned an error for \(path)")
-                        }
-                        return try JSONValue.parse(data)
-                    }
-                    var payload: JSONValue = .null
-                    for attempt in 0..<30 {
-                        if let fetched = try? await fetchJSON("/api/model"), !fetched["data"].items.isEmpty {
-                            payload = fetched
-                            break
-                        }
-                        if attempt < 29 { try await Task.sleep(for: .milliseconds(150)) }
-                    }
-                    var preferred: String?
-                    if let def = try? await fetchJSON("/api/model/default"),
-                        let provider = def["data"]["providerID"].string, let model = def["data"]["modelID"].string
-                    {
-                        preferred = "\(provider)/\(model)"
-                    }
-                    return VulcanusCore.openCodeModels(payload, default: preferred)
-                } onCancel: {
-                    child.killGroup()
-                }
+        try await OpenCodeServer.with(
+            bin: bin, environment: environment, directory: nil, timeout: 25,
+            prepare: { try await confine($0, harness: "opencode", cwd: cwd) }
+        ) { server in
+            func fetch(_ path: String) async throws -> JSONValue {
+                let (status, body) = try await server.send("GET", path)
+                guard (200..<300).contains(status) else { throw VulcanusError("OpenCode API returned an error for \(path)") }
+                return body
             }
+            // Providers arrive in steps (signed-in cloud ones before configured local ones), so
+            // wait until the list has stopped changing, not just until it has something.
+            var payload: JSONValue = .null
+            var unchanged = 0
+            for _ in 0..<40 where unchanged < 4 {
+                if let fetched = try? await fetch("/api/model"), !fetched["data"].items.isEmpty {
+                    unchanged = fetched["data"].items.count == payload["data"].items.count ? unchanged + 1 : 0
+                    payload = fetched
+                }
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            var preferred: String?
+            if let def = try? await fetch("/api/model/default"),
+                let provider = def["data"]["providerID"].string, let model = def["data"]["modelID"].string
+            {
+                preferred = "\(provider)/\(model)"
+            }
+            return VulcanusCore.openCodeModels(payload, default: preferred)
         }
-        // Keep stdin open until the probe finishes (`serve --stdio` exits when stdin closes).
-        withExtendedLifetime(child.stdin) {}
-        await child.cleanup()
-        return try result.get()
     }
 
     private func runOpenCode(
@@ -544,6 +520,11 @@ public final class HarnessManager: Sendable {
             command.arguments += ["-m", effort.map { "\(model)#\($0)" } ?? model]
         }
         if let session { command.arguments += ["-s", session] }
+        let logins = await shareOpenCodeLogins(bin: bin)
+        for warning in logins.warnings { sink.event(.warning(message: warning)) }
+        if Task.isCancelled { return }
+        let keeper = keepOpenCodeLoginsFresh(bin: bin, from: logins)
+        defer { keeper.cancel() }
         let confined = try await sandbox.wrap(command, harness: "opencode", workspace: request.cwd, readOnly: paths, skills: skills.directory)
         let mapper = Locked(OpenCodeMapper())
         try await keepingAlive(skills) {

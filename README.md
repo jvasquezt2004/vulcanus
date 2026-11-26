@@ -514,8 +514,8 @@ sandbox logins. Imported chats start a new harness session on their next message
 
 Agents run inside a deny-by-default Seatbelt profile, described in [macOS harness sandbox](#macos-harness-sandbox)
 below. **Settings (⌘,)** manages capabilities, skills, the private Python
-runtime and the sandboxed harness logins ("Sign In in Terminal"). The same headless commands exist as in the Tauri
-app, on the app binary:
+runtime and, if you want a login only the sandbox has, the sandboxed harness logins ("Sign In in Terminal"). The same
+headless commands exist as in the Tauri app, on the app binary:
 
 ```bash
 /Applications/Vulcanus.app/Contents/MacOS/Vulcanus sandbox status
@@ -554,12 +554,22 @@ against the tool's own rpaths; a tool that needs anything else outside its insta
 than widening the grant. `git` resolves to the real binary in the Command Line Tools, not the `/usr/bin/git` shim, whose lookup cache
 lives in the host-shared temp directory.
 
-**Local models in OpenCode.** The sandbox's OpenCode has its own private config, so it does not see your
-`~/.config/opencode/opencode.json`. Providers there whose `baseURL` points at this computer (`127.0.0.1`, `localhost`
-or `::1`, for example an MLX or Ollama server) are copied into that private config on every launch and their ports are
-re-opened, so the model appears in the app and works. Nothing else is copied: cloud providers, API keys, MCP servers and
-other settings stay on the host. Remove the provider from your host config and it disappears from the sandbox too.
-The sandbox cannot see your host OpenCode logins, so sign in to cloud providers with `Vulcanus sandbox opencode auth login`.
+**Logins.** If you are signed in on your Mac, you do not sign in again: each agent's login is shared with its private
+profile when it starts. A sandboxed agent can read the login it is given.
+
+- **Codex** and **Claude Code**: the login file (Codex) or Keychain item (Claude Code; macOS may ask you to allow
+  access) is copied into the profile, refresh token included.
+- **OpenCode**: API keys are copied as they are. Sign-ins whose tokens expire arrive **without their refresh token**.
+  Your own OpenCode renews them on the Mac, using a request that is refused before it reaches a model, and the app
+  replaces the sandbox's copy, also during long runs. Signing out on the Mac removes the copy. Sign-ins of MCP servers
+  are not shared. This uses `opencode auth export` and OpenCode 2's server API.
+
+**OpenCode providers.** The sandbox's OpenCode has its own private config. On every launch the providers in your
+`~/.config/opencode/opencode.json` (both the `provider` and `providers` keys), including any API keys written there, are
+copied into it; MCP servers and other settings stay on the host. Providers whose address points at this computer
+(`127.0.0.1`, `localhost` or `::1`, for example an MLX or Ollama server) also get their ports re-opened. Remove a
+provider from your host config and it disappears from the sandbox too. Keys that the config reads from environment
+variables or other files (`{env:…}`, `{file:…}`) do not resolve inside the sandbox.
 
 On launch the app prepares the sandbox in the background: application-owned **Python 3.13.17, NumPy 2.5.4 and
 pandas 3.1.1** from the hash lock built into the app (`SeatbeltSandbox.swift`, Apple silicon and Intel wheels),
@@ -576,7 +586,7 @@ installed CLIs, prepare a real runtime in a temporary folder, or use the Trash).
 | You see | Cause and fix |
 |---|---|
 | A capability says **Unavailable** | Install its command on your login PATH (or use `args`/`overrideEnv` in its manifest); desktop Linux and macOS builds bundle uv as a fallback. Host capabilities do not depend on sandbox readiness. Use **Refresh** in Capability settings. |
-| "Couldn't load models. Retry" for an agent | Check sandbox readiness in Capability settings on Linux, then sign in with `vulcanus-ui sandbox claude`, `vulcanus-ui sandbox codex login` or `vulcanus-ui sandbox opencode auth login` and retry. In the macOS app, use **Settings (⌘,) › Sandbox › Sign In in Terminal**. Host logins are not imported. |
+| "Couldn't load models. Retry" for an agent | Check sandbox readiness in Capability settings on Linux, then sign in with `vulcanus-ui sandbox claude`, `vulcanus-ui sandbox codex login` or `vulcanus-ui sandbox opencode auth login` and retry. In the macOS app, sign in with the agent's own CLI on your Mac and retry; **Settings (⌘,) › Sandbox › Sign In in Terminal** signs in to the sandbox alone. |
 | Audio or video says "playback unavailable", or a particular format won't play | Install the GStreamer plugin sets listed above for development/direct binaries, then restart the app. For `.deb`/Fedora `.rpm`, install via `apt`/`dnf` so codec dependencies resolve. For AppImage, rebuild with the needed codecs installed on the build system. |
 | First use of a tool is slow | The model is downloading and is cached afterwards. Host capabilities use your normal Hugging Face cache and login; scripts the agent writes use the private sandbox cache. |
 | The agent says it has no `search_tools`, or a capability says **Prepare this server first** | This only affects capabilities with `"runtime": "sandbox"` in their manifest (the default is `"host"`). Sandboxed projects are read-only and need a one-time `uv sync --project ...` from the repository root: `packages/mcp-toolkit`, `apps/mcp`, `apps/memory-mcp`, `apps/charts-mcp`. Host capabilities install their own dependencies and extras on demand. |

@@ -328,6 +328,20 @@ func privateDirectory(_ path: String) throws {
     }
 }
 
+/// Refuses a symbolic link anywhere between `root` and `path`. The harness can write its own
+/// profile, so a link planted there must not redirect what the app, which is not confined, reads
+/// or writes.
+func refuseLinkedPath(_ path: String, below root: String) throws {
+    guard isWithin(path, root), path != root else { throw VulcanusError("Not a sandbox profile path: \(path)") }
+    var current = root
+    for part in path.dropFirst(root.count).split(separator: "/") {
+        current = joinPath(current, String(part))
+        if fileInfo(current, follow: false)?.isSymlink == true {
+            throw VulcanusError("Refusing a symbolic link in a sandbox profile: \(current)")
+        }
+    }
+}
+
 /// Writes `data` to `path` atomically inside a private folder.
 func writePrivateFile(_ path: String, _ data: Data) throws {
     guard let parent = parentPath(path) else { throw VulcanusError("Missing private file parent") }
@@ -352,33 +366,37 @@ func linkMemory(profile: String, memory: String) throws {
 
 // MARK: - OpenCode loopback
 
-/// Providers from the host OpenCode config that live on this computer (a local model server).
-/// Only these are copied into the sandbox's private OpenCode config; cloud providers and their
-/// API keys never leave the host config.
-struct LocalProviders: Equatable {
+/// Providers from the host OpenCode config, copied into the sandbox's private OpenCode config.
+/// Those on this computer (a local model server) also get their loopback port opened. Cloud
+/// providers, which may carry API keys, are included only when host logins are shared.
+struct HostProviders: Equatable {
     var config: JSONValue?
-    var ports: Set<UInt16> = []
+    var localPorts: Set<UInt16> = []
 
-    init(config: JSONValue? = nil, ports: Set<UInt16> = []) {
+    init(config: JSONValue? = nil, localPorts: Set<UInt16> = []) {
         self.config = config
-        self.ports = ports
+        self.localPorts = localPorts
     }
 
-    init(host: JSONValue) {
-        var providers: [String: JSONValue] = [:]
-        for (id, provider) in host["provider"].object ?? [:] {
-            if let url = provider["options"]["baseURL"].string, let port = loopbackPort(url) {
-                providers[id] = provider
-                ports.insert(port)
+    init(host: JSONValue, includeCloud: Bool) {
+        var copied: [String: JSONValue] = ["$schema": "https://opencode.ai/config.json"]
+        // `provider` is OpenCode 1's key and `providers` OpenCode 2's; a config may use both.
+        for (key, address) in [("provider", "options"), ("providers", "settings")] {
+            var providers: [String: JSONValue] = [:]
+            for (id, provider) in host[key].object ?? [:] {
+                let port = provider[address]["baseURL"].string.flatMap(loopbackPort)
+                if let port { localPorts.insert(port) }
+                if port != nil || includeCloud { providers[id] = provider }
             }
+            if !providers.isEmpty { copied[key] = .object(providers) }
         }
-        config = providers.isEmpty ? nil : ["$schema": "https://opencode.ai/config.json", "provider": .object(providers)]
+        config = copied.count > 1 ? .object(copied) : nil
     }
 
-    static func fromHost() -> LocalProviders {
+    static func fromHost(includeCloud: Bool) -> HostProviders {
         let url = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/opencode/opencode.json")
-        guard let data = try? Data(contentsOf: url), let config = try? JSONValue.parse(data) else { return LocalProviders() }
-        return LocalProviders(host: config)
+        guard let data = try? Data(contentsOf: url), let config = try? JSONValue.parse(data) else { return HostProviders() }
+        return HostProviders(host: config, includeCloud: includeCloud)
     }
 }
 
@@ -482,12 +500,14 @@ func lsofPorts(_ lsof: String) -> Set<UInt16> {
 func writeOpenCodeProviders(profile: String, config: JSONValue?) throws {
     let directory = joinPath(profile, ".config/opencode")
     let file = joinPath(directory, "opencode.json")
+    try refuseLinkedPath(file, below: profile)
     guard let config else {
         if FileManager.default.fileExists(atPath: file) { try FileManager.default.removeItem(atPath: file) }
         return
     }
     try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
     try config.data(pretty: true).write(to: URL(filePath: file), options: [.atomic])
+    chmod(file, 0o600)
 }
 
 // MARK: - Host CLI auth sync
@@ -507,6 +527,7 @@ enum HostAuth {
         guard let home = hostDirectory ?? hostHome else { return }
         let source = joinPath(home, ".codex/auth.json")
         let destination = joinPath(profile, ".codex/auth.json")
+        guard unlinked([destination], below: profile) else { return }
         copyIfNewer(from: source, to: destination)
     }
 
@@ -524,6 +545,8 @@ enum HostAuth {
         let claudeDir = joinPath(profile, ".claude")
         let credentialsDest = joinPath(claudeDir, ".credentials.json")
         let hostCredentialsFile = joinPath(home, ".claude/.credentials.json")
+        let metadataDest = joinPath(claudeDir, ".claude.json")
+        guard unlinked([credentialsDest, metadataDest], below: profile) else { return }
 
         if isFile(hostCredentialsFile) {
             copyIfNewer(from: hostCredentialsFile, to: credentialsDest)
@@ -537,7 +560,17 @@ enum HostAuth {
         }
 
         if isFile(credentialsDest) {
-            syncClaudeOnboarding(from: joinPath(home, ".claude.json"), to: joinPath(claudeDir, ".claude.json"))
+            syncClaudeOnboarding(from: joinPath(home, ".claude.json"), to: metadataDest)
+        }
+    }
+
+    private static func unlinked(_ paths: [String], below profile: String) -> Bool {
+        do {
+            for path in paths { try refuseLinkedPath(path, below: profile) }
+            return true
+        } catch {
+            Log.warning("Not syncing host credentials: \(error.userMessage)")
+            return false
         }
     }
 

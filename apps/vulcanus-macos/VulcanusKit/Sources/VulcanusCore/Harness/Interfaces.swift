@@ -5,6 +5,8 @@ public protocol HarnessSandbox: Sendable {
     /// Whether harnesses run confined. Offline `uv run --no-sync`, host-mode capabilities and
     /// private sessions all key off this flag.
     var enforced: Bool { get }
+    /// Whether the host's CLI logins are shared with sandboxed harnesses.
+    var syncsHostCredentials: Bool { get }
     /// Prefix of the session fingerprint; a session started outside this sandbox is never resumed in it.
     var fingerprint: String { get }
     /// Appended to a new session's first prompt; empty without a sandbox runtime.
@@ -29,6 +31,7 @@ public struct UnconfinedSandbox: HarnessSandbox {
     }
 
     public var enforced: Bool { false }
+    public var syncsHostCredentials: Bool { false }
     public var fingerprint: String { "unconfined" }
     public var agentNotice: String { "" }
     public func configDirectory() throws -> URL { data.appending(path: "sandbox/configs") }

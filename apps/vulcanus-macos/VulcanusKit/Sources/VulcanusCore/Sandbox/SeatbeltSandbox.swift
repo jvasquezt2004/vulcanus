@@ -86,8 +86,9 @@ public final class SeatbeltSandbox: HarnessSandbox {
     let resources: String
     /// The app executable, which doubles as the bridge (never a workspace).
     let executable: String
-    /// When true, copies existing host CLI logins (`codex`, `claude`) into each harness's private profile.
-    let syncHostCredentials: Bool
+    /// When true, the host's CLI logins are shared with each harness's private profile: `codex` and
+    /// `claude` here, OpenCode's (and its cloud providers) as described in `OpenCodeLogins`.
+    public let syncsHostCredentials: Bool
     private let initialization: Result<Void, VulcanusError>
 
     public init(
@@ -96,7 +97,7 @@ public final class SeatbeltSandbox: HarnessSandbox {
         root = data.appending(path: "sandbox").path
         self.resources = resources.path
         self.executable = executable?.path ?? CommandLine.arguments[0]
-        self.syncHostCredentials = syncHostCredentials
+        syncsHostCredentials = syncHostCredentials
         let root = self.root
         initialization = Result<Void, Error>(catching: {
             try privateDirectory(root)
@@ -389,16 +390,16 @@ public final class SeatbeltSandbox: HarnessSandbox {
         try linkMemory(profile: profile, memory: memory)
         var writable = [profile, memory]
         if let workspace { writable.append(workspace) }
-        let local = harness == "opencode" ? LocalProviders.fromHost() : LocalProviders()
-        if harness == "opencode" { try writeOpenCodeProviders(profile: profile, config: local.config) }
-        if syncHostCredentials {
+        let providers = harness == "opencode" ? HostProviders.fromHost(includeCloud: syncsHostCredentials) : HostProviders()
+        if harness == "opencode" { try writeOpenCodeProviders(profile: profile, config: providers.config) }
+        if syncsHostCredentials {
             if harness == "codex" { HostAuth.syncCodex(profile: profile) }
             if harness == "claude" { HostAuth.syncClaude(profile: profile) }
         }
         // Host-run capabilities are reached through the app's bridge socket: grant that exact socket only.
         let bridge = parentPath(root).map { HostSupervisor.socketPath(data: URL(filePath: $0, directoryHint: .isDirectory)) }
             .flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
-        let loopback = try await Loopback.snapshot(harness: harness, local: local.ports)
+        let loopback = try await Loopback.snapshot(harness: harness, local: providers.localPorts)
         let (text, params) = Self.render(read: grants, write: writable, loopback: loopback, bridge: bridge)
 
         let cwd: String
