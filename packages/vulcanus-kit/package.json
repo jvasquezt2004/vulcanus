@@ -1,0 +1,22 @@
+{
+  "name": "vulcanus-kit",
+  "version": "0.1.0",
+  "description": "Shared framework for Vulcanus Bun capabilities (toolkit): search, catalog, config",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts",
+    "./search": "./src/search.ts",
+    "./config": "./src/config.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "@types/bun": "^1.4.5"
+  }
+}
