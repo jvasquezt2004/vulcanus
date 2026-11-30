@@ -23,6 +23,22 @@
         "typescript": "^5.6.0",
       },
     },
+    "apps/memory": {
+      "name": "vulcanus-memory",
+      "version": "0.2.0",
+      "bin": {
+        "vulcanus-memory": "./src/index.ts",
+      },
+      "dependencies": {
+        "vulcanus-kit": "workspace:*",
+        "vulcanus-ort": "workspace:*",
+        "zod": "^4.2.0",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.5",
+        "typescript": "^5.6.0",
+      },
+    },
     "packages/vulcanus-kit": {
       "name": "vulcanus-kit",
       "version": "0.1.0",
@@ -237,6 +253,8 @@
     "vulcanus-gateway": ["vulcanus-gateway@workspace:apps/gateway"],
 
     "vulcanus-kit": ["vulcanus-kit@workspace:packages/vulcanus-kit"],
+
+    "vulcanus-memory": ["vulcanus-memory@workspace:apps/memory"],
 
     "vulcanus-ort": ["vulcanus-ort@workspace:packages/vulcanus-ort"],
 
