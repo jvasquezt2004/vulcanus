@@ -1,0 +1,9 @@
+{
+  "name": "vulcanus",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/gateway"
+  ]
+}

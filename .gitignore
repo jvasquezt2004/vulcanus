@@ -22,3 +22,8 @@ Thumbs.db
 .impeccable/config.local.json
 
 # Per-app ignores live in apps/*/.gitignore
+
+# Bun/TS workspace
+node_modules/
+dist/
+*.tsbuildinfo

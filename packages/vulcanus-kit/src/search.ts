@@ -101,7 +101,8 @@ export class HybridSearch {
   private bm25: BM25 | null = null;
   private vectors: ArrayLike<number>[] | null = null;
   private embedder: Embedder | null = null;
-  private warming = false;
+  /** Whether the embedding model is loading in the background. */
+  warming = false;
   private loadPromise: Promise<void> | null = null;
 
   constructor(
