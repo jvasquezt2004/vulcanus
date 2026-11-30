@@ -59,7 +59,7 @@ Eighteen model tools and a memory, with more to come. Every model and its limits
   To use the searchable gateway without the Vulcanus model tools, run the shared toolkit's standalone server:
 
   ```bash
-  uv run --project "$PWD/packages/mcp-toolkit" mcp-gateway --config /path/to/servers.json
+  uv run --project "$PWD/packages/mcp-toolkit" --extra mcp --extra gateway mcp-gateway --config /path/to/servers.json
   ```
 
   The gateway also discovers hidden tools from downstream servers built with the toolkit. Keep the memory MCP
@@ -151,7 +151,8 @@ and lists its skills in the prompt; Windows uses the same prompt-based catalog w
 | In this repository | What it is | Stack |
 |---|---|---|
 | [`apps/mcp`](apps/mcp) | Model tools and searchable MCP gateway | Python 3.13, [uv](https://docs.astral.sh/uv/) |
-| [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server | Python 3.13, uv |
+| [`apps/memory`](apps/memory) | Long-term memory MCP server (Bun port; preferred by the desktops) | Bun, TypeScript |
+| [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server (Python fallback) | Python 3.13, uv |
 | [`apps/charts-mcp`](apps/charts-mcp) | Chart CLI and optional MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) | Python 3.13, uv |
 | [`apps/media-mcp`](apps/media-mcp) | Media model MCP server and CLI: background removal | Python 3.13, uv; MLX on Apple Silicon, ONNX Runtime elsewhere |
 | [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model shared by both servers | Python 3.13, uv |
@@ -290,7 +291,7 @@ and never overwrites existing entries. Extracting 7z/RAR requires `bsdtar` (`lib
 
 ```bash
 # From the repository root
-uv sync --project packages/mcp-toolkit
+uv sync --project packages/mcp-toolkit --extra mcp --extra gateway
 uv sync --project apps/mcp
 uv sync --project apps/memory-mcp
 uv sync --project apps/charts-mcp
@@ -366,7 +367,7 @@ installer script. The resource includes uv's MIT license and a manifest recordin
 Packaged apps discover separately installed MCP commands on PATH:
 
 ```bash
-uv tool install ./packages/mcp-toolkit
+uv tool install "./packages/mcp-toolkit[mcp,gateway]"
 uv tool install --with ./packages/vulcanus-redact --with ./packages/mcp-toolkit ./apps/mcp
 uv tool install --with ./packages/vulcanus-redact ./apps/memory-mcp
 ```
@@ -374,7 +375,7 @@ uv tool install --with ./packages/vulcanus-redact ./apps/memory-mcp
 Run these three installation commands from the repository root. The separate toolkit installation puts
 `mcp-gateway` on the login `PATH`: installing it only as a dependency with `--with` does not guarantee its
 console script is linked. In a checkout, the desktop instead runs
-`uv run --project <repo>/packages/mcp-toolkit mcp-gateway`. No router capability manifest or extra flag is needed.
+`uv run --project <repo>/packages/mcp-toolkit --extra mcp --extra gateway mcp-gateway`. No router capability manifest or extra flag is needed.
 
 **Existing data.** On first launch, the app snapshots the most recently modified legacy profile under
 `$XDG_DATA_HOME/dev.vulcanus.desktop/` (normally `~/.local/share/dev.vulcanus.desktop/`) into its own

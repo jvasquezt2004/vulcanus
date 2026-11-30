@@ -112,10 +112,10 @@ The `Tool`/`CLI` contract in `vulcanus-kit` (lands with charts in Phase 3), warm
 
 ## Definition of done
 
-- [ ] Step 1: kit v0.2 — direct-MCP lifecycle in kit (`direct-server.ts`, `direct-tool.ts`, `startup.ts`, `text.ts`, `meta.ts`) + unit tests green
-- [ ] Step 2: `apps/memory` skeleton + exact store port + Python↔Bun db round-trip test green
-- [ ] Step 3: MiniLM embedder via vulcanus-ort + recall fusion parity (fixture rows + float32 BLOB round-trip) green
-- [ ] Step 4: 7 tools + prompt + startup-context + project-scope parity green
-- [ ] Step 5: deterministic redaction ported + parity suite (or delegation fallback documented) green
-- [ ] Step 6: desktop wiring (Tauri + Swift) — prefer vulcanus-memory, fallback memory-mcp; route-preference tests green
-- [ ] Step 7: benchmarks + migration doc Phase 2 + CLAUDE.md sync; commit
+- [x] Step 1: kit v0.2 — direct-MCP lifecycle in kit (`direct-server.ts`, `direct-tool.ts`, `startup.ts`, `text.ts`, `meta.ts`) + unit tests green
+- [x] Step 2: `apps/memory` skeleton + exact store port + Python↔Bun db round-trip test green
+- [x] Step 3: MiniLM embedder via vulcanus-ort + recall fusion parity (fixture rows + float32 BLOB round-trip) green
+- [x] Step 4: 7 tools + prompt + startup-context + project-scope parity green
+- [x] Step 5: deterministic redaction ported + parity suite green
+- [x] Step 6: desktop wiring (Tauri + Swift) — prefer vulcanus-memory, fallback memory-mcp; route-preference tests green
+- [x] Step 7: benchmarks + migration doc Phase 2 + CLAUDE.md sync; commit

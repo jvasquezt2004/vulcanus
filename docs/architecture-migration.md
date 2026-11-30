@@ -267,15 +267,17 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
   - Measured (macOS arm64, Bun 1.4.5): `bun build` bundle **0.79 MB** (218 KB gzipped; zero-dependency — `vulcanus-ort` external); cold startup **~30 ms** (bun spawn floor ~12 ms + ~18 ms gateway logic; target <25 ms — not met, bundle kept honest, the Python gateway is unchanged); idle RSS **~47.6 MB** with `--no-embeddings` (target <30 MB — not met).
   - Lazy-spawn invariant automated: static catalog → zero downstream spawns after `tools/list`; one spawn per target server on first `call_tool`.
 
-### Phase 2 — `vulcanus-memory` + bundled `bun` runtime
+### Phase 2 — `vulcanus-memory` + bundled `bun` runtime — DONE (memory port; bundled `bun` runtime deferred to Phase 4)
 - **Scope:**
-  - Implement `apps/memory` (`bun:sqlite` + FTS5 + `Float32Array` vector recall + entity graph + all 7 direct MCP tools + `memory_protocol` prompt + `--startup-context`).
-  - Port deterministic PII redaction (`deterministic.py` + `validators.py`) to TypeScript with test parity against `test_redact_deterministic.py`, and wire optional neural redaction fallback for `memory_recall(redact=True)`.
-  - Update desktop bundling scripts (`apps/vulcanus-macos/scripts/bundle-resources.sh`, `apps/vulcanus-ui/scripts/prepare.ts`) to bundle checksum-pinned `bun` plus the `gateway` and `memory` bundles.
-- **Verification:**
-  - Run `apps/memory-mcp/evals/memory_eval.py` and test suite scenarios against `vulcanus-memory` over MCP stdio.
-  - Open an existing Python-created `memory.db` with `vulcanus-memory` and verify lossless recall/update/consolidate.
-  - Retire `apps/memory-mcp` once parity is confirmed.
+  - Implemented `apps/memory` (`vulcanus-memory`): `bun:sqlite` + FTS5 + `Float32Array` vector recall + entity graph + all 7 direct MCP tools + `memory_protocol` prompt + `--startup-context` + `--project` scope selection. Shares the Python `memory.db` layout exactly (same schema, meta keys, float32 BLOB vector uploads, key tables).
+  - Ported the deterministic PII redaction layer to TypeScript (`src/redact/`) with parity against the Python detector (20-text corpus, byte-for-byte spans); `memory_recall(redact=True)` redacts with `[LABEL_n]` placeholders. Neural PII redaction stays Python-only (`packages/vulcanus-redact`) — the Bun recall delegates to an installed helper when `VULCANUS_REDACT_CMD` is set, otherwise the deterministic port is the path.
+  - Desktop (Tauri + Swift) prefers `vulcanus-memory` on PATH (host mode), then a dev checkout via `bun`, then the Python `memory-mcp` (checkout via `uv`, or on PATH). Memory stays direct — never routed.
+  - Bundling `bun` + the `memory` bundle is deferred to Phase 4 (modular installer). `apps/memory-mcp` stays as the fallback; `apps/memory` and `apps/memory-mcp` share the `memory` id, so both desktops pick the Bun port when available.
+- **Verification (all green):**
+  - Bun suite (`cd apps/memory && bun test`): 41 tests — store round-trip (Python-created db read losslessly), recall fusion parity (RRF, BM25 fallback, float32 BLOB round-trip), 7-tool contract, protocol byte parity (PROTOCOL/core-block/startup-context), project-scope parity (non-git / git / worktree), redaction parity, stdio handshake.
+  - `apps/memory` CLI: byte-identical `--startup-context` output, ~6x faster startup (38 ms vs 256 ms).
+  - Desktop: Tauri (`cargo test` 68 pass) + Swift (`swift test` 133 pass) — memory launch preference tests included.
+  - Opening a Python-created `memory.db` with the Bun port: recall/update/consolidate verified losslessly (fixture from `test/fixtures/make_python_db.py`).
 
 ### Phase 3 — `vulcanus-charts` (Bun + Vega-Lite + `@resvg/resvg-js`)
 - **Scope:**
@@ -314,6 +316,6 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
 
 - **Shared `bun` runtime vs. compiled executables:** Stable Bun (`1.4.x`) `--compile` embeds the full ~80 MB runtime per binary, so shipping N separate compiled binaries wastes disk space. Using one shared pinned `bun` (desktop) or `depends_on "oven-sh/bun/bun"` (Homebrew) keeps each capability tiny (~0.3–10 MB). Re-evaluate standalone compiled binaries once Bun's experimental `--aot --trim` graduates from canary to stable and handles native addons cleanly.
 - **Native addons in Bun (`@resvg/resvg-js`, `onnxruntime-node`):** Both ship prebuilt N-API binaries per OS/architecture, so CI release archives must package the matching platform binary per target (and bundle a clean sans/mono font with `vulcanus-charts` so headless PNG labels render identically on minimal Linux installs).
-- **`memory_recall(redact=True)` parity:** Confirm before Phase 2 whether built-in deterministic regex redaction + optional delegation to `apps/mcp` / `vulcanus-redact` is sufficient, or if exporting `redact.tflite` → `redact.onnx` for `packages/vulcanus-ort` is worth the one-time conversion so `vulcanus-memory` can run neural PII redaction without Python.
+- **`memory_recall(redact=True)` parity:** Settled in Phase 2 — the Bun port ships the deterministic detector with parity tests and an optional shell delegation hook (`VULCANUS_REDACT_CMD`); neural PII redaction stays Python-only. Exporting `redact.tflite` → `redact.onnx` for `packages/vulcanus-ort` is no longer required for memory; revisit if a neural path is needed without Python.
 - **3D charts (`scatter_3d`, `bubble_3d`):** Vega-Lite is 2D. Confirm before Phase 3 whether to drop 3D scatter/bubble or support them via an embedded offline ECharts-GL / Plotly.js HTML template.
 - **macOS Gatekeeper / Linux packaging for bundled `bun`:** Verify pinned `bun` checksums on every build (same provenance model as `prepare-uv.sh` / `prepare.ts`) and ensure ad-hoc/hardened-runtime signing on macOS includes the bundled `bun` executable and any `.node` native addons.
