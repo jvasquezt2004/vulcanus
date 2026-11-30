@@ -16,6 +16,7 @@ export interface CliArgs {
   maxLoaded: number;
   useEmbeddings: boolean;
   cacheDir: string | null;
+  modelsDir: string | null;
 }
 
 const DEFAULT_MAX_LOADED = 30;
@@ -33,6 +34,7 @@ Options:
   --max-loaded <n>  Max tools kept in the legacy in-window list (default: 30)
   --no-embeddings   Do not embed query and tool text (BM25 only)
   --cache-dir <dir> Where to write/read the catalog cache (default: $XDG_DATA_HOME/vulcanus/cache)
+  --models-dir <dir> Where to cache the embedding model (default: $VULCANUS_CACHE_DIR, else <xdg>/vulcanus/models)
   -h, --help        Show this
 `;
 
@@ -44,6 +46,7 @@ export function parseArgs(argv: string[]): CliArgs {
   let maxLoaded = DEFAULT_MAX_LOADED;
   let useEmbeddings = true;
   let cacheDir: string | null = null;
+  let modelsDir: string | null = null;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -91,13 +94,27 @@ export function parseArgs(argv: string[]): CliArgs {
       cacheDir = value;
     } else if (arg.startsWith("--cache-dir=")) {
       cacheDir = arg.slice("--cache-dir=".length);
+    } else if (arg === "--models-dir") {
+      const value = args[++i];
+      if (!value) throw new Error("--models-dir requires a value");
+      modelsDir = value;
+    } else if (arg.startsWith("--models-dir=")) {
+      modelsDir = arg.slice("--models-dir=".length);
     } else {
       throw new Error(`unknown argument ${arg}`);
     }
   }
 
   if (!config) throw new Error("--config <file> is required (or set $MCP_LAZY_CONFIG)");
-  return { config, mode, topK, maxLoaded, useEmbeddings, cacheDir: cacheDir ?? defaultCacheDir() };
+  return {
+    config,
+    mode,
+    topK,
+    maxLoaded,
+    useEmbeddings,
+    cacheDir: cacheDir ?? defaultCacheDir(),
+    modelsDir,
+  };
 }
 
 async function connectOne(
@@ -137,6 +154,16 @@ export async function main(argv: string[]): Promise<void> {
       topK: args.topK,
       maxLoaded: args.maxLoaded,
       useEmbeddings: args.useEmbeddings,
+      deps: args.useEmbeddings
+        ? {
+            // Lazy import: the embedding stack (hundreds of MB) never loads for BM25-only runs,
+            // and only warms up in the background after the agent asks for a search.
+            loadEmbedder: async () => {
+              const { loadEmbedder } = await import("vulcanus-ort");
+              return loadEmbedder({ cacheDir: args.modelsDir ?? undefined });
+            },
+          }
+        : undefined,
       log: (message) => console.error(`[vulcanus-gateway] ${message}`),
     },
     connected,

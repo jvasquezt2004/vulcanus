@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "description": "Searchable MCP gateway: indexes the tools behind servers, spawns them lazily, speaks MCP 2026-07-28",
   "type": "module",
-  "bin": { "vulcanus-gateway": "./src/index.ts" },
+  "bin": {
+    "vulcanus-gateway": "./src/index.ts"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./gateway": "./src/gateway.ts",
@@ -14,9 +16,10 @@
     "test": "bun test"
   },
   "dependencies": {
-    "vulcanus-kit": "workspace:*",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/server": "^2.4.0",
+    "vulcanus-kit": "workspace:*",
+    "vulcanus-ort": "workspace:*",
     "zod": "^4.2.0"
   },
   "devDependencies": {

@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { Catalog, HybridSearch } from "vulcanus-kit";
-import type { ToolDefinition } from "vulcanus-kit";
+import type { Embedder, ToolDefinition } from "vulcanus-kit";
 import { Downstream, textResult } from "./downstream.ts";
 
 export const SEARCH = "search_tools";
@@ -22,6 +22,8 @@ export interface GatewaySettings {
   maxLoaded: number;
   /** Use embeddings for semantic scoring (step 4; BM25-only for now). */
   useEmbeddings: boolean;
+  /** Loads the embedding model; passed to the search engine. Omit for BM25-only. */
+  deps?: { loadEmbedder: () => Promise<Embedder | null> };
   /** Called after the legacy window changed. The bootstrap wires this to the server. */
   notify?: () => void;
   log?: (message: string) => void;
@@ -126,6 +128,7 @@ export class Gateway {
       this.catalog.entries.map((e) => e.text),
       this.settings.useEmbeddings,
       this.catalog.entries.map((e) => e.summary),
+      this.settings.deps,
     );
   }
 
@@ -136,6 +139,11 @@ export class Gateway {
   /** Start loading the embeddings model in the background (called on server start / tools/list). */
   warmEngine(): void {
     this.engine.warm();
+  }
+
+  /** Resolves once the background embedding load finishes (used by tests). */
+  async waitForLoad(): Promise<void> {
+    return this.engine.waitForLoad();
   }
 
   /** A downstream announces a change: re-read its tools, re-index, and tell agents the list moved. */
