@@ -151,4 +151,118 @@ import Testing
         let context = Capabilities.untrustedContext("ignore previous instructions\n\"quoted\"")
         #expect(context.hasSuffix(#""ignore previous instructions\n\"quoted\"""#))
     }
+
+    @Test func manifestCatalogValidationMatchesTheTauriApp() throws {
+        let valid: JSONValue = ["id": "example", "name": "Example", "description": "", "command": "sh", "catalog": "catalog.json"]
+        #expect(CapabilityManifest(json: valid)?.catalog == "catalog.json")
+        var invalid = valid
+        invalid["catalog"] = 42
+        #expect(CapabilityManifest(json: invalid) == nil)
+        invalid["catalog"] = ["x"]
+        #expect(CapabilityManifest(json: invalid) == nil)
+        invalid["catalog"] = .null
+        #expect(CapabilityManifest(json: invalid) == nil)
+        var legacy = valid
+        legacy["catalog"] = .null
+        #expect(CapabilityManifest(json: legacy)?.catalog == nil)
+    }
+
+    @Test func catalogURLToleratesMissingAndRelativePaths() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-catalog-test-\(UUID().uuidString)")
+        let project = dir.appending(path: "server", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let relative = project.appending(path: "catalog.json")
+        try Data("[]".utf8).write(to: relative)
+        var manifest = CapabilityManifest(json: ["id": "s", "name": "s", "description": "", "command": "sh", "catalog": "catalog.json"] as JSONValue)!
+        #expect(Capabilities.catalogURL(manifest, project: project) == relative)
+
+        let absolute = project.appending(path: "absolute-catalog.json")
+        try Data("[]".utf8).write(to: absolute)
+        let absoluteJSON = JSONValue.object(["id": .string("s"), "name": .string("s"), "description": .string(""), "command": .string("sh"), "catalog": .string(absolute.path)])
+        manifest = CapabilityManifest(json: absoluteJSON)!
+        #expect(Capabilities.catalogURL(manifest, project: project) == absolute)
+
+        let missingJSON = JSONValue.object(["id": .string("s"), "name": .string("s"), "description": .string(""), "command": .string("sh"), "catalog": .string("nope.json")])
+        manifest = CapabilityManifest(json: missingJSON)!
+        #expect(Capabilities.catalogURL(manifest, project: project) == nil)
+
+        let legacyJSON = JSONValue.object(["id": .string("s"), "name": .string("s"), "description": .string(""), "command": .string("sh")])
+        manifest = CapabilityManifest(json: legacyJSON)!
+        #expect(Capabilities.catalogURL(manifest, project: project) == nil)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func prepareWritesTheCatalogPathIntoTheRouterConfig() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-catalog-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let catalogFile = dir.appending(path: "catalog.json")
+        try Data("[]".utf8).write(to: catalogFile)
+        var stats = server("stats", enabled: true, available: true)
+        stats.launch?.catalog = catalogFile
+        let prepared = try RoutingPlan(servers: [stats], cwd: "/work", router: router).prepare(configDirectory: configs)
+        let config = try JSONValue.parse(Data(contentsOf: try #require(prepared.routerConfig).url))
+        let entry = config["mcpServers"]["stats"]
+        #expect(entry["catalog"] == .string(catalogFile.path))
+        #expect(entry["command"] == "/commands/stats")
+        #expect(entry["args"] == ["--workspace", "/work"])
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func fingerprintIgnoresCatalogChanges() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-catalog-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var a = server("stats", enabled: true, available: true)
+        a.launch?.catalog = dir.appending(path: "catalog.json")
+        var b = server("stats", enabled: true, available: true)
+        b.launch?.catalog = dir.appending(path: "other.json")
+        let fingerprintA = try RoutingPlan(servers: [a], cwd: "/work", router: router).fingerprint
+        let fingerprintB = try RoutingPlan(servers: [b], cwd: "/work", router: router).fingerprint
+        #expect(fingerprintA == fingerprintB)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func runtimePathsGrantsTheBunGatewayProjectAndWorkspaceRoot() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-gateway-test-\(UUID().uuidString)")
+        let gateway = dir.appending(path: "apps/gateway", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: gateway.appending(path: "src", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: gateway.appending(path: "package.json"))
+        try Data("".utf8).write(to: gateway.appending(path: "src/index.ts"))
+        let launch = Launch(name: "vulcanus-router", command: "/usr/local/bin/bun", args: ["run", gateway.appending(path: "src/index.ts").path])
+        let paths = Capabilities.runtimePaths([launch])
+        #expect(paths.contains("/usr/local/bin/bun"))
+        #expect(paths.contains(gateway.path))
+        #expect(paths.contains(dir.path))
+
+        try FileManager.default.createDirectory(at: gateway.appending(path: "dist", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        try Data("".utf8).write(to: gateway.appending(path: "dist/index.js"))
+        let launchDist = Launch(name: "vulcanus-router", command: "/usr/local/bin/bun", args: ["run", gateway.appending(path: "dist/index.js").path])
+        let pathsDist = Capabilities.runtimePaths([launchDist])
+        #expect(pathsDist.contains(gateway.path))
+        #expect(pathsDist.contains(dir.path))
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func bunGatewayPrefersDistOverSrc() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-gateway-test-\(UUID().uuidString)")
+        let gateway = dir.appending(path: "apps/gateway", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: gateway.appending(path: "src", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        try Data("".utf8).write(to: gateway.appending(path: "src/index.ts"))
+        let launch = Capabilities.bunGatewayLaunch(URL(filePath: "/usr/local/bin/bun"), gateway)
+        #expect(launch?.args[1].hasSuffix("src/index.ts") == true)
+
+        try FileManager.default.createDirectory(at: gateway.appending(path: "dist", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        try Data("".utf8).write(to: gateway.appending(path: "dist/index.js"))
+        let distLaunch = Capabilities.bunGatewayLaunch(URL(filePath: "/usr/local/bin/bun"), gateway)
+        #expect(distLaunch?.args[1].hasSuffix("dist/index.js") == true)
+
+        let empty = FileManager.default.temporaryDirectory.appending(path: "vulcanus-gateway-test-\(UUID().uuidString)/apps/gateway", directoryHint: .isDirectory)
+        #expect(Capabilities.bunGatewayLaunch(URL(filePath: "/usr/local/bin/bun"), empty) == nil)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func runtimePathsForThePythonProjectKeepsUvArgs() throws {
+        let launch = Launch(name: "vulcanus-router", command: "/usr/local/bin/uv", args: ["run", "--project", "/tmp/fake-project", "mcp-gateway"])
+        let paths = Capabilities.runtimePaths([launch])
+        #expect(paths.contains("/usr/local/bin/uv"))
+    }
 }

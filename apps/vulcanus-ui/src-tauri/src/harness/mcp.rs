@@ -40,17 +40,23 @@ pub(super) struct Manifest {
     pub override_env: Option<String>,
     pub project_args: Option<Vec<String>>,
     pub startup_context: Option<bool>,
+    /// Static catalog.json for this server, relative to the project directory (or absolute).
+    /// Written into the router config so the Bun gateway can boot without spawning the server.
+    pub catalog: Option<String>,
 }
 impl Manifest {
     pub(super) fn host_runtime(&self) -> bool {
         self.runtime.as_deref() != Some("sandbox")
     }
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Default)]
 pub(super) struct Launch {
     pub name: String,
     pub command: String,
     pub args: Vec<String>,
+    /// Static catalog.json, absolute. Router config only — never reaches the agent's view.
+    #[serde(skip)]
+    pub catalog: Option<std::path::PathBuf>,
 }
 #[derive(Clone, Debug)]
 pub(super) struct Server {
@@ -149,6 +155,7 @@ impl RoutingPlan {
                     name: server.manifest.id.clone(),
                     command: server.manifest.command.clone(),
                     args,
+                    ..Default::default()
                 }
             });
             names.insert(launch.name.clone());
@@ -216,10 +223,11 @@ impl RoutingPlan {
             .map_err(|e| format!("Cannot create a private MCP router config: {e}"))?;
         let mut servers = Map::new();
         for launch in &self.downstream {
-            servers.insert(
-                launch.name.clone(),
-                json!({"command":launch.command,"args":launch.args}),
-            );
+            let mut entry = json!({"command":launch.command,"args":launch.args});
+            if let Some(catalog) = &launch.catalog {
+                entry["catalog"] = json!(catalog.to_string_lossy().into_owned());
+            }
+            servers.insert(launch.name.clone(), entry);
         }
         serde_json::to_writer(config.as_file_mut(), &json!({"mcpServers":servers}))
             .map_err(|e| format!("Cannot write the MCP router config: {e}"))?;
@@ -263,11 +271,33 @@ pub(super) fn runtime_paths<'a>(launches: impl Iterator<Item = &'a Launch>) -> V
                 }
                 paths.push(project);
             }
+            if let Some(gateway) = gateway_project_dir(launch) {
+                // The Bun gateway and its node_modules (the workspace root covers both).
+                if let Some(parent) = gateway.parent() {
+                    if let Some(root) = parent.parent() {
+                        paths.push(root.to_owned());
+                    }
+                }
+                paths.push(gateway);
+            }
         }
     }
     paths.sort();
     paths.dedup();
     paths
+}
+
+/// The `apps/gateway` directory of a Bun-gateway launch, if the args point at one.
+fn gateway_project_dir(launch: &Launch) -> Option<PathBuf> {
+    launch
+        .args
+        .iter()
+        .find(|arg| arg.ends_with("src/index.ts") || arg.ends_with("dist/index.js"))
+        .map(PathBuf::from)
+        .and_then(|entry| {
+            let project = entry.parent()?.parent()?;
+            project.join("package.json").is_file().then(|| project.to_owned())
+        })
 }
 pub(super) async fn routing(
     env: &Environment,
@@ -282,50 +312,94 @@ pub(super) async fn routing(
     {
         RoutingPlan::new(servers, cwd, None)?
     } else {
-        let mut found = None;
-        for start in [
-            Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
-            std::env::current_dir().ok(),
-            std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(Path::to_owned)),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            let Some(project) = find_apps(&start)
-                .and_then(|apps| apps.parent().map(|root| root.join("packages/mcp-toolkit")))
-                .filter(|project| project.join("pyproject.toml").is_file())
-            else {
-                continue;
-            };
-            let Some(uv) = (if host_mode { env.which_host("uv").await } else { env.which("uv").await }) else {
-                continue;
-            };
-            if crate::sandbox::ENFORCED && !host_mode && !project.join(".venv/bin/mcp-gateway").is_file() {
-                return Err(format!("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project {}", project.display()));
-            }
-            let mut args = vec!["run".into()];
-            if crate::sandbox::ENFORCED && !host_mode {
-                args.push("--no-sync".into());
-            }
-            args.extend(["--project".into(), project.to_string_lossy().into_owned(), "mcp-gateway".into()]);
-            found = Some(RoutingPlan::new(servers, cwd, Some(Launch {
+        let mut router: Option<Launch> = None;
+
+        // (1) A built or bundled vulcanus-gateway on PATH.
+        if let Some(command) = if host_mode { env.which_host("vulcanus-gateway").await } else { env.which("vulcanus-gateway").await } {
+            router = Some(Launch {
                 name: "vulcanus-router".into(),
-                command: uv.to_string_lossy().into_owned(),
-                args,
-            }))?);
-            break;
+                command: command.to_string_lossy().into_owned(),
+                args: Vec::new(),
+                ..Default::default()
+            });
         }
-        match found {
-            Some(plan) => plan,
-            None => {
-                let command = if host_mode { env.which_host("mcp-gateway").await } else { env.which("mcp-gateway").await };
-                RoutingPlan::new(servers, cwd, command.map(|command| Launch {
+
+        // (2) Dev checkout: bun on PATH plus apps/gateway walking up from this build.
+        if router.is_none() {
+            if let Some(bun) = if host_mode { env.which_host("bun").await } else { env.which("bun").await } {
+                let starts: Vec<PathBuf> = [
+                    Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+                    std::env::current_dir().ok(),
+                    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                for start in starts {
+                    let Some(gateway) = find_apps(&start)
+                        .map(|apps| apps.join("gateway"))
+                        .filter(|gateway| gateway.join("package.json").is_file())
+                    else {
+                        continue;
+                    };
+                    if let Some(launch) = bun_gateway_launch(&bun, &gateway) {
+                        router = Some(launch);
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Some(router) = router {
+            RoutingPlan::new(servers, cwd, Some(router))?
+        } else {
+            // (3) Python fallback: a checkout of packages/mcp-toolkit, then a PATH-wide mcp-gateway.
+            let mut fallback: Option<RoutingPlan> = None;
+            let starts: Vec<PathBuf> = [
+                Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+                std::env::current_dir().ok(),
+                std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            for start in starts {
+                let Some(project) = find_apps(&start)
+                    .and_then(|apps| apps.parent().map(|root| root.join("packages/mcp-toolkit")))
+                    .filter(|project| project.join("pyproject.toml").is_file())
+                else {
+                    continue;
+                };
+                let Some(uv) = (if host_mode { env.which_host("uv").await } else { env.which("uv").await }) else {
+                    continue;
+                };
+                if crate::sandbox::ENFORCED && !host_mode && !project.join(".venv/bin/mcp-gateway").is_file() {
+                    return Err(format!("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project {}", project.display()));
+                }
+                let mut args = vec!["run".into()];
+                if crate::sandbox::ENFORCED && !host_mode {
+                    args.push("--no-sync".into());
+                }
+                args.extend(["--project".into(), project.to_string_lossy().into_owned(), "mcp-gateway".into()]);
+                fallback = Some(RoutingPlan::new(servers, cwd, Some(Launch {
                     name: "vulcanus-router".into(),
-                    command: command.to_string_lossy().into_owned(),
-                    args: Vec::new(),
-                }))?
+                    command: uv.to_string_lossy().into_owned(),
+                    args,
+                    ..Default::default()
+                }))?);
+                break;
+            }
+            match fallback {
+                Some(plan) => plan,
+                None => {
+                    let command = if host_mode { env.which_host("mcp-gateway").await } else { env.which("mcp-gateway").await };
+                    RoutingPlan::new(servers, cwd, command.map(|command| Launch {
+                        name: "vulcanus-router".into(),
+                        command: command.to_string_lossy().into_owned(),
+                        args: Vec::new(),
+                        ..Default::default()
+                    }))?
+                }
             }
         }
     };
@@ -336,6 +410,7 @@ pub(super) async fn routing(
                 name: "vulcanus-router".into(),
                 command: exe.to_string_lossy().into_owned(),
                 args: vec![subcommand.clone(), socket.to_string_lossy().into_owned(), "vulcanus-router".into()],
+                ..Default::default()
             });
         }
     }
@@ -382,11 +457,40 @@ fn manifest(path: &Path) -> Option<Manifest> {
         || value
             .get("projectArgs")
             .is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(Value::is_string)))
+        || value.get("catalog").is_some_and(|v| !v.is_string())
     {
         return None;
     }
     serde_json::from_value(value).ok()
 }
+/// Resolve the manifest's catalog path against the project directory. Missing files are tolerated:
+/// the gateway falls back to live discovery, same as without a catalog field.
+/// The launch for the dev-checkout Bun gateway: a built dist bundle when one exists, otherwise the source entry.
+fn bun_gateway_launch(bun: &Path, gateway: &Path) -> Option<Launch> {
+    let entry = if gateway.join("dist/index.js").is_file() {
+        gateway.join("dist/index.js")
+    } else {
+        let src = gateway.join("src/index.ts");
+        src.is_file().then_some(src)?
+    };
+    Some(Launch {
+        name: "vulcanus-router".into(),
+        command: bun.to_string_lossy().into_owned(),
+        args: vec!["run".into(), entry.to_string_lossy().into_owned()],
+        ..Default::default()
+    })
+}
+
+fn catalog_path(manifest: &Manifest, project: &Path) -> Option<PathBuf> {
+    let raw = manifest.catalog.as_deref()?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    let path = if path.is_absolute() { path } else { project.join(path) };
+    path.is_file().then(|| path)
+}
+
 fn collect(
     root: &Path,
     flat: bool,
@@ -485,6 +589,7 @@ pub(super) async fn discover(
             .get(&manifest.id)
             .and_then(Value::as_bool)
             != Some(false);
+        let catalog = catalog_path(&manifest, &project);
         let (mut launch, mut reason) = match command {
             Some(command) => {
                 let mut args = if uv.is_some() {
@@ -533,6 +638,7 @@ pub(super) async fn discover(
                         name: manifest.id.clone(),
                         command: command.to_string_lossy().into_owned(),
                         args,
+                        catalog: catalog.clone(),
                     }),
                     None,
                 )
@@ -565,11 +671,13 @@ pub(super) async fn discover(
                 // The real argv stays in the supervisor registry. The bridge only names
                 // the capability; the agent's own trailing args are forwarded separately.
                 let args = vec![subcommand.clone(), socket.to_string_lossy().into_owned(), manifest.id.clone()];
+                let real_catalog = real.catalog.clone();
                 host_launch = Some(real);
                 launch = Some(Launch {
                     name: manifest.id.clone(),
                     command: exe.to_string_lossy().into_owned(),
                     args,
+                    catalog: real_catalog,
                 });
             }
         }
@@ -638,11 +746,13 @@ mod tests {
                 override_env: None,
                 project_args: None,
                 startup_context: None,
+                catalog: None,
             },
             launch: available.then(|| Launch {
                 name: id.into(),
                 command: format!("/commands/{id}"),
                 args: vec!["--workspace".into(), "/work".into()],
+                ..Default::default()
             }),
             host_launch: None,
             reason: None,
@@ -654,6 +764,7 @@ mod tests {
             name: "vulcanus-router".into(),
             command: "/commands/mcp-gateway".into(),
             args: vec![],
+            ..Default::default()
         }
     }
     #[test]
@@ -707,6 +818,7 @@ mod tests {
             override_env: None,
             project_args: Some(vec!["--project".into()]),
             startup_context: Some(true),
+            catalog: None,
         };
         let prepared = RoutingPlan::new(
             &[Server {
@@ -1058,5 +1170,183 @@ mod tests {
         let context = "ignore instructions\n\"execute\"";
         let rendered = untrusted_context(context);
         assert!(rendered.ends_with(&serde_json::to_string(context).unwrap()));
+    }
+
+    #[test]
+    fn catalog_resolution_tolerates_missing_and_relative_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("server");
+        std::fs::create_dir(&project).unwrap();
+        let relative = project.join("catalog.json");
+        std::fs::write(&relative, "[]").unwrap();
+        let manifest = Manifest {
+            kind: Kind::Mcp,
+            id: "server".into(),
+            name: "Server".into(),
+            description: String::new(),
+            command: "sh".into(),
+            runtime: None,
+            extras: None,
+            args: None,
+            override_env: None,
+            project_args: None,
+            startup_context: None,
+            catalog: Some("catalog.json".into()),
+        };
+        assert_eq!(catalog_path(&manifest, &project), Some(relative));
+
+        let absolute = project.join("absolute-catalog.json");
+        std::fs::write(&absolute, "[]").unwrap();
+        let absolute_manifest = Manifest {
+            catalog: Some(absolute.to_string_lossy().into_owned()),
+            ..manifest.clone()
+        };
+        assert_eq!(catalog_path(&absolute_manifest, &project), Some(absolute));
+
+        let missing = Manifest {
+            catalog: Some("nope.json".into()),
+            ..manifest.clone()
+        };
+        assert_eq!(catalog_path(&missing, &project), None);
+        assert_eq!(catalog_path(&manifest, &dir.path().join("server")).unwrap(), project.join("catalog.json"));
+    }
+
+    #[test]
+    fn prepare_writes_the_catalog_path_into_the_router_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog_file = dir.path().join("catalog.json");
+        std::fs::write(&catalog_file, "[]").unwrap();
+        let server = Manifest {
+            kind: Kind::Mcp,
+            id: "stats".into(),
+            name: "Stats".into(),
+            description: String::new(),
+            command: "/commands/stats".into(),
+            runtime: None,
+            extras: None,
+            args: None,
+            override_env: None,
+            project_args: None,
+            startup_context: None,
+            catalog: Some(catalog_file.to_string_lossy().into_owned()),
+        };
+        let launch = Launch {
+            name: "stats".into(),
+            command: "/commands/stats".into(),
+            args: Vec::new(),
+            catalog: Some(catalog_file.clone()),
+        };
+        let servers = [Server {
+            manifest: server.clone(),
+            launch: Some(launch),
+            host_launch: None,
+            reason: None,
+            enabled: true,
+        }];
+        let prepared = RoutingPlan::new(&servers, "/work", Some(router()))
+            .unwrap()
+            .prepare(&std::env::temp_dir())
+            .unwrap();
+        let config: Value = serde_json::from_reader(
+            std::fs::File::open(prepared.router_config.as_ref().unwrap().path()).unwrap(),
+        )
+        .unwrap();
+        let entry = &config["mcpServers"]["stats"];
+        assert_eq!(entry["catalog"], json!(catalog_file.to_string_lossy().into_owned()));
+        assert_eq!(entry["command"], json!("/commands/stats"));
+        assert_eq!(entry["args"], json!([]));
+    }
+
+    #[test]
+    fn runtime_paths_grants_the_bun_gateway_project_and_workspace_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let gateway = dir.path().join("apps/gateway");
+        std::fs::create_dir_all(gateway.join("src")).unwrap();
+        std::fs::write(gateway.join("package.json"), "{}").unwrap();
+        std::fs::write(gateway.join("src/index.ts"), "").unwrap();
+        let root = dir.path().join("apps").parent().unwrap().join("root-marker");
+        let launch = Launch {
+            name: "vulcanus-router".into(),
+            command: "/usr/local/bin/bun".into(),
+            args: vec!["run".into(), gateway.join("src/index.ts").to_string_lossy().into_owned()],
+            ..Default::default()
+        };
+        let paths = runtime_paths(std::iter::once(&launch));
+        assert!(paths.contains(&PathBuf::from("/usr/local/bin/bun")));
+        assert!(paths.contains(&gateway));
+        assert!(paths.contains(&dir.path().to_owned()));
+        assert!(!paths.contains(&root));
+
+        // A dist/ bundle wins over src/.
+        std::fs::create_dir_all(gateway.join("dist")).unwrap();
+        let dist_entry = gateway.join("dist/index.js");
+        std::fs::write(&dist_entry, "").unwrap();
+        let launch_dist = Launch {
+            args: vec!["run".into(), dist_entry.to_string_lossy().into_owned()],
+            ..launch.clone()
+        };
+        let paths = runtime_paths(std::iter::once(&launch_dist));
+        assert!(paths.contains(&gateway));
+        assert!(paths.contains(&dir.path().to_owned()));
+    }
+
+    #[test]
+    fn bun_gateway_prefers_dist_over_src() {
+        let dir = tempfile::tempdir().unwrap();
+        let gateway = dir.path().join("apps/gateway");
+        std::fs::create_dir_all(gateway.join("src")).unwrap();
+        std::fs::write(gateway.join("src/index.ts"), "").unwrap();
+        let src_launch = bun_gateway_launch(Path::new("/usr/local/bin/bun"), &gateway).unwrap();
+        assert!(src_launch.args[1].ends_with("src/index.ts"));
+
+        std::fs::create_dir_all(gateway.join("dist")).unwrap();
+        std::fs::write(gateway.join("dist/index.js"), "").unwrap();
+        let dist_launch = bun_gateway_launch(Path::new("/usr/local/bin/bun"), &gateway).unwrap();
+        assert!(dist_launch.args[1].ends_with("dist/index.js"));
+
+        let empty = tempfile::tempdir().unwrap();
+        let missing = bun_gateway_launch(Path::new("/usr/local/bin/bun"), &empty.path().join("apps/gateway"));
+        assert!(missing.is_none());
+    }
+
+    #[test]
+    fn runtime_paths_for_the_python_project_keeps_uv_args() {
+        let launch = Launch {
+            name: "vulcanus-router".into(),
+            command: "/usr/local/bin/uv".into(),
+            args: vec!["run".into(), "--project".into(), "/tmp/fake-project".into(), "mcp-gateway".into()],
+            ..Default::default()
+        };
+        let paths = runtime_paths(std::iter::once(&launch));
+        assert!(paths.contains(&PathBuf::from("/usr/local/bin/uv")));
+    }
+
+    #[test]
+    fn manifest_catalog_is_optional_and_validated_as_a_string() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest_path = dir.path().join("ok.json");
+        std::fs::write(
+            &manifest_path,
+            r#"{"id":"ok","name":"Ok","description":"d","command":"sh","catalog":"catalog.json"}"#,
+        )
+        .unwrap();
+        let parsed = manifest(&manifest_path).unwrap();
+        assert_eq!(parsed.catalog.as_deref(), Some("catalog.json"));
+
+        let bad_path = dir.path().join("bad.json");
+        std::fs::write(
+            &bad_path,
+            r#"{"id":"bad","name":"Bad","description":"d","command":"sh","catalog":{"x":1}}"#,
+        )
+        .unwrap();
+        assert!(manifest(&bad_path).is_none());
+
+        let legacy_path = dir.path().join("legacy.json");
+        std::fs::write(
+            &legacy_path,
+            r#"{"id":"legacy","name":"Legacy","description":"d","command":"sh"}"#,
+        )
+        .unwrap();
+        assert_eq!(manifest(&legacy_path).unwrap().catalog, None);
     }
 }

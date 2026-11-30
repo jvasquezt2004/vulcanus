@@ -122,5 +122,5 @@ Warm sessions across turns (Phase 4), `memory` port (Phase 2), charts (Phase 3),
 - [x] Step 3: lazy spawn verified (zero spawns at startup; one spawn per target server); nested-gateway parity verified; catalog resource + subscriptions/listen green
 - [x] Step 4: `vulcanus-ort` lazy embeddings + fusion (BM25-degradation tested)
 - [x] Step 5: `catalog` subcommand + committed `apps/mcp/catalog.json` + `apps/media-mcp/catalog.json` + freshness tests green
-- [ ] Step 6: desktop wiring (Tauri + macOS) + route-preference tests green; Python fallback intact
+- [x] Step 6: desktop wiring (Tauri + macOS) + route-preference tests green; Python fallback intact
 - [ ] Step 7: benchmarks recorded; `docs/architecture-migration.md` updated; CLAUDE.md files/reference in sync if needed

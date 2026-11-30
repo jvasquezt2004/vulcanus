@@ -18,6 +18,9 @@ public struct CapabilityManifest: Sendable, Hashable {
     public var overrideEnv: String?
     public var projectArgs: [String]?
     public var startupContext: Bool?
+    /// Static catalog.json for this server, relative to the project directory (or absolute).
+    /// Written into the router config so the Bun gateway can boot without spawning the server.
+    public var catalog: String?
 
     var hostRuntime: Bool { runtime != "sandbox" }
 
@@ -40,6 +43,7 @@ public struct CapabilityManifest: Sendable, Hashable {
         if present("overrideEnv"), value["overrideEnv"].string == nil { return nil }
         if present("startupContext"), value["startupContext"].bool == nil { return nil }
         if present("projectArgs"), !(value["projectArgs"].array?.allSatisfy { $0.string != nil } ?? false) { return nil }
+        if present("catalog"), value["catalog"].string == nil { return nil }
         let kind: CapabilityKind
         switch value["kind"] {
         case .null: kind = .mcp
@@ -59,6 +63,7 @@ public struct CapabilityManifest: Sendable, Hashable {
         overrideEnv = value["overrideEnv"].string
         projectArgs = value["projectArgs"].array?.compactMap(\.string)
         startupContext = value["startupContext"].bool
+        catalog = value["catalog"].string
     }
 
     static func load(_ url: URL) -> CapabilityManifest? {
@@ -68,18 +73,49 @@ public struct CapabilityManifest: Sendable, Hashable {
 }
 
 /// How a harness starts an MCP server or CLI.
-public struct Launch: Sendable, Hashable, Codable {
+public struct Launch: Sendable {
     public var name: String
     public var command: String
     public var args: [String]
+    /// Static catalog.json, absolute. Router config only — never reaches the agent's view.
+    public var catalog: URL?
 
     public init(name: String, command: String, args: [String]) {
         self.name = name
         self.command = command
         self.args = args
+        self.catalog = nil
     }
 
     var argv: [String] { [command] + args }
+}
+
+extension Launch: Codable {
+    enum CodingKeys: String, CodingKey { case name, command, args }
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        command = try container.decode(String.self, forKey: .command)
+        args = try container.decode([String].self, forKey: .args)
+        catalog = nil
+    }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(command, forKey: .command)
+        try container.encode(args, forKey: .args)
+    }
+}
+
+extension Launch: Hashable {
+    public static func == (a: Launch, b: Launch) -> Bool {
+        a.name == b.name && a.command == b.command && a.args == b.args
+    }
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(command)
+        hasher.combine(args)
+    }
 }
 
 /// A discovered capability.
@@ -250,7 +286,11 @@ public struct RoutingPlan: Sendable, Hashable, Codable {
         let url = directory.appending(path: "vulcanus-mcp-router-\(UUID().uuidString.lowercased()).json")
         var servers: [String: JSONValue] = [:]
         for launch in downstream {
-            servers[launch.name] = ["command": .string(launch.command), "args": .array(launch.args.map(JSONValue.string))]
+            var entry: [String: JSONValue] = ["command": .string(launch.command), "args": .array(launch.args.map(JSONValue.string))]
+            if let catalog = launch.catalog {
+                entry["catalog"] = .string(catalog.path)
+            }
+            servers[launch.name] = .object(entry)
         }
         let config: JSONValue = ["mcpServers": .object(servers)]
         guard fm.createFile(atPath: url.path, contents: config.data(), attributes: [.posixPermissions: 0o600]) else {
@@ -343,7 +383,9 @@ public struct Capabilities: Sendable {
                 if let cwd, let projectArgs = manifest.projectArgs {
                     args += projectArgs + [cwd]
                 }
-                launch = Launch(name: manifest.id, command: command.path, args: args)
+                var built = Launch(name: manifest.id, command: command.path, args: args)
+                built.catalog = Self.catalogURL(manifest, project: project)
+                launch = built
             } else {
                 let hint = manifest.overrideEnv.map { " (\($0))" } ?? ""
                 reason = "Install `\(manifest.command)` on PATH or use uv with its project\(hint)."
@@ -358,8 +400,11 @@ public struct Capabilities: Sendable {
             var hostLaunch: Launch?
             if hostMode, let real = launch, let bridge {
                 // The real argv stays in the supervisor registry; the bridge only names the capability.
+                let catalog = real.catalog
                 hostLaunch = real
-                launch = bridge.launch(for: manifest.id)
+                var bridgeLaunch = bridge.launch(for: manifest.id)
+                bridgeLaunch.catalog = catalog
+                launch = bridgeLaunch
             }
             servers.append(CapabilityServer(manifest: manifest, launch: launch, hostLaunch: hostLaunch, reason: reason, enabled: enabled))
         }
@@ -368,38 +413,79 @@ public struct Capabilities: Sendable {
 
     public func routing(servers: [CapabilityServer], cwd: String, bridge: BridgeCommand?) async throws -> RoutingPlan {
         let hostMode = enforced && bridge != nil
-        var plan: RoutingPlan
         let routed = servers.contains { $0.manifest.kind == .mcp && $0.enabled && $0.launch != nil && $0.manifest.id != "memory" }
-        if !routed {
-            plan = try RoutingPlan(servers: servers, cwd: cwd, router: nil)
-        } else {
-            var found: RoutingPlan?
+        guard routed else {
+            return try bridged(RoutingPlan(servers: servers, cwd: cwd, router: nil), bridge: bridge)
+        }
+
+        var router: Launch?
+        // (1) A built or bundled vulcanus-gateway on PATH.
+        if let command = hostMode ? await environment.whichHost("vulcanus-gateway") : await environment.which("vulcanus-gateway") {
+            router = Launch(name: "vulcanus-router", command: command.path, args: [])
+        }
+        // (2) Dev checkout: bun on PATH plus apps/gateway walking up from this build.
+        if router == nil, let bun = hostMode ? await environment.whichHost("bun") : await environment.which("bun") {
             for apps in appsRoots {
-                let project = apps.deletingLastPathComponent().appending(path: "packages/mcp-toolkit")
-                guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
-                guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
-                if enforced && !hostMode && !FileManager.default.isExecutableFile(atPath: project.appending(path: ".venv/bin/mcp-gateway").path) {
-                    throw VulcanusError("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project \(project.path)")
+                let gateway = apps.appending(path: "gateway", directoryHint: .isDirectory)
+                guard FileManager.default.fileExists(atPath: gateway.appending(path: "package.json").path) else { continue }
+                if let launch = Self.bunGatewayLaunch(bun, gateway) {
+                    router = launch
+                    break
                 }
-                var args = ["run"]
-                if enforced && !hostMode { args.append("--no-sync") }
-                args += ["--project", project.path, "mcp-gateway"]
-                found = try RoutingPlan(servers: servers, cwd: cwd, router: Launch(name: "vulcanus-router", command: uv.path, args: args))
-                break
-            }
-            if let found {
-                plan = found
-            } else {
-                let command = hostMode ? await environment.whichHost("mcp-gateway") : await environment.which("mcp-gateway")
-                plan = try RoutingPlan(
-                    servers: servers, cwd: cwd, router: command.map { Launch(name: "vulcanus-router", command: $0.path, args: []) })
             }
         }
-        if hostMode, let real = plan.router, let bridge {
-            plan.routerHost = real
-            plan.router = bridge.launch(for: "vulcanus-router")
+        if let router {
+            return try bridged(RoutingPlan(servers: servers, cwd: cwd, router: router), bridge: bridge)
         }
+
+        // (3) Python fallback: a checkout of packages/mcp-toolkit, then a PATH-wide mcp-gateway.
+        var fallback: RoutingPlan?
+        for apps in appsRoots {
+            let project = apps.deletingLastPathComponent().appending(path: "packages/mcp-toolkit")
+            guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
+            guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
+            if enforced && !hostMode && !FileManager.default.isExecutableFile(atPath: project.appending(path: ".venv/bin/mcp-gateway").path) {
+                throw VulcanusError("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project \(project.path)")
+            }
+            var args = ["run"]
+            if enforced && !hostMode { args.append("--no-sync") }
+            args += ["--project", project.path, "mcp-gateway"]
+            fallback = try RoutingPlan(servers: servers, cwd: cwd, router: Launch(name: "vulcanus-router", command: uv.path, args: args))
+            break
+        }
+        let plan: RoutingPlan
+        if let found = fallback {
+            plan = found
+        } else {
+            let command = hostMode ? await environment.whichHost("mcp-gateway") : await environment.which("mcp-gateway")
+            plan = try RoutingPlan(
+                servers: servers, cwd: cwd, router: command.map { Launch(name: "vulcanus-router", command: $0.path, args: []) })
+        }
+        return try bridged(plan, bridge: bridge)
+    }
+
+    /// Host mode: the real command stays registered with the supervisor; the harness sees only the bridge.
+    private func bridged(_ plan: RoutingPlan, bridge: BridgeCommand?) throws -> RoutingPlan {
+        guard enforced, let bridge, let real = plan.router else { return plan }
+        var plan = plan
+        plan.routerHost = real
+        plan.router = bridge.launch(for: "vulcanus-router")
         return plan
+    }
+
+    /// The launch for the dev-checkout Bun gateway: a built dist bundle when one exists, otherwise the source entry.
+    static func bunGatewayLaunch(_ bun: URL, _ gateway: URL) -> Launch? {
+        let dist = gateway.appending(path: "dist/index.js")
+        let src = gateway.appending(path: "src/index.ts")
+        let entry: URL
+        if FileManager.default.fileExists(atPath: dist.path) {
+            entry = dist
+        } else if FileManager.default.fileExists(atPath: src.path) {
+            entry = src
+        } else {
+            return nil
+        }
+        return Launch(name: "vulcanus-router", command: bun.path, args: ["run", entry.path])
     }
 
     // MARK: - Helpers
@@ -436,8 +522,33 @@ public struct Capabilities: Sendable {
                 }
                 paths.append(project.path)
             }
+            if launch.args.first == "run", let gateway = gatewayProjectDir(launch) {
+                // The Bun gateway and its node_modules (the workspace root covers both).
+                paths.append(gateway.deletingLastPathComponent().deletingLastPathComponent().path)
+                paths.append(gateway.path)
+            }
         }
         return Array(Set(paths)).sorted()
+    }
+
+    /// The `apps/gateway` directory of a Bun-gateway launch, if the args point at one.
+    static func gatewayProjectDir(_ launch: Launch) -> URL? {
+        for arg in launch.args where arg.hasSuffix("src/index.ts") || arg.hasSuffix("dist/index.js") {
+            let entry = URL(filePath: arg, directoryHint: .notDirectory)
+            let project = entry.deletingLastPathComponent().deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: project.appending(path: "package.json").path) {
+                return project
+            }
+        }
+        return nil
+    }
+
+    /// Resolve the manifest's catalog path against the project directory. Missing files are
+    /// tolerated: the gateway falls back to live discovery, same as without a catalog field.
+    static func catalogURL(_ manifest: CapabilityManifest, project: URL) -> URL? {
+        guard let raw = manifest.catalog?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let url = raw.hasPrefix("/") ? URL(filePath: raw) : project.appending(path: raw)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     /// The enabled CLI capabilities, disclosed in a new session's first prompt.

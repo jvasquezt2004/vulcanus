@@ -4,5 +4,6 @@
   "description": "Local audio, video, image and text tools.",
   "command": "vulcanus",
   "extras": ["mlx"],
-  "overrideEnv": "VULCANUS_MCP_DIR"
+  "overrideEnv": "VULCANUS_MCP_DIR",
+  "catalog": "catalog.json"
 }
