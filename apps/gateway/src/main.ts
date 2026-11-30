@@ -6,7 +6,7 @@
 import { Gateway } from "./gateway.ts";
 import { Downstream } from "./downstream.ts";
 import { startServer } from "./server.ts";
-import { loadServers } from "vulcanus-kit";
+import { loadServers, defaultCacheDir, readCatalogCache, writeCatalogCache } from "vulcanus-kit";
 import type { ServerConfig } from "vulcanus-kit";
 
 export interface CliArgs {
@@ -15,6 +15,7 @@ export interface CliArgs {
   topK: number;
   maxLoaded: number;
   useEmbeddings: boolean;
+  cacheDir: string | null;
 }
 
 const DEFAULT_MAX_LOADED = 30;
@@ -31,6 +32,7 @@ Options:
   --top-k <n>       How many tools search_tools returns by default (default: 5)
   --max-loaded <n>  Max tools kept in the legacy in-window list (default: 30)
   --no-embeddings   Do not embed query and tool text (BM25 only)
+  --cache-dir <dir> Where to write/read the catalog cache (default: $XDG_DATA_HOME/vulcanus/cache)
   -h, --help        Show this
 `;
 
@@ -41,6 +43,7 @@ export function parseArgs(argv: string[]): CliArgs {
   let topK = DEFAULT_TOP_K;
   let maxLoaded = DEFAULT_MAX_LOADED;
   let useEmbeddings = true;
+  let cacheDir: string | null = null;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -82,16 +85,26 @@ export function parseArgs(argv: string[]): CliArgs {
       if (!Number.isFinite(maxLoaded) || maxLoaded < 1) throw new Error(`--max-loaded must be a positive integer, got ${value}`);
     } else if (arg === "--no-embeddings") {
       useEmbeddings = false;
+    } else if (arg === "--cache-dir") {
+      const value = args[++i];
+      if (!value) throw new Error("--cache-dir requires a value");
+      cacheDir = value;
+    } else if (arg.startsWith("--cache-dir=")) {
+      cacheDir = arg.slice("--cache-dir=".length);
     } else {
       throw new Error(`unknown argument ${arg}`);
     }
   }
 
   if (!config) throw new Error("--config <file> is required (or set $MCP_LAZY_CONFIG)");
-  return { config, mode, topK, maxLoaded, useEmbeddings };
+  return { config, mode, topK, maxLoaded, useEmbeddings, cacheDir: cacheDir ?? defaultCacheDir() };
 }
 
-async function connectOne(cfg: ServerConfig, gatewayRef: { gateway?: Gateway }): Promise<Downstream | null> {
+async function connectOne(
+  cfg: ServerConfig,
+  gatewayRef: { gateway?: Gateway },
+  cacheDir: string | null,
+): Promise<Downstream | null> {
   const downstream = new Downstream(cfg, {
     onChange: () => {
       if (gatewayRef.gateway) void gatewayRef.gateway.handleDownstreamChange(downstream);
@@ -99,7 +112,13 @@ async function connectOne(cfg: ServerConfig, gatewayRef: { gateway?: Gateway }):
     log: (message) => console.error(`[vulcanus-gateway] ${message}`),
   });
   if (await downstream.loadStatic()) return downstream;
-  return (await downstream.connect()) ? downstream : null;
+  if (cacheDir) {
+    const cached = await readCatalogCache(cacheDir, cfg);
+    if (cached && downstream.applyCache(cached)) return downstream;
+  }
+  if (!(await downstream.connect())) return null;
+  if (cacheDir) void writeCatalogCache(cacheDir, cfg, downstream.asStaticCatalog());
+  return downstream;
 }
 
 export async function main(argv: string[]): Promise<void> {
@@ -109,7 +128,7 @@ export async function main(argv: string[]): Promise<void> {
 
   // Connect the servers with no static catalog in parallel; known-bad servers never take the rest down.
   const gatewayRef: { gateway?: Gateway } = {};
-  const downstreams = await Promise.all(servers.map((cfg) => connectOne(cfg, gatewayRef)));
+  const downstreams = await Promise.all(servers.map((cfg) => connectOne(cfg, gatewayRef, args.cacheDir)));
   const connected = downstreams.filter((d): d is Downstream => d !== null);
 
   const gateway = new Gateway(

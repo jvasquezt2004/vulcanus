@@ -16,6 +16,7 @@ const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const gatewayEntry = join(repoRoot, "apps/gateway/src/main.ts");
 const ordinaryFixture = join(repoRoot, "apps/gateway/test/fixtures/ordinary-server.ts");
 const toolkitFixture = join(repoRoot, "apps/gateway/test/fixtures/toolkit-server.ts");
+const pythonGatewayEntry = join(repoRoot, "packages/mcp-toolkit");
 
 let dir: string;
 let gatewayClients: Client[] = [];
@@ -45,7 +46,7 @@ async function connectGateway(
   const client = new Client({ name: "gw-test", version: "0.0.1" }, { versionNegotiation: { mode } });
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [gatewayEntry, "--config", configPath, "--no-embeddings", ...extraArgs],
+    args: [gatewayEntry, "--config", configPath, "--no-embeddings", "--cache-dir", join(dir, ".cache"), ...extraArgs],
     env: { ...process.env, FIXTURE_MARKER: join(dir, "marker.txt") },
   });
   await client.connect(transport);
@@ -240,4 +241,105 @@ describe("proxy mode", () => {
     const after = await client.listTools();
     expect(after.tools.length).toBe(2);
   });
+});
+
+describe("nested gateway: TS in front of the Python mcp-gateway", () => {
+  test("finds and routes through the inner Python gateway", async () => {
+    const innerConfig = join(dir, "inner-config.json");
+    await writeFile(
+      innerConfig,
+      JSON.stringify({
+        mcpServers: {
+          "fixture-inner": { command: process.execPath, args: ["run", ordinaryFixture] },
+        },
+      }),
+    );
+    const outerConfig = join(dir, "outer-config.json");
+    await writeFile(
+      outerConfig,
+      JSON.stringify({
+        mcpServers: {
+          "py-gateway": {
+            command: "uv",
+            args: ["run", "--project", pythonGatewayEntry, "mcp-gateway", "--config", innerConfig, "--mode", "proxy", "--no-embeddings"],
+          },
+        },
+      }),
+    );
+
+    const client = await connectGateway(outerConfig);
+    const tools = await client.listTools();
+    expect(tools.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["search_tools", "call_tool"]));
+
+    const search = await client.callTool({ name: "search_tools", arguments: { query: "greet someone" } });
+    const firstLine = (await firstText(search)).split("\n").find((l) => l.startsWith("- "));
+    const toolName = firstLine!.split(":")[0]!.slice(2).trim();
+    // Outer namespace + inner-server namespace + inner tool — the double namespacing, byte-for-byte.
+    expect(toolName).toBe("py-gateway__fixture-inner__greet");
+
+    const result = await client.callTool({
+      name: "call_tool",
+      arguments: { name: toolName, arguments: { name: "alice" } },
+    });
+    expect(await firstText(result)).toContain("hello alice");
+  }, 120_000);
+});
+
+describe("downstream change notifications", () => {
+  test("a downstream announcing a new tool makes it searchable", async () => {
+    const config = await writeConfig("cfg8.json", {
+      command: process.execPath,
+      args: ["run", ordinaryFixture],
+    });
+    const client = await connectGateway(config);
+
+    const before = await client.callTool({ name: "search_tools", arguments: { query: "late tool" } });
+    expect(await firstText(before)).not.toContain("late_tool");
+
+    const announced = await client.callTool({
+      name: "call_tool",
+      arguments: { name: "fixture__announce_change", arguments: {} },
+    });
+    expect(await firstText(announced)).toContain("announced");
+
+    // The outer gateway re-reads the catalog after the change broadcast; poll until it does.
+    let found = false;
+    for (let i = 0; i < 40; i++) {
+      const search = await client.callTool({ name: "search_tools", arguments: { query: "late tool" } });
+      if ((await firstText(search)).includes("late_tool")) {
+        found = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(found).toBe(true);
+  }, 60_000);
+});
+
+describe("disk catalog cache", () => {
+  test("a warm cache serves the boot without spawning the server", async () => {
+    const marker = join(dir, "marker.txt");
+    const spec = {
+      command: process.execPath,
+      args: ["run", ordinaryFixture],
+      env: { FIXTURE_MARKER: marker },
+    };
+    const config = await writeConfig("cfg9.json", spec);
+
+    // First boot: live connect, marker spawns, catalog writes the cache.
+    const firstClient = await connectGateway(config);
+    const tools = await firstClient.listTools();
+    expect(tools.tools.map((t) => t.name)).toContain("search_tools");
+    await firstClient.close();
+    gatewayClients = gatewayClients.filter((c) => c !== firstClient);
+
+    expect(await hasFile(marker)).toBe(true);
+
+    // Second boot with the warm cache: nothing spawns.
+    await rm(marker, { force: true });
+    const secondClient = await connectGateway(config);
+    const tools2 = await secondClient.listTools();
+    expect(tools2.tools.map((t) => t.name)).toContain("search_tools");
+    expect(await hasFile(marker)).toBe(false);
+  }, 60_000);
 });

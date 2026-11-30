@@ -9,7 +9,7 @@ interface ParityFixture {
   keywords_sample: Record<string, string[]>;
 }
 
-const fixture = (await Bun.file("fixtures/search-parity.json").json()) as ParityFixture;
+const fixture = (await Bun.file(new URL("../fixtures/search-parity.json", import.meta.url)).json()) as ParityFixture;
 
 test("tokens match the Python implementation", () => {
   for (const [text, expected] of Object.entries(fixture.tokens_sample)) {

@@ -58,15 +58,35 @@ export class Downstream {
   async loadStatic(): Promise<boolean> {
     if (!this.config.catalog) return false;
     try {
-      this.staticCatalog = await loadStaticCatalog(this.config.catalog);
-      this.tools = this.staticCatalog.tools;
-      this.usesCatalog = this.staticCatalog.usesCatalog;
-      return true;
+      return this.applyStatic(await loadStaticCatalog(this.config.catalog));
     } catch (e) {
       this.log(`static catalog for ${JSON.stringify(this.name)} unusable (${(e as Error).message}); falling back to live discovery`);
       this.staticCatalog = null;
       return false;
     }
+  }
+
+  /** Apply a static catalog snapshot (from the config file): a frozen snapshot, never refreshed in place. */
+  applyStatic(catalog: StaticCatalog): boolean {
+    if (!catalog || !Array.isArray(catalog.tools)) return false;
+    this.staticCatalog = catalog;
+    this.tools = catalog.tools;
+    this.usesCatalog = catalog.usesCatalog;
+    return true;
+  }
+
+  /** Apply a disk-cache snapshot: a startup fast-start, but the downstream still refreshes live. */
+  applyCache(catalog: StaticCatalog): boolean {
+    if (!catalog || !Array.isArray(catalog.tools)) return false;
+    this.staticCatalog = null;
+    this.tools = catalog.tools;
+    this.usesCatalog = catalog.usesCatalog;
+    return true;
+  }
+
+  /** A static catalog snapshot of this server's last known tools, for the disk cache. */
+  asStaticCatalog(): StaticCatalog {
+    return { usesCatalog: this.usesCatalog, tools: this.tools };
   }
 
   /** Spawn + connect now. Used for servers without a usable static catalog. */
@@ -139,6 +159,7 @@ export class Downstream {
 
   /** Re-read the tool list — the toolkit catalog resource if offered, otherwise tools/list (paginated). */
   async refresh(): Promise<void> {
+
     if (!this.client || this.staticCatalog) return;
 
     class MalformedCatalog extends Error {}
