@@ -27,6 +27,7 @@
       "name": "vulcanus-kit",
       "version": "0.1.0",
       "dependencies": {
+        "@modelcontextprotocol/server": "^2.4.0",
         "zod": "^4.1.0",
       },
       "devDependencies": {
