@@ -12,6 +12,17 @@ export const EMBED_MODEL = "intfloat/multilingual-e5-small";
 /** Pinned revision of the model: never silently change the embedding space mid-flight. */
 export const EMBED_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3";
 
+/**
+ * The MiniLM model for the memory app: `sentence-transformers/all-MiniLM-L6-v2`, 384-dim — the
+ * exact space the Python memory server stores its float32 BLOBs in. The ONNX export of that
+ * model is what transformers.js loads (the PyTorch checkpoint cannot be read by ORT). Memory
+ * passes model+revision explicitly; the gateway keeps the e5-small default. One model per
+ * process is fine — memory and gateway are different processes, and the cache key includes both
+ * the model identity and the cache dir.
+ */
+export const EMBED_MINI_LM_MODEL = "onnx-community/all-MiniLM-L6-v2-ONNX";
+export const EMBED_MINI_LM_REVISION = "aff7a1dc4e8a1ea593e6ea21e95c22ef0a25966f";
+
 export interface EmbedderOptions {
   /** Where to cache the model: default env VULCANUS_CACHE_DIR, else <XDG_DATA_HOME>/vulcanus/models. */
   cacheDir?: string;

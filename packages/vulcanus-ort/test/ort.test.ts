@@ -140,3 +140,24 @@ test("default load path pins the model revision", () => {
   expect(EMBED_MODEL).toBe("intfloat/multilingual-e5-small");
   expect(EMBED_REVISION).toMatch(/^[0-9a-f]{40}$/);
 });
+
+test("the MiniLM model identity loads and memoizes like the default", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ort-minilm-"));
+  let calls = 0;
+  const factory = async () => {
+    calls++;
+    return async () => fakeTensor([[1, 2, 3]]);
+  };
+
+  const a = await loadEmbedder({ model: "onnx-community/all-MiniLM-L6-v2-ONNX", revision: "rev-minilm", cacheDir: dir, pipeline: factory as never });
+  const b = await loadEmbedder({ model: "onnx-community/all-MiniLM-L6-v2-ONNX", revision: "rev-minilm", cacheDir: dir, pipeline: factory as never });
+  expect(a).not.toBeNull();
+  expect(b).toBe(a); // one model per process — memoized across calls
+  expect(calls).toBe(1);
+
+  // Loading a different identity evicts (one model per process).
+  let evictedLoads = 0;
+  const other = await loadEmbedder({ model: "intfloat/multilingual-e5-small", revision: "rev-e5", cacheDir: dir, pipeline: (async () => { evictedLoads++; return async () => fakeTensor([[1]]); }) as never });
+  expect(evictedLoads).toBe(1);
+  expect(other).not.toBe(a);
+});
