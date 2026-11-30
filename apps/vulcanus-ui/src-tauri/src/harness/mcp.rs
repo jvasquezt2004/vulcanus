@@ -463,6 +463,116 @@ fn manifest(path: &Path) -> Option<Manifest> {
     }
     serde_json::from_value(value).ok()
 }
+
+/// Fixed argv for the memory server, plus the project flag the manifest declares.
+fn memory_launch_args(manifest: &Manifest, cwd: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    if let Some(fixed) = manifest.args.as_deref() {
+        args.extend(fixed.iter().cloned());
+    }
+    if let Some(project_args) = manifest.project_args.as_ref() {
+        if let Some(cwd) = cwd {
+            args.extend(project_args.clone());
+            args.push(cwd.into());
+        }
+    }
+    args
+}
+
+/// The memory server prefers the Bun port — `vulcanus-memory` on PATH (host mode), then a dev
+/// checkout via bun — and falls back to the Python `memory-mcp` server. Memory stays direct,
+/// so the launch is built here, not through the gateway.
+async fn memory_bun_launch(env: &Environment, manifest: &Manifest, host_mode: bool, cwd: Option<&str>) -> Option<Launch> {
+    let command = if host_mode { env.which_host("vulcanus-memory").await } else { env.which("vulcanus-memory").await };
+    if let Some(command) = command {
+        return Some(Launch {
+            name: manifest.id.clone(),
+            command: command.to_string_lossy().into_owned(),
+            args: memory_launch_args(manifest, cwd),
+            ..Default::default()
+        });
+    }
+    // Dev checkout: bun on PATH plus apps/memory walking up from this build.
+    let bun = if host_mode { env.which_host("bun").await } else { env.which("bun").await };
+    let bun = bun?;
+    let mut starts: Vec<PathBuf> = [
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        std::env::current_dir().ok(),
+        std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    starts.sort_by_key(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()));
+    for start in starts {
+        let Some(apps) = find_apps(&start) else { continue };
+        let memory = apps.join("memory");
+        if !memory.join("package.json").is_file() { continue; }
+        let entry = if memory.join("dist/index.js").is_file() {
+            memory.join("dist/index.js")
+        } else if memory.join("src/index.ts").is_file() {
+            memory.join("src/index.ts")
+        } else {
+            continue;
+        };
+        return Some(Launch {
+            name: manifest.id.clone(),
+            command: bun.to_string_lossy().into_owned(),
+            args: std::iter::once("run".to_string())
+                .chain(std::iter::once(entry.to_string_lossy().into_owned()))
+                .chain(memory_launch_args(manifest, cwd))
+                .collect(),
+            ..Default::default()
+        });
+    }
+    None
+}
+
+/// The Python fallback for the memory server, when the Bun port is unavailable.
+async fn python_memory_launch(env: &Environment, host_mode: bool, cwd: Option<&str>) -> Option<Launch> {
+    let mut starts: Vec<PathBuf> = [
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        std::env::current_dir().ok(),
+        std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    starts.sort_by_key(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()));
+    for start in starts {
+        let Some(apps) = find_apps(&start) else { continue };
+        let project = apps.join("memory-mcp");
+        if !project.join("pyproject.toml").is_file() { continue; }
+        let Some(uv) = (if host_mode { env.which_host("uv").await } else { env.which("uv").await }) else { continue };
+        let mut args = vec!["run".to_string()];
+        if crate::sandbox::ENFORCED && !host_mode {
+            args.push("--no-sync".to_string());
+        }
+        args.extend([
+            "--project".to_string(),
+            project.to_string_lossy().into_owned(),
+            "memory-mcp".to_string(),
+        ]);
+        if let Some(cwd) = cwd {
+            args.extend(["--project".to_string(), cwd.to_string()]);
+        }
+        return Some(Launch {
+            name: "memory".to_string(),
+            command: uv.to_string_lossy().into_owned(),
+            args,
+            ..Default::default()
+        });
+    }
+    // Last resort: the Python server on PATH, without a project directory.
+    let command = if host_mode { env.which_host("memory-mcp").await } else { env.which("memory-mcp").await };
+    command.map(|command| Launch {
+        name: "memory".to_string(),
+        command: command.to_string_lossy().into_owned(),
+        args: cwd.map(|cwd| vec!["--project".to_string(), cwd.to_string()]).unwrap_or_default(),
+        ..Default::default()
+    })
+}
+
 /// Resolve the manifest's catalog path against the project directory. Missing files are tolerated:
 /// the gateway falls back to live discovery, same as without a catalog field.
 /// The launch for the dev-checkout Bun gateway: a built dist bundle when one exists, otherwise the source entry.
@@ -658,6 +768,24 @@ pub(super) async fn discover(
                 )
             }
         };
+        // Memory prefers the Bun port — `vulcanus-memory` on PATH (host mode), then a
+        // dev checkout via bun — then the Python server as the fallback.
+        if manifest.id == "memory" {
+            match memory_bun_launch(env, &manifest, host_mode, cwd).await {
+                Some(bun_launch) => {
+                    launch = Some(bun_launch);
+                    reason = None;
+                }
+                None => match python_memory_launch(env, host_mode, cwd).await {
+                    Some(py_launch) => {
+                        launch = Some(py_launch);
+                        reason = None;
+                    }
+                    None => {}
+                },
+            }
+        }
+
         // Only sandboxed capabilities need a pre-synced .venv: the sandbox cannot write
         // to projects and runs `uv run --no-sync`. Host capabilities let uv sync normally.
         if crate::sandbox::ENFORCED && !host_mode && uv.is_some() && !project.join(".venv/bin").join(&manifest.command).is_file() {
@@ -1288,6 +1416,50 @@ mod tests {
         let paths = runtime_paths(std::iter::once(&launch_dist));
         assert!(paths.contains(&gateway));
         assert!(paths.contains(&dir.path().to_owned()));
+    }
+
+    fn memory_launch_manifest() -> Manifest {
+        Manifest {
+            kind: Kind::Mcp,
+            id: "memory".into(),
+            name: "Memory".into(),
+            description: "d".into(),
+            command: "vulcanus-memory".into(),
+            runtime: None,
+            extras: None,
+            args: None,
+            override_env: None,
+            project_args: Some(vec!["--project".into()]),
+            startup_context: Some(true),
+            catalog: None,
+        }
+    }
+
+    #[test]
+    fn memory_launch_args_appends_the_project_flag_and_cwd() {
+        let manifest = memory_launch_manifest();
+        assert_eq!(memory_launch_args(&manifest, Some("/work")), vec!["--project", "/work"]);
+        assert_eq!(memory_launch_args(&manifest, None), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn python_memory_launch_matches_the_python_manifest_contract() {
+        let env = Environment::new(PathBuf::from("/nonexistent-resources"));
+        if let Some(launch) = python_memory_launch(&env, false, Some("/work")).await {
+            assert_eq!(launch.name, "memory");
+            assert!(launch.args.contains(&"memory-mcp".to_string()));
+            assert_eq!(launch.args.last().map(String::as_str), Some("/work"));
+        }
+    }
+
+    #[tokio::test]
+    async fn bun_memory_launch_prefers_path_then_dev_checkout() {
+        let env = Environment::new(PathBuf::from("/nonexistent-resources"));
+        let manifest = memory_launch_manifest();
+        if let Some(launch) = memory_bun_launch(&env, &manifest, false, Some("/work")).await {
+            assert_eq!(launch.name, "memory");
+            assert_eq!(launch.args.last().map(String::as_str), Some("/work"));
+        }
     }
 
     #[test]
