@@ -343,3 +343,41 @@ describe("disk catalog cache", () => {
     expect(await hasFile(marker)).toBe(false);
   }, 60_000);
 });
+
+describe("the toolkit static catalog route", () => {
+  test("an envelope snapshot boots without spawning and routes through the call_tool wrapper", async () => {
+    const catalogPath = join(dir, "catalog.json");
+    await writeFile(
+      catalogPath,
+      JSON.stringify({
+        version: 1,
+        usesCatalog: true,
+        tools: [
+          {
+            name: "fixture__ping",
+            description: "Ping back a pong (toolkit-style inner server)",
+            inputSchema: { type: "object", properties: {}, required: [] },
+          },
+        ],
+      }),
+    );
+    const marker = join(dir, "marker.txt");
+    const config = await writeConfig("cfg8.json", {
+      command: process.execPath,
+      args: ["run", toolkitFixture],
+      catalog: catalogPath,
+      env: { FIXTURE_MARKER: marker },
+    });
+
+    const client = await connectGateway(config);
+    await client.listTools();
+    expect(await hasFile(marker)).toBe(false);
+
+    const result = await client.callTool({
+      name: "call_tool",
+      arguments: { name: "fixture__fixture__ping", arguments: {} },
+    });
+    expect(await hasFile(marker)).toBe(true);
+    expect(await firstText(result)).toBe("pong");
+  });
+});

@@ -102,3 +102,25 @@ def test_a_server_runs_a_command_instead_of_serving(capsys):
     with pytest.raises(SystemExit) as stop:
         run_server("kit", [Scale()], ["scale_values", "--values", "4"])
     assert stop.value.code == 0 and json.loads(capsys.readouterr().out)["values"] == [8]
+
+
+def test_catalog_emits_the_static_document(capsys):
+    code, out, _ = run(capsys, "catalog")
+    assert code == 0
+    document = json.loads(out)
+    assert document["version"] == 1 and document["usesCatalog"] is True
+    assert [tool["name"] for tool in document["tools"]] == ["kit__scale_values"]
+    assert document["tools"][0]["inputSchema"]["required"] == ["values"]
+
+
+def test_catalog_writes_a_file(tmp_path):
+    target = tmp_path / "catalog.json"
+    code = run_cli("kit", [Scale()], ["catalog", "--file", str(target)])
+    assert code == 0
+    document = json.loads(target.read_text())
+    assert document["tools"][0]["name"] == "kit__scale_values"
+
+
+def test_catalog_rejects_unknown_arguments(capsys):
+    code, _, err = run(capsys, "catalog", "--bogus")
+    assert code == 2 and "unknown argument '--bogus'" in err
