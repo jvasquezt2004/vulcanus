@@ -100,7 +100,8 @@ Bun/TS MCP server.
 
 - Port `test_gateway_integration.py` (search/call in proxy+dynamic modes, modern/legacy, window eviction, subscription refresh, nested gateway) and `test_search.py` to `bun test`
 - Lazy-spawn invariant as an automated test; plus a documented manual step: Claude Code turn with `apps/mcp` enabled → **no Python spawn until `call_tool` hits `vulcanus__*`**
-- Bundle size <1 MB (`bun build`), startup <25 ms, idle RSS <30 MB (measured, recorded in the migration doc)
+- Bundle size <1 MB (`bun build`), startup <25 ms, idle RSS <30 MB (measured, recorded in the migration doc).
+- Measured: bundle **0.79 MB** raw / 218 KB gzip (`--external vulcanus-ort --minify`); startup ~30 ms cold (bun spawn floor ~12 ms + ~18 ms gateway logic — target <25 ms not met); idle RSS ~47.6 MB (target <30 MB not met).
 - Python fallback preserved: all existing Python suites (`mcp-toolkit`, `apps/mcp`, `apps/media-mcp`, `apps/memory-mcp`, `apps/charts-mcp`) and desktop tests (`cargo test`, `swift test`) pass with the new preference order
 - Update `docs/architecture-migration.md`: mark Phase 1 done with actual measurements; fix the Phase 0 notes (failure count, venv size) while there
 
@@ -123,4 +124,4 @@ Warm sessions across turns (Phase 4), `memory` port (Phase 2), charts (Phase 3),
 - [x] Step 4: `vulcanus-ort` lazy embeddings + fusion (BM25-degradation tested)
 - [x] Step 5: `catalog` subcommand + committed `apps/mcp/catalog.json` + `apps/media-mcp/catalog.json` + freshness tests green
 - [x] Step 6: desktop wiring (Tauri + macOS) + route-preference tests green; Python fallback intact
-- [ ] Step 7: benchmarks recorded; `docs/architecture-migration.md` updated; CLAUDE.md files/reference in sync if needed
+- [x] Step 7: benchmarks recorded; `docs/architecture-migration.md` updated; CLAUDE.md files/reference in sync if needed

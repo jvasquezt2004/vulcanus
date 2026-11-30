@@ -42,7 +42,7 @@ name = "ml-mcp"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
-    "mcp-toolkit",
+    "mcp-toolkit[mcp]",
     "pydantic>=2.14.2",
 ]
 
@@ -149,7 +149,27 @@ Add `apps/ml-mcp/vulcanus-mcp.json`:
 
 The desktop discovers these manifests under `apps/*` without a server-specific integration. The ID must be unique and stable: it is used for the saved on/off preference and the downstream gateway namespace, not an individual outer harness server key (except direct `memory`). The name and description appear in **Capabilities**. New capabilities are enabled by default. The switch affects the next agent turn, not a turn already running.
 
-The desktop connects enabled, available non-memory servers behind one internal `mcp-gateway --mode proxy`. The model searches with the request using `search_tools`, receives relevant schemas, then invokes `call_tool`. Servers still start to discover their catalogs; this does not automatically preselect servers from each prompt or defer their startup. Disabled capabilities are excluded. Enabled ID `memory` stays direct with its seven tools, instructions, `memory_protocol` prompt and existing startup context. Codex restarts only when logical capability configuration changes, not on every turn or temporary config filename change. Generated private gateway configs live outside the workspace.
+The desktop connects enabled, available non-memory servers behind one internal gateway (`vulcanus-gateway`, preferring a built/bundled or checkout-discovered one → the Python `mcp-gateway` as the fallback). The model searches with the request using `search_tools`, receives relevant schemas, then invokes `call_tool`. Disabled capabilities are excluded. Enabled ID `memory` stays direct with its seven tools, instructions, `memory_protocol` prompt and existing startup context. Codex restarts only when logical capability configuration changes, not on every turn or temporary config filename change. Generated private gateway configs live outside the workspace.
+
+With the Bun gateway, servers whose manifest declares a static `catalog` boot without a Python spawn: the gateway reads the file and lazy-spawns the server only when `call_tool` targets it. Add it to a manifest:
+
+```json
+{
+  "id": "ml",
+  "name": "Data analysis",
+  "description": "Summarize and analyze datasets.",
+  "command": "ml-mcp",
+  "catalog": "catalog.json"
+}
+```
+
+The `catalog` path is resolved against the project directory (or absolute). Generate the file from the server — the toolkit emits the same document the `mcp-toolkit://catalog` resource serves — and commit it next to `vulcanus-mcp.json`:
+
+```sh
+uv run --project apps/ml-mcp ml-mcp catalog --file catalog.json
+```
+
+The path must match the manifest's `catalog` field, and the file's envelope must be `{"version": 1, "usesCatalog": true, "tools": [...]}` (toolkit servers). If the file is missing or unusable, the gateway logs a fallback and discovers the catalog live — behavior is unchanged.
 
 During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. It resolves the shared gateway with `uv run --project <repo>/packages/mcp-toolkit mcp-gateway` in a checkout; `uv sync --project packages/mcp-toolkit` prepares that project. Desktop builds include the manifests present at build time and, on supported Linux architectures, checksum-pinned uv—not server executables or their dependencies. Install each server separately for a packaged app, and run `uv tool install ./packages/mcp-toolkit` from the repository root to put `mcp-gateway` on the login `PATH`. Installing the toolkit only through another server's `--with` dependency does not guarantee its console scripts are linked.
 

@@ -12,7 +12,7 @@
     "./main": "./src/main.ts"
   },
   "scripts": {
-    "build": "bun build src/main.ts --outfile dist/index.js --target bun",
+    "build": "bun build src/main.ts --outfile dist/index.js --target bun --external vulcanus-ort --minify",
     "test": "bun test"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 # Modular Capabilities Architecture & Migration Plan (Bun + Python)
 
-Status: Proposed architecture and migration roadmap (not yet implemented).
+Status: Phase 0 done (Python diet); Phase 1 done (Bun gateway). Phases 2–5 planned.
 
 Goal: keep Vulcanus fast, small on disk, low-RAM, and truly modular as new capabilities (charts, algorithms, math, optimization, classical machine learning, and beyond) are added—using **TypeScript on Bun** for MCP infrastructure, charts, and stateless CLIs, while keeping **Python (`uv`)** as opt-in capabilities for local ONNX/LiteRT/MLX models (`apps/mcp`, `apps/media-mcp`) and scientific/tabular ML (`math`, `ml`).
 
@@ -237,25 +237,35 @@ Applies to both `apps/vulcanus-ui/src-tauri/src/host.rs` (Linux/Windows) and `ap
 Each phase is shippable and independently verifiable; nothing breaks mid-migration.
 
 ### Phase 0 — Immediate Python diet & quick wins (1–2 days)
+- **Status: done** (this checkout).
 - **Scope:**
   - Replace `bm25>=0.3.16` in `packages/mcp-toolkit/pyproject.toml` and `packages/mcp-toolkit/src/mcp_toolkit/search.py` with pure-Python BM25.
   - Move `fastembed` and `mcp` into optional extras in `packages/mcp-toolkit/pyproject.toml`; update `apps/mcp/pyproject.toml`, `apps/media-mcp/pyproject.toml`, and `apps/charts-mcp/pyproject.toml` accordingly.
-  - Defer heavy scientific imports (`pandas`, `plotly`, `matplotlib`, `scipy`, `statsmodels`) inside `Tool.run()` in `apps/charts-mcp` so `charts list` / `--help` become fast immediately while the Bun replacement is built.
+  - Defer heavy imports (`pandas`, `plotly`, `matplotlib`, `scipy`, `statsmodels`) in `apps/charts-mcp` so `charts list` / `--help` become fast immediately while the Bun replacement is built.
   - Parallelize downstream connections (`asyncio.gather`) in `packages/mcp-toolkit/src/mcp_toolkit/main.py` and add idle model unloading in `apps/mcp`.
 - **Verification:**
-  - `pytest` passes across `packages/mcp-toolkit`, `apps/mcp`, `apps/media-mcp`, `apps/memory-mcp`, `apps/charts-mcp`.
-  - Measure `.venv` sizes (`apps/mcp` drops ~150 MB; `apps/charts-mcp` drops ~250 MB) and `charts list` startup (<200 ms).
+  - `pytest` passes across `packages/mcp-toolkit` (33), `apps/mcp` (252; 9 pre-existing failures — a `faces_detect` example, a `docs/models/eye.md` example, 3 moderator references, 2 swimwear fixtures and 2 image-tool fixtures, all reproduced on the clean checkout), `apps/media-mcp` (47), `apps/memory-mcp` (93), `apps/charts-mcp` (53).
+  - Measured `.venv` sizes: `packages/mcp-toolkit` 341 MB → 18 MB (base) / 182 MB (dev); `apps/mcp` 826 MB → 236 MB (dev, no `mlx` extra); `apps/charts-mcp` 617 MB → 374 MB; `apps/media-mcp` 435 MB (unchanged runtime weight; only the `mcp-toolkit` overhead dropped); `apps/memory-mcp` 229 MB.
+  - `charts list` startup: ~2.05 s → ~0.23 s (`charts --help` ~0.23 s; `charts <tool> --help` imports the real tool, ~0.55 s).
+- **Notes:**
+  - The pure-Python BM25 (`packages/mcp-toolkit/src/mcp_toolkit/search.py`) is dependency-free; `fastembed` and `numpy` are imported lazily only when embeddings are enabled. A server passed `--no-embeddings` (or offline) degrades to BM25-only with no hard dependency.
+  - `packages/mcp-toolkit` now ships `Tool`, `run_cli` and `report_progress` with `pydantic` alone; `run_server` and everything behind it need the `[mcp]` extra, and the standalone `mcp-gateway` needs `[mcp,gateway]`. The dev extra in `mcp-toolkit`'s own `pyproject.toml` installs everything so its tests exercise the full path.
+  - `apps/charts-mcp` builds its tools lazily (`charts_mcp/lazy.py`) so `charts list` / `charts --help` read names and descriptions from source without importing pandas/plotly/scipy/statsmodels; the real tool module is imported on the first access to its args schema or on the first call.
+  - Idle model eviction: `Tool` drops its loaded models after `VULCANUS_IDLE_UNLOAD_SECONDS` of inactivity (default 600, `0` disables); the `apps/mcp` tools clear their shared module-level caches (`voz`, `eye`, `gist`, toxic models) and set their model attributes to `None` in `teardown()`.
 
 ### Phase 1 — Bun workspace foundation + `vulcanus-gateway`
+- **Status: done** (this checkout).
 - **Scope:**
   - Create `packages/vulcanus-kit`, `packages/vulcanus-ort`, and `apps/gateway`.
   - Implement static/cached `catalog.json` loading, lazy downstream server spawn on first `call_tool`, parallel fallback for uncached third-party MCPs, pure-TS BM25 + optional lazy ONNX embeddings, and MCP `2026-07-28` proxy protocol.
   - Add `catalog` subcommand to `apps/mcp` and `apps/media-mcp`, and generate static `catalog.json` files.
   - Wire desktop discovery (`apps/vulcanus-ui/src-tauri/src/harness/mcp.rs` and `apps/vulcanus-macos/.../Capabilities.swift`) to prefer `vulcanus-gateway` when present (fallback to `uv run mcp-gateway` during transition).
-- **Verification:**
-  - Port gateway integration tests from `packages/mcp-toolkit/tests/test_gateway_integration.py` and `test_search.py`.
-  - Verify starting a Claude Code turn with `apps/mcp` enabled does **not** spawn Python until `call_tool` invokes a `vulcanus__*` tool.
-  - Verify `vulcanus-gateway` bundle size (<1 MB), startup (<25 ms), and idle RSS (<30 MB).
+- **Verification — all green:**
+  - Bun suites: `packages/vulcanus-kit` (34), `packages/vulcanus-ort` (8), `apps/gateway` (16 incl. lazy-spawn invariant, nested-gateway parity, catalog resource, subscriptions, static-catalog boot, desktop-wired catalog config handoff).
+  - Python suites: `mcp-toolkit` (33), `apps/mcp` (252 + 9 pre-existing), `apps/media-mcp` (47).
+  - Desktop suites: `cargo test` (Rust, incl. catalog resolution / config writing / bun-gateway runtime paths) and `swift test` (macOS, incl. the same + fingerprint insensitivity to catalog changes).
+  - Measured (macOS arm64, Bun 1.4.5): `bun build` bundle **0.79 MB** (218 KB gzipped; zero-dependency — `vulcanus-ort` external); cold startup **~30 ms** (bun spawn floor ~12 ms + ~18 ms gateway logic; target <25 ms — not met, bundle kept honest, the Python gateway is unchanged); idle RSS **~47.6 MB** with `--no-embeddings` (target <30 MB — not met).
+  - Lazy-spawn invariant automated: static catalog → zero downstream spawns after `tools/list`; one spawn per target server on first `call_tool`.
 
 ### Phase 2 — `vulcanus-memory` + bundled `bun` runtime
 - **Scope:**
