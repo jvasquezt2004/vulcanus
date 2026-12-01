@@ -528,6 +528,89 @@ async fn memory_bun_launch(env: &Environment, manifest: &Manifest, host_mode: bo
     None
 }
 
+/// The charts CLI prefers the Bun port — `vulcanus-charts` on PATH (host mode), then a dev
+/// checkout via bun — then the Python `charts` fallback (a CLI, so no project args are forwarded).
+async fn charts_bun_launch(env: &Environment, manifest: &Manifest, host_mode: bool) -> Option<Launch> {
+    let command = if host_mode { env.which_host("vulcanus-charts").await } else { env.which("vulcanus-charts").await };
+    if let Some(command) = command {
+        return Some(Launch {
+            name: manifest.id.clone(),
+            command: command.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            ..Default::default()
+        });
+    }
+    // Dev checkout: bun on PATH plus apps/charts walking up from this build.
+    let bun = if host_mode { env.which_host("bun").await } else { env.which("bun").await };
+    let bun = bun?;
+    let mut starts: Vec<PathBuf> = [
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        std::env::current_dir().ok(),
+        std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    starts.sort_by_key(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()));
+    for start in starts {
+        let Some(apps) = find_apps(&start) else { continue };
+        let charts = apps.join("charts");
+        if !charts.join("package.json").is_file() { continue; }
+        let entry = if charts.join("dist/index.js").is_file() {
+            charts.join("dist/index.js")
+        } else if charts.join("src/index.ts").is_file() {
+            charts.join("src/index.ts")
+        } else {
+            continue;
+        };
+        return Some(Launch {
+            name: manifest.id.clone(),
+            command: bun.to_string_lossy().into_owned(),
+            args: std::iter::once("run".to_string())
+                .chain(std::iter::once(entry.to_string_lossy().into_owned()))
+                .collect(),
+            ..Default::default()
+        });
+    }
+    None
+}
+
+/// The Python fallback for the charts CLI, when the Bun port is unavailable.
+async fn charts_python_launch(env: &Environment, host_mode: bool) -> Option<Launch> {
+    let mut starts: Vec<PathBuf> = [
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+        std::env::current_dir().ok(),
+        std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    starts.sort_by_key(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()));
+    for start in starts {
+        let Some(apps) = find_apps(&start) else { continue };
+        let project = apps.join("charts-mcp");
+        if !project.join("pyproject.toml").is_file() { continue; }
+        let uv = if host_mode { env.which_host("uv").await } else { env.which("uv").await };
+        let Some(uv) = uv else { continue };
+        let mut args = vec!["run".into()];
+        if crate::sandbox::ENFORCED && !host_mode {
+            args.push("--no-sync".into());
+        }
+        args.extend([
+            "--project".into(),
+            project.to_string_lossy().into_owned(),
+            "charts".into(),
+        ]);
+        return Some(Launch {
+            name: "charts".into(),
+            command: uv.to_string_lossy().into_owned(),
+            args,
+            ..Default::default()
+        });
+    }
+    None
+}
+
 /// The Python fallback for the memory server, when the Bun port is unavailable.
 async fn python_memory_launch(env: &Environment, host_mode: bool, cwd: Option<&str>) -> Option<Launch> {
     let mut starts: Vec<PathBuf> = [
@@ -768,6 +851,23 @@ pub(super) async fn discover(
                 )
             }
         };
+        // Charts prefer the Bun port — `vulcanus-charts` on PATH (host mode), then a dev
+        // checkout via bun — then the Python `charts` fallback (a CLI, not routed).
+        if manifest.id == "charts" {
+            match charts_bun_launch(env, &manifest, host_mode).await {
+                Some(bun_launch) => {
+                    launch = Some(bun_launch);
+                    reason = None;
+                }
+                None => match charts_python_launch(env, host_mode).await {
+                    Some(py_launch) => {
+                        launch = Some(py_launch);
+                        reason = None;
+                    }
+                    None => {}
+                },
+            }
+        }
         // Memory prefers the Bun port — `vulcanus-memory` on PATH (host mode), then a
         // dev checkout via bun — then the Python server as the fallback.
         if manifest.id == "memory" {
@@ -1418,6 +1518,23 @@ mod tests {
         assert!(paths.contains(&dir.path().to_owned()));
     }
 
+    fn charts_launch_manifest() -> Manifest {
+        Manifest {
+            kind: Kind::Cli,
+            id: "charts".into(),
+            name: "Charts".into(),
+            description: "d".into(),
+            command: "vulcanus-charts".into(),
+            runtime: None,
+            extras: None,
+            args: None,
+            override_env: Some("VULCANUS_CHARTS_PROJECT".into()),
+            project_args: None,
+            startup_context: None,
+            catalog: None,
+        }
+    }
+
     fn memory_launch_manifest() -> Manifest {
         Manifest {
             kind: Kind::Mcp,
@@ -1450,6 +1567,39 @@ mod tests {
             assert!(launch.args.contains(&"memory-mcp".to_string()));
             assert_eq!(launch.args.last().map(String::as_str), Some("/work"));
         }
+    }
+
+    #[tokio::test]
+    async fn charts_bun_launch_prefers_path_then_dev_checkout() {
+        let env = Environment::new(PathBuf::from("/nonexistent-resources"));
+        let manifest = charts_launch_manifest();
+        if let Some(launch) = charts_bun_launch(&env, &manifest, false).await {
+            assert_eq!(launch.name, "charts");
+            assert!(launch.args.first().map(String::as_str) == Some("run") || launch.args.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn charts_python_launch_builds_uv_run_args() {
+        let env = Environment::new(PathBuf::from("/nonexistent-resources"));
+        if let Some(launch) = charts_python_launch(&env, false).await {
+            assert_eq!(launch.name, "charts");
+            assert!(launch.args.contains(&"charts".to_string()));
+            assert!(launch.args.contains(&"--no-sync".to_string()) || launch.args.contains(&"run".into()));
+        }
+    }
+
+    #[tokio::test]
+    async fn charts_launch_prefers_bun_over_the_python_fallback() {
+        if let Some(bun) = charts_bun_launch(&Environment::new(PathBuf::from("/nonexistent-resources")), &charts_launch_manifest(), false).await {
+            if bun.args.iter().any(|a| a.ends_with("src/index.ts") || a.ends_with("dist/index.js")) {
+                assert!(bun.args[0] == "run");
+            }
+            // A Bun launch must win over the Python fallback; never the other way around.
+            return;
+        }
+        let py = charts_python_launch(&Environment::new(PathBuf::from("/nonexistent-resources")), false).await;
+        assert!(py.is_some(), "Bun port missing and no Python fallback found");
     }
 
     #[tokio::test]

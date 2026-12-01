@@ -260,6 +260,72 @@ import Testing
         try? FileManager.default.removeItem(at: dir)
     }
 
+    @Test func chartsBunLaunchResolvesCheckoutEntryPreferringDist() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-charts-test-\(UUID().uuidString)")
+        let charts = dir.appending(path: "apps/charts", directoryHint: .isDirectory)
+        let src = charts.appending(path: "src", directoryHint: .isDirectory)
+        let bin = dir.appending(path: "bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: charts.appending(path: "package.json"))
+        try Data("".utf8).write(to: src.appending(path: "index.ts"))
+        let bun = bin.appending(path: "bun")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: bun)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bun.path)
+
+        let env = ShellEnvironment(resources: nil, path: bin.path)
+        let paths = AppPaths(data: FileManager.default.temporaryDirectory,
+                            resources: URL(filePath: "/nonexistent-resources"),
+                            checkout: dir)
+        let caps = Capabilities(environment: env, paths: paths, enforced: false)
+        let manifest = CapabilityManifest(json: ["id": .string("charts"), "name": .string("Charts"), "description": "", "command": .string("vulcanus-charts")])!
+
+        let srcLaunch = await caps.chartsBunLaunch(manifest, hostMode: false)
+        #expect(srcLaunch?.args[0] == "run")
+        #expect(srcLaunch?.args[1].hasSuffix("src/index.ts") == true)
+
+        // Dist wins over src when both exist.
+        try FileManager.default.createDirectory(at: charts.appending(path: "dist", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        try Data("".utf8).write(to: charts.appending(path: "dist/index.js"))
+        let distLaunch = await caps.chartsBunLaunch(manifest, hostMode: false)
+        #expect(distLaunch?.args[1].hasSuffix("dist/index.js") == true)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func chartsBunLaunchPrefersPathWhenAvailable() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-charts-test-\(UUID().uuidString)")
+        let bin = dir.appending(path: "bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let cli = bin.appending(path: "vulcanus-charts")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: cli)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+
+        let env = ShellEnvironment(resources: nil, path: bin.path)
+        let paths = AppPaths(data: FileManager.default.temporaryDirectory,
+                            resources: URL(filePath: "/nonexistent-resources"),
+                            checkout: dir)
+        let caps = Capabilities(environment: env, paths: paths, enforced: false)
+        let manifest = CapabilityManifest(json: ["id": .string("charts"), "name": .string("Charts"), "description": "", "command": .string("vulcanus-charts")])!
+        let launch = await caps.chartsBunLaunch(manifest, hostMode: false)
+        #expect(launch?.command == cli.path)
+        #expect(launch?.args.isEmpty == true)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func runtimePathsForChartsBunLaunchGrantsTheProjectAndRoot() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-charts-test-\(UUID().uuidString)")
+        let charts = dir.appending(path: "apps/charts", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: charts.appending(path: "src", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: charts.appending(path: "package.json"))
+        try Data("".utf8).write(to: charts.appending(path: "src/index.ts"))
+        let launch = Launch(name: "charts", command: "/usr/local/bin/bun", args: ["run", charts.appending(path: "src/index.ts").path])
+        let paths = Capabilities.runtimePaths([launch])
+        #expect(paths.contains("/usr/local/bin/bun"))
+        #expect(paths.contains(charts.path))
+        #expect(paths.contains(dir.path))
+        try? FileManager.default.removeItem(at: dir)
+    }
+
     @Test func runtimePathsForThePythonProjectKeepsUvArgs() throws {
         let launch = Launch(name: "vulcanus-router", command: "/usr/local/bin/uv", args: ["run", "--project", "/tmp/fake-project", "mcp-gateway"])
         let paths = Capabilities.runtimePaths([launch])

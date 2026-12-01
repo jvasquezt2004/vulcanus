@@ -397,6 +397,16 @@ public struct Capabilities: Sendable {
                 launch = nil
                 reason = "Prepare this \(manifest.kind == .cli ? "CLI" : "server") first: uv sync --project \(project.path)"
             }
+            // Charts prefer the Bun port — PATH, then a dev checkout via bun — then Python.
+            if manifest.id == "charts" {
+                if let bunLaunch = await chartsBunLaunch(manifest, hostMode: hostMode) {
+                    launch = bunLaunch
+                    reason = nil
+                } else if let pythonLaunch = await chartsPythonLaunch(hostMode: hostMode) {
+                    launch = pythonLaunch
+                    reason = nil
+                }
+            }
             // Memory prefers the Bun port — PATH, then a dev checkout via bun — then Python.
             if manifest.id == "memory" {
                 if let bunLaunch = await memoryBunLaunch(manifest, hostMode: hostMode, cwd: cwd) {
@@ -421,6 +431,43 @@ public struct Capabilities: Sendable {
         return servers
     }
 
+
+    /// The charts CLI prefers the Bun port — `vulcanus-charts` on PATH (host mode), then a
+    /// dev checkout via bun. The CLI takes no fixed argv beyond `run` + the entry point.
+    func chartsBunLaunch(_ manifest: CapabilityManifest, hostMode: Bool) async -> Launch? {
+        let command = hostMode ? await environment.whichHost("vulcanus-charts") : await environment.which("vulcanus-charts")
+        if let command {
+            return Launch(name: manifest.id, command: command.path, args: [])
+        }
+        // Dev checkout: bun on PATH plus apps/charts walking up from this build.
+        guard let bun = hostMode ? await environment.whichHost("bun") : await environment.which("bun") else { return nil }
+        for apps in appsRoots {
+            let charts = apps.appending(path: "charts", directoryHint: .isDirectory)
+            guard FileManager.default.fileExists(atPath: charts.appending(path: "package.json").path) else { continue }
+            let dist = charts.appending(path: "dist/index.js")
+            let src = charts.appending(path: "src/index.ts")
+            let entry: URL
+            if FileManager.default.fileExists(atPath: dist.path) { entry = dist } else if FileManager.default.fileExists(atPath: src.path) { entry = src } else { continue }
+            return Launch(name: manifest.id, command: bun.path, args: ["run", entry.path])
+        }
+        return nil
+    }
+
+    /// The Python fallback for the charts CLI, when the Bun port is unavailable.
+    func chartsPythonLaunch(hostMode: Bool) async -> Launch? {
+        for apps in appsRoots {
+            let project = apps.appending(path: "charts-mcp", directoryHint: .isDirectory)
+            guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
+            guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
+            var args = ["run"]
+            if enforced && !hostMode { args.append("--no-sync") }
+            args += ["--project", project.path, "charts"]
+            return Launch(name: "charts", command: uv.path, args: args)
+        }
+        let command = hostMode ? await environment.whichHost("charts") : await environment.which("charts")
+        guard let command else { return nil }
+        return Launch(name: "charts", command: command.path, args: [])
+    }
 
     /// Fixed argv for the memory server, plus the project flag the manifest declares.
     func memoryLaunchArgs(_ manifest: CapabilityManifest, cwd: String?) -> [String] {
