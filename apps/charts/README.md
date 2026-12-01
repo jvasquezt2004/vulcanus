@@ -62,3 +62,18 @@ bunx tsc --noEmit
 ```
 
 The parity suite (`tests/parity.test.ts`) spawns the Python charts CLI via `uv` for scatter/bar/histogram and asserts the same tool names, output contract and latency profile (it skips gracefully if the Python port is not runnable).
+
+## Manual board-preview verification
+
+The parity suite proves the CLI contract; the board preview is visual. On a machine with a running desktop (Tauri app on macOS/Windows/Linux, or the SwiftUI app on macOS):
+
+1. `bun install` in `apps/charts` (dev checkout) — discover via `<repo>/apps/charts` (desktop finds it through the dev-checkout path; no PATH install needed).
+2. In a chat, ask for a bar chart from a CSV (e.g. `charts generate_bar_plot --dataset data.csv --out chart --title "Monthly revenue"`).
+3. Confirm:
+   - the output file is listed on the board;
+   - the interactive HTML loads inside the sandboxed web view (`connect-src 'none'`, inline scripts allowed) — tooltips, axes and legends render;
+   - with `--png`, the optional PNG renders alongside as a picture card;
+   - the HTML file opens dark/transparent backgrounds if the user requests (`backgroundColor`).
+4. For the Python fallback: set `VULCANUS_CHARTS_PROJECT` to a checked-out `apps/charts-mcp` (or install `uv`), restart the desktop, repeat both steps.
+
+Automated evidence is in `tests/self-containment.test.ts` (no external `src`/`href` references in the HTML) and `tests/tools.test.ts` (HTML + PNG produced, PNG byte-valid). Run both with `bun test`.
