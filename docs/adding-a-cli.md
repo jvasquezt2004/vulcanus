@@ -2,7 +2,7 @@
 
 Use a CLI for independent file operations, batch processing, or a library environment the agent can script. Use MCP when a running process needs to retain a live session, loaded models, or shared results. A skill explains when and how to use either interface.
 
-The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run **on the host** through the app's supervisor and a stdio bridge from the sandboxed harness; they need no MCP server or search index. Only register commands you trust. A manifest can set `"runtime": "sandbox"` to keep a dependency-free CLI inside the sandbox instead. The charts project is a complete example: [manifest](../apps/charts-mcp/vulcanus-capability.json), [entry point](../apps/charts-mcp/src/charts_mcp/main.py), and [skill](../skills/chart-selection/SKILL.md).
+The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run **on the host** through the app's supervisor and a stdio bridge from the sandboxed harness; they need no MCP server or search index. Only register commands you trust. A manifest can set `"runtime": "sandbox"` to keep a dependency-free CLI inside the sandbox instead. The charts project is a complete example: [manifest](../apps/charts/vulcanus-capability.json) (the Bun port — the desktop prefers it), [entry point](../apps/charts/src/index.ts), [the Python fallback](../apps/charts-mcp/vulcanus-capability.json) (used when the Bun port is unavailable), and [skill](../skills/chart-selection/SKILL.md).
 
 ## 1. Build a command
 
@@ -45,7 +45,7 @@ In `apps/stats-cli/pyproject.toml`:
 name = "stats-cli"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = ["mcp-toolkit", "pydantic>=2"]
+dependencies = ["mcp-toolkit", "pydantic>=2"]  # base only: pydantic; the CLI needs no mcp extra
 
 [project.scripts]
 stats = "stats_cli.main:main"
@@ -109,11 +109,11 @@ On macOS and Linux the CLI runs on the host, so it sees your real dependencies, 
 
 ## 4. Validate before removing an MCP interface
 
-For charts, first run `uv sync --project apps/charts-mcp`, then start or rebuild the desktop and refresh capabilities. **Chart generation** should say **CLI**. In a separate working folder, try:
+For charts, make sure the Bun port is available (`bun install` in `apps/charts`, or the desktop's PATH-installed `vulcanus-charts`) — or fall back to the Python charts-mcp project (`uv sync --project apps/charts-mcp`) — then start or rebuild the desktop and refresh capabilities. **Chart generation** should say **CLI**. In a separate working folder, try:
 
 - A bar chart from CSV, then a second chart in the same chat.
 - A chart with `--png` and several charts in one batch.
-- A custom subplot through `charts run script.py` with `include_plotlyjs=True` so the board needs no external scripts.
+- A custom chart through `charts render --spec <spec.vl.json>` (local `data.url` files inlined; remote URLs rejected) — or, in the Python fallback, a custom subplot through `charts run script.py` with `include_plotlyjs=True` so the board needs no external scripts.
 - Disable and re-enable the capability, then repeat in Claude Code, Codex and OpenCode.
 
 Verify generated files, board rendering, and that charts use shell calls rather than `search_tools`. Keep the chart MCP entry point until these app-level checks pass. Model and memory MCP servers serve separate purposes.

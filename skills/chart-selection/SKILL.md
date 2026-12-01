@@ -17,9 +17,11 @@ charts generate_bar_plot --dataset sales.csv --out output/sales --x month --y re
 
 Commands read CSV files and return one JSON result on stdout with the interactive HTML path. Errors and progress go to stderr; exit codes are 0 for success, 1 for execution failure and 2 for invalid arguments. Add `--png` when you need to inspect an image or the user wants one. Check that the output files exist in the working folder; the desktop renders self-contained HTML on its board. Batch independent charts in a shell loop.
 
-For charts the commands cannot express (facets, multiple panels, a second y axis), write a Python script in the working folder and run `charts run script.py [arguments]`. This environment includes Plotly, pandas, scipy, statsmodels and matplotlib. Save self-contained HTML with `fig.write_html(path, include_plotlyjs=True)`; the board blocks network requests and external scripts. If the CLI is unavailable or disabled, report that and use an available alternative when appropriate.
+For charts the commands cannot express (facets, multiple panels, a second y axis), write a Vega-Lite spec (JSON) in the working folder and run `charts render --spec <spec.json>`. Local `data.url` files are inlined automatically; remote/external URLs are rejected. If the Python fallback (`apps/charts-mcp`) is the active CLI, use `charts run script.py [arguments]` instead: this environment includes Plotly, pandas, scipy, statsmodels and matplotlib — save self-contained HTML with `fig.write_html(path, include_plotlyjs=True)`; the board blocks network requests and external scripts. If the CLI is unavailable or disabled, report that and use an available alternative when appropriate.
 
 Label axes, units, groups, aggregation and any normalization. Identify missing values, sampling limitations, transformations, and uncertainty when relevant. Use accessible colors and avoid implying causation from association. Explain consequential choices such as bins, smoothing or aggregation. Preserve the user's data; avoid inventing observations or error intervals.
+
+**Port notes (`vulcanus-charts`, the Bun port):** 3D scatter/bubble (`z`) is not rendered and is rejected with a fallback message pointing at the Python `charts` CLI. The distplot's KDE/LOWESS curve is approximated with a normal curve (fallback: KDE/LOWESS via the Python CLI). Trendline is linear ('ols') only. Ternary plots use barycentric projection (approximate). If a request needs any of these, say so and use the Python fallback instead.
 
 ## Chart catalog
 

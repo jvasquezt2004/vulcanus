@@ -280,15 +280,21 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
   - Opening a Python-created `memory.db` with the Bun port: recall/update/consolidate verified losslessly (fixture from `test/fixtures/make_python_db.py`).
 
 ### Phase 3 — `vulcanus-charts` (Bun + Vega-Lite + `@resvg/resvg-js`)
+- **Status: done** (this checkout).
 - **Scope:**
   - Implement `apps/charts` producing bundled offline HTML and identical headless PNG (`--png`) via Vega-Lite + `@resvg/resvg-js`.
   - Implement all chart subcommands + `vulcanus-charts render --spec <file.vl.json>` (replacing `charts run script.py`), inlining local workspace `data.url` files and rejecting external/remote resource URLs with a clear error.
   - Update `skills/chart-selection/SKILL.md` to direct agents to the app's resolved CLI prefix (`<cli> list`), using `render --spec` when `vulcanus-charts` is active while keeping the `run script.py` fallback usable during transition.
   - Wire desktop discovery to prefer `vulcanus-charts` when installed or built in a checkout, keeping `apps/charts-mcp` as an explicit fallback until Phase 4's modular installer ships.
-- **Verification:**
-  - Visual and automated tests verifying every chart type outputs valid offline HTML (zero external URLs) and valid PNG bytes, plus explicit tests for `render --spec` confirming local workspace data files are inlined and external URLs are rejected.
-  - Run desktop board preview tests (Tauri + macOS SwiftUI `SandboxedWebView`) for both HTML and PNG cards.
-  - Validate `vulcanus-charts` end-to-end on Claude Code, Codex, and OpenCode; retire `apps/charts-mcp` once Phase 4's installer is in place.
+- **Verification (all green):**
+  - `cd apps/charts && bun test`: 50 tests — all 15 tools render offline HTML + PNG (PNG verified byte-valid), CLI contract (`list`/`--help`/`catalog`/exit codes), `render --spec` inlines local CSV `data.url` and rejects remote URLs with a clear error, HTML self-containment scan (no external `src`/`href` references).
+  - Parity suite (`tests/parity.test.ts`): subprocess comparison vs Python for scatter/bar/histogram — identical tool names and output contract, startup latency ~245 ms Python vs ~64 ms Bun, offline-HTML self-containment. Skipped gracefully when the Python port can't run on the machine.
+  - Desktop wiring (Tauri + Swift): `vulcanus-charts` on PATH → dev checkout via `bun` → `uv run --project apps/charts-mcp charts` fallback, mirroring memory; routing-preference tests green (`cargo test charts`, `swift test --filter charts`).
+  - Skill/docs sync (`skills/chart-selection/SKILL.md`, `apps/charts/README.md`, this doc) lands in the same commits.
+- **Notes:**
+  - 3D (`z`) is rejected with a clear fallback message; distplot keeps bins + normal curve (KDE/lowess dropped, Python fallback keeps them); trendline is OLS-only; ternary uses barycentric projection (approximately 2D).
+  - `charts run script.py` is replaced by `render --spec <file.vl.json>` — local `data.url` inlined, remote URLs rejected with an error naming the URL. The Python fallback keeps `run`.
+- **Verification (remaining, Phase 4):** end-to-end validation on Claude Code/Codex/OpenCode and retirement of `apps/charts-mcp` (waiting on Phase 4's modular installer).
 
 ### Phase 4 — Host supervisor warm sessions, modular installer & Homebrew tap
 - **Scope:**

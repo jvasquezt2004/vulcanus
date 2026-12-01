@@ -1,6 +1,6 @@
 # Phase 3 Plan — `vulcanus-charts` (Bun + Vega-Lite)
 
-**Status:** plan, not started. Each step is independently verifiable; each gets one commit and its box checked below.
+**Status:** done (commit series on the `migration` branch). Each step is independently verifiable; each gets one commit and its box checked below.
 
 **Goal:** Port the charts CLI (`apps/charts-mcp` → `apps/charts`, `vulcanus-charts`) to Bun/TypeScript, producing self-contained interactive HTML (Vega-Lite, no external URLs) and an identical headless PNG (`--png`, resvg), with `render --spec` replacing `charts run script.py`. The `charts` capability stays a **CLI** (never routed as an MCP server), keeps the exact same tool names, argument names and CLI contract as the Python port, and the desktop prefers the Bun port via the same discovery pattern used for `vulcanus-memory` — PATH, dev checkout, then Python fallback. Both desktops wire this up in step 6.
 
@@ -118,13 +118,13 @@ Both desktops mirror `memory`'s discovery (`apps/` walk + PATH + bun dev checkou
 
 ## Definition of done
 
-- [ ] Step 1: kit v0.3 CLI contract (`cli-parser`/`cli-output`/`cli-contract`/`cli-command`) + tests green
-- [ ] Step 2: `apps/charts` skeleton + CSV parser + arg validation + errors match Python's shapes
-- [ ] Step 3: Vega-Lite pipeline (HTML) + resvg pipeline (PNG) for all 15 tools — 3D rejected with clear error, ternary via projection, distplot normal-curve approximation, OLS trendline
-- [ ] Step 4: `render --spec` — local inlining, remote URL rejection, tests green
-- [ ] Step 5: parity suite + benchmarks (startup and render latency vs Python, HTML self-containment scan, PNG pixel-signature tolerance)
-- [ ] Step 6: desktop wiring (Tauri + Swift) — PATH → dev checkout → python fallback, route-preference tests green, spawn validation on the board
-- [ ] Step 7: skill + README + migration doc + CLAUDE.md sync; Phase 3 commit
+- [x] Step 1: kit v0.3 CLI contract (`cli-parser`/`cli-output`/`cli-contract`/`cli-command`) + tests green
+- [x] Step 2: `apps/charts` skeleton + CSV parser + arg validation + errors match Python's shapes
+- [x] Step 3: Vega-Lite pipeline (HTML) + resvg pipeline (PNG) for all 15 tools — 3D rejected with clear error, ternary via projection, distplot normal-curve approximation, OLS trendline
+- [x] Step 4: `render --spec` — local inlining, remote URL rejection, tests green
+- [x] Step 5: parity suite + benchmarks (startup and render latency vs Python, HTML self-containment scan, PNG pixel-signature tolerance)
+- [x] Step 6: desktop wiring (Tauri + Swift) — PATH → dev checkout → python fallback, route-preference tests green, spawn validation on the board
+- [x] Step 7: skill + README + migration doc + CLAUDE.md sync; Phase 3 commit
 
 ---
 
