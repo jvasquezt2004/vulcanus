@@ -15,6 +15,7 @@ import { boxTool } from "./tools/box";
 import { histogramTool } from "./tools/histogram";
 import { distplotTool } from "./tools/distplot";
 import { hist2dTool } from "./tools/hist2d";
+import { renderCommand } from "./render-cmd";
 
 export const NAME = "charts";
 
@@ -36,6 +37,8 @@ export const TOOLS = [
   hist2dTool,
 ];
 
+export const COMMANDS = { render: renderCommand };
+
 export async function cliMain(argv: string[] = process.argv.slice(2)): Promise<number> {
-  return await runCli(NAME, TOOLS as never, {}, argv);
+  return await runCli(NAME, TOOLS as never, COMMANDS, argv);
 }
