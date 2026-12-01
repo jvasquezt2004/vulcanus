@@ -5,7 +5,8 @@
   "workspaces": [
     "packages/*",
     "apps/gateway",
-    "apps/memory"
+    "apps/memory",
+    "apps/charts"
   ],
   "trustedDependencies": [
     "onnxruntime-node"
