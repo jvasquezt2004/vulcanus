@@ -1,0 +1,27 @@
+[project]
+name = "vulcanus-math"
+version = "0.1.0"
+description = "Numerical math for coding agents as a CLI: linear algebra, statistical tests, regression, spectra and linear/integer programming over CSV/JSON files"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+  "mcp-toolkit",
+  "numpy>=2.2",
+  "pydantic>=2.14.3",
+  "scipy>=1.15",
+]
+
+[project.scripts]
+vulcanus-math = "vulcanus_math.main:main"
+
+[tool.uv.sources]
+mcp-toolkit = { path = "../../packages/mcp-toolkit", editable = true }
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
