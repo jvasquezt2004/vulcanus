@@ -9,6 +9,8 @@ fn main() {
     println!("cargo:rerun-if-changed=capability-inputs.json");
     println!("cargo:rerun-if-changed=../../../skills");
     fs::create_dir_all(&target).expect("Cannot create bundled capability directory");
+    // Filled by scripts/prepare-bun.ts; must exist for the resource mapping even when it is empty.
+    fs::create_dir_all(root.join("bundled-apps")).expect("Cannot create bundled apps directory");
     for entry in fs::read_dir(&target).expect("Cannot list bundled capabilities") {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|ext| ext == "json") {

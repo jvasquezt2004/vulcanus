@@ -6,14 +6,15 @@
  * `embed()` is fast (vectors already memoized by vulcanus-ort). One model per process.
  */
 import type { Embedder } from "vulcanus-kit";
-import {
-  EMBED_MINI_LM_MODEL,
-  EMBED_MINI_LM_REVISION,
-  loadEmbedder,
-} from "vulcanus-ort";
+import type { loadEmbedder } from "vulcanus-ort";
 import type { Embedder as MemoryEmbedder } from "./store";
 
 export type EmbedderLoader = typeof loadEmbedder;
+
+/** vulcanus-ort is imported only when embeddings start: a bundle shipped without it (the desktop's
+ *  bundled memory server) still runs, on FTS5 keywords. */
+const ort = () => import("vulcanus-ort");
+const defaultLoad: EmbedderLoader = async (options) => (await ort()).loadEmbedder(options);
 
 export class MiniLmEmbedder implements MemoryEmbedder {
   private started = false;
@@ -28,13 +29,16 @@ export class MiniLmEmbedder implements MemoryEmbedder {
    */
   constructor(options: { cacheDir?: string; load?: EmbedderLoader } = {}) {
     this.cacheDir = options.cacheDir;
-    this.load = options.load ?? loadEmbedder;
+    this.load = options.load ?? defaultLoad;
   }
 
   start(): void {
     if (this.started) return;
     this.started = true;
-    this.load({ model: EMBED_MINI_LM_MODEL, revision: EMBED_MINI_LM_REVISION, cacheDir: this.cacheDir })
+    ort()
+      .then(({ EMBED_MINI_LM_MODEL, EMBED_MINI_LM_REVISION }) =>
+        this.load({ model: EMBED_MINI_LM_MODEL, revision: EMBED_MINI_LM_REVISION, cacheDir: this.cacheDir }),
+      )
       .then((e) => {
         if (e) this.ready = e;
         else this.failed = true;
