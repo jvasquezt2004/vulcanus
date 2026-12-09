@@ -1,0 +1,110 @@
+# Release: builds every Bun capability (apps/*/package.json with a `vulcanus.release` block) for each
+# platform, publishes the archives with their SHA-256 sums on the GitHub release, and regenerates the
+# Homebrew tap formulas. Push a tag `v<version>` to run it.
+#
+# Optional: set the HOMEBREW_TAP_TOKEN secret (a token that can push to the tap repository) and the
+# HOMEBREW_TAP_REPO variable (default: <owner>/homebrew-vulcanus) to publish the formulas too.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (no release is published for manual runs)"
+        required: true
+        default: "0.0.0-dev"
+
+permissions:
+  contents: write
+
+env:
+  BUN_VERSION: "1.4.5"
+
+jobs:
+  package:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: macos-14
+            platform: darwin-arm64
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Test the Bun capabilities
+        run: |
+          for dir in packages/vulcanus-kit apps/gateway apps/memory apps/charts apps/models apps/algo; do
+            (cd "$dir" && bun test && bunx tsc --noEmit)
+          done
+      - name: Package
+        run: |
+          version="${{ github.event.inputs.version }}"
+          [ -n "$version" ] || version="${GITHUB_REF_NAME#v}"
+          bun scripts/release/package.ts --out dist/release --version "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: |
+            dist/release/*.tar.gz
+            dist/release/release-*.json
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    env:
+      # Job-level, so the tap step's `if` can see whether it is set.
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist/release
+          merge-multiple: true
+      - name: Checksums and formulas
+        run: |
+          cd dist/release
+          sha256sum *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          cd ../..
+          bun scripts/release/formulas.ts --dir dist/release --repo "$GITHUB_REPOSITORY" --out dist/release/Formula
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formulas
+          path: dist/release/Formula
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag \
+            dist/release/*.tar.gz dist/release/SHA256SUMS dist/release/release-*.json
+      - name: Homebrew tap
+        if: startsWith(github.ref, 'refs/tags/v') && env.TAP_TOKEN != ''
+        env:
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || format('{0}/homebrew-vulcanus', github.repository_owner) }}
+        run: |
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" tap
+          mkdir -p tap/Formula
+          cp dist/release/Formula/*.rb tap/Formula/
+          cd tap
+          git config user.name "vulcanus-release"
+          git config user.email "vulcanus-release@users.noreply.github.com"
+          git add Formula
+          git diff --cached --quiet || git commit -m "vulcanus ${GITHUB_REF_NAME}"
+          git push

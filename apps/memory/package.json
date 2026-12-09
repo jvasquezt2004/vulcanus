@@ -23,5 +23,23 @@
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "typescript": "^5.6.0"
+  },
+  "vulcanus": {
+    "release": {
+      "desc": "Long-term memory MCP server for coding agents",
+      "command": "vulcanus-memory",
+      "entries": [
+        "src/index.ts"
+      ],
+      "external": [
+        "@huggingface/transformers"
+      ],
+      "smoke": {
+        "args": [
+          "--help"
+        ],
+        "expect": "Usage"
+      }
+    }
   }
 }

@@ -25,5 +25,23 @@
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "typescript": "^5.6.0"
+  },
+  "vulcanus": {
+    "release": {
+      "desc": "Searchable MCP gateway: one search_tools/call_tool front for many servers",
+      "command": "vulcanus-gateway",
+      "entries": [
+        "src/main.ts"
+      ],
+      "external": [
+        "@huggingface/transformers"
+      ],
+      "smoke": {
+        "args": [
+          "--help"
+        ],
+        "expect": "Usage"
+      }
+    }
   }
 }

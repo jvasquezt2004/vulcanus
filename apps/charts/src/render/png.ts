@@ -11,7 +11,11 @@ import { parse, View } from "vega";
 import { compile as compileVegaLite } from "vega-lite";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const fontDir = path.resolve(here, "..", "..", "assets", "fonts");
+// src/render/ in a checkout, dist/ in a build or release archive: assets/ sits at the package root.
+const fontDir =
+  [path.resolve(here, "..", "..", "assets", "fonts"), path.resolve(here, "..", "assets", "fonts")].find((dir) =>
+    fs.existsSync(dir),
+  ) ?? path.resolve(here, "..", "..", "assets", "fonts");
 
 export interface PngOptions {
   backgroundColor?: string;

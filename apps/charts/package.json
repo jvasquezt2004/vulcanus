@@ -24,5 +24,27 @@
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "typescript": "^5.6.0"
+  },
+  "vulcanus": {
+    "release": {
+      "desc": "Offline Vega-Lite charts (HTML and PNG) from CSV files, as a CLI",
+      "command": "vulcanus-charts",
+      "entries": [
+        "src/index.ts"
+      ],
+      "external": [
+        "@resvg/resvg-js",
+        "vega"
+      ],
+      "files": [
+        "assets"
+      ],
+      "smoke": {
+        "args": [
+          "list"
+        ],
+        "expect": "generate_scatter_plot"
+      }
+    }
   }
 }
