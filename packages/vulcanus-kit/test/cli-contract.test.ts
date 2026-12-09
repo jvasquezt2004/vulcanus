@@ -68,9 +68,23 @@ describe("parseToolArgs", () => {
     expect(parsed.json).toBe('{"x":1,"flag":true,"size_max":10}');
     expect(parsed.flags.x).toBeUndefined();
     expect(parsed.flags.flag).toBe(true);
-    expect(parsed.flags.size_max).toBe("42");
+    expect(parsed.flags.size_max).toBe(42); // numbers are parsed before validation, like pydantic's lax mode
     expect(parsed.flags.optional).toBeUndefined();
     expect(parsed.flags.tags).toEqual(["a", "b", "c"]);
+  });
+
+  test("flag text is coerced: numbers parsed, null/none for nullable flags, bad numbers left for the schema", () => {
+    const schema = z.object({
+      n: z.number().default(1),
+      maybe: z.number().nullable().default(null),
+      word: z.string().nullable().default(null),
+      many: z.array(z.number()).default([]),
+    });
+    const flags = summarizeFields(schema);
+    const parsed = parseToolArgs("t", "", flags, ["--n", "2.5", "--maybe", "none", "--word", "null", "--many", "1", "2"]);
+    expect(parsed.flags).toEqual({ n: 2.5, maybe: null, word: null, many: [1, 2] });
+    expect(parseToolArgs("t", "", flags, ["--n", "abc"]).flags.n).toBe("abc");
+    expect(schema.safeParse({ n: "abc" }).success).toBe(false);
   });
 
   test("boolean negation sets false", () => {

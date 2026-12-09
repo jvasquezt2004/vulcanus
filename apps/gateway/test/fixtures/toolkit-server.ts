@@ -1,6 +1,6 @@
 /** The toolkit-style MCP server: serves `mcp-toolkit://catalog` and routes calls through `call_tool`.
  *
- * A small stand-in for the toolkit servers the desktop wires up (apps/mcp, apps/media-mcp).
+ * A small stand-in for the toolkit servers the desktop wires up (apps/media-mcp, apps/charts-mcp).
  * The marker file is written at spawn time so tests can assert (or fail) a lazy spawn.
  */
 import { McpServer } from "@modelcontextprotocol/server";

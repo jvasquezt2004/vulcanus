@@ -12,7 +12,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { textResult, type ToolResult } from "./text.ts";
-import type { DirectTool } from "./direct-tool.ts";
+import { NO_CONTEXT, type DirectTool, type ToolContext } from "./direct-tool.ts";
 
 export interface PromptDef {
   name: string;
@@ -47,19 +47,20 @@ export class DirectServer {
     return this;
   }
 
-  listTools(): { name: string; description: string; inputSchema: Record<string, unknown> }[] {
+  listTools(): { name: string; description: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown> }[] {
     return [...this.tools.values()].map((tool) => ({
       name: tool.definition.name,
       description: tool.definition.description,
       inputSchema: tool.definition.inputSchema,
+      ...(tool.definition.outputSchema ? { outputSchema: tool.definition.outputSchema } : {}),
     }));
   }
 
   /** No-init invocation: run a tool without the MCP handshake. */
-  async callTool(name: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
+  async callTool(name: string, args: Record<string, unknown> = {}, ctx: ToolContext = NO_CONTEXT): Promise<ToolResult> {
     const tool = this.tools.get(name);
     if (!tool) return textResult(`Unknown tool: ${name}`, true);
-    return await tool.execute(args);
+    return await tool.execute(args, ctx);
   }
 
   listPrompts(): { name: string; description: string }[] {
@@ -87,10 +88,11 @@ export class DirectServer {
           },
         );
         mcp.server.setRequestHandler("tools/list", async () => ({ tools: this.listTools() }) as never);
-        mcp.server.setRequestHandler("tools/call", async (request) => {
+        mcp.server.setRequestHandler("tools/call", async (request, extra) => {
           return (await this.callTool(
             request.params.name,
             (request.params.arguments ?? {}) as Record<string, unknown>,
+            requestContext(extra),
           )) as never;
         });
         if (this.prompts.size > 0) {
@@ -107,4 +109,22 @@ export class DirectServer {
   }
 }
 
-export type { DirectTool } from "./direct-tool.ts";
+/** The per-call context from the SDK's request extra: progress when the caller sent a progress token. */
+function requestContext(extra: unknown): ToolContext {
+  const req = (extra as { mcpReq?: { _meta?: { progressToken?: string | number }; notify?: (n: unknown) => Promise<void>; signal?: AbortSignal } })?.mcpReq;
+  if (!req) return NO_CONTEXT;
+  const token = req._meta?.progressToken;
+  return {
+    signal: req.signal ?? NO_CONTEXT.signal,
+    progress(done, total, message) {
+      if (token === undefined || !req.notify) return;
+      // Progress is a courtesy: a client that went away must not fail the tool.
+      req.notify({
+        method: "notifications/progress",
+        params: { progressToken: token, progress: done, ...(total !== undefined ? { total } : {}), ...(message ? { message } : {}) },
+      }).catch(() => {});
+    },
+  };
+}
+
+export type { DirectTool, ToolContext } from "./direct-tool.ts";

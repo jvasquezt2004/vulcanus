@@ -9,6 +9,9 @@ import { z } from "zod";
 
 export type FlagKind = "bool" | "list" | "value";
 
+/** What a text value becomes before validation: pydantic's lax mode, which the Python CLI relied on. */
+export type Scalar = "number" | "text";
+
 export interface Flag {
   name: string;
   flag: string;
@@ -16,6 +19,10 @@ export interface Flag {
   required: boolean;
   defaultValue: unknown;
   description: string;
+  /** The value's (or, for a list, each item's) scalar type. */
+  scalar?: Scalar;
+  /** Accepts null: the text `null` or `none` means null. */
+  nullable?: boolean;
 }
 
 /** An argument problem; the caller prints the usage and exits 2. */
@@ -58,8 +65,30 @@ function defaultValueOf(schema: z.ZodType): unknown {
   return undefined;
 }
 
+/** The first description from the outside in: `.default(3).describe(...)` and `.describe(...).default(3)` both count. */
 function descriptionOf(schema: z.ZodType): string {
-  return (unwrap(schema) as { description?: string }).description ?? "";
+  let current: z.ZodType | undefined = schema;
+  while (current) {
+    const description = (current as { description?: string }).description;
+    if (description) return description;
+    if (!(current instanceof z.ZodDefault || current instanceof z.ZodOptional || current instanceof z.ZodNullable)) break;
+    current = current._def?.innerType as z.ZodType | undefined;
+  }
+  return "";
+}
+
+function scalarOf(schema: z.ZodType): Scalar {
+  const inner = unwrap(schema);
+  return inner instanceof z.ZodNumber ? "number" : "text";
+}
+
+function isNullable(schema: z.ZodType): boolean {
+  let current: z.ZodType | undefined = schema;
+  while (current instanceof z.ZodDefault || current instanceof z.ZodOptional || current instanceof z.ZodNullable) {
+    if (current instanceof z.ZodNullable) return true;
+    current = current._def?.innerType as z.ZodType | undefined;
+  }
+  return false;
 }
 
 /** One entry per field of the object schema, in declaration order. */
@@ -67,16 +96,30 @@ export function summarizeFields(schema: z.ZodObject): Flag[] {
   const flags: Flag[] = [];
   for (const [name, field] of Object.entries(schema.shape)) {
     const inner = unwrap(field as z.ZodType);
+    const kind = flagKind(inner);
     flags.push({
       name,
       flag: "--" + name.replace(/_/g, "-"),
-      kind: flagKind(inner),
+      kind,
       required: !(field as z.ZodType).isOptional(),
       defaultValue: defaultValueOf(field as z.ZodType),
       description: descriptionOf(field as z.ZodType),
+      scalar: kind === "list" ? scalarOf((inner as z.ZodArray).element as z.ZodType) : scalarOf(inner),
+      nullable: isNullable(field as z.ZodType),
     });
   }
   return flags;
+}
+
+/** Text from the command line → the value the schema validates: numbers parsed, `null`/`none` for a nullable flag.
+ *  Text that does not parse is passed through unchanged, so the schema reports it. */
+export function coerceFlagValue(flag: Flag, text: string): unknown {
+  if (flag.nullable && /^(null|none)$/i.test(text)) return null;
+  if (flag.scalar === "number" && text.trim() !== "") {
+    const value = Number(text);
+    if (!Number.isNaN(value)) return value;
+  }
+  return text;
 }
 
 function helpAnnotation(flag: Flag): string {
@@ -92,9 +135,10 @@ function formatValue(value: unknown): string {
 }
 
 function renderHelp(prog: string, description: string, flags: Flag[]): string {
-  const scope = flags.map((f) =>
-    f.flag + (f.kind === "list" ? " VALUE..." : f.kind === "bool" ? "" : " VALUE"),
-  );
+  const scope = flags.map((f) => {
+    const usage = f.flag + (f.kind === "list" ? " VALUE..." : f.kind === "bool" ? "" : " VALUE");
+    return f.required ? usage : `[${usage}]`;
+  });
   const lines = [`usage: ${prog} [-h] [--json OBJECT] ${scope.join(" ")}`.trim()];
   if (description) lines.push("", description);
   lines.push("", "options:");
@@ -161,13 +205,13 @@ export function parseToolArgs(prog: string, description: string, flags: Flag[], 
       }
       if (direct.kind === "value") {
         if (inlineValue !== undefined) {
-          flagsOut[direct.name] = inlineValue;
+          flagsOut[direct.name] = coerceFlagValue(direct, inlineValue);
           continue;
         }
         if (index >= argv.length || argv[index]!.startsWith("--")) {
           throw new CliUsageError(usage, `${prog}: error: argument ${direct.flag}: expected one argument`);
         }
-        flagsOut[direct.name] = argv[index]!;
+        flagsOut[direct.name] = coerceFlagValue(direct, argv[index]!);
         index += 1;
         continue;
       }
@@ -181,7 +225,7 @@ export function parseToolArgs(prog: string, description: string, flags: Flag[], 
       if (values.length === 0) {
         throw new CliUsageError(usage, `${prog}: error: argument ${direct.flag}: expected one argument`);
       }
-      flagsOut[direct.name] = values;
+      flagsOut[direct.name] = values.map((v) => coerceFlagValue({ ...direct, nullable: false }, v));
       continue;
     }
 

@@ -137,6 +137,23 @@ describe("the toolkit-style server: double namespacing + catalog wrapper", () =>
   });
 });
 
+describe("the model server behind its committed catalog", () => {
+  test("calls reach its tools directly (no call_tool wrapper)", async () => {
+    const models = join(repoRoot, "apps/models");
+    const config = await writeConfig("models.json", {
+      command: process.execPath,
+      args: ["run", join(models, "src/index.ts")],
+      catalog: join(models, "catalog.json"),
+    });
+    const client = await connectGateway(config);
+    // A missing required argument is answered by the server's own validation: no model is loaded.
+    const result = await client.callTool({ name: "call_tool", arguments: { name: "fixture__suggest_emoji", arguments: {} } });
+    const text = await firstText(result);
+    expect(text).not.toContain("Unknown tool");
+    expect(text).toContain("text");
+  }, 30_000);
+});
+
 describe("the static catalog route", () => {
   test("never spawns the downstream on boot, then spawns lazily on first call", async () => {
     const catalogPath = join(dir, "catalog.json");

@@ -37,7 +37,7 @@ function catalogDocument(name: string, tools: CliTool<any, any>[]) {
   const definitions = tools.map((tool) => ({
     name: tool.name,
     description: tool.description,
-    inputSchema: z.toJSONSchema(tool.argsSchema) as Record<string, unknown>,
+    inputSchema: z.toJSONSchema(tool.argsSchema, { io: "input" }) as Record<string, unknown>,
     ...(tool.resultSchema ? { outputSchema: z.toJSONSchema(tool.resultSchema) as Record<string, unknown> } : {}),
   }));
   const catalog = new Catalog([{ name, instructions: null, tools: definitions }]);

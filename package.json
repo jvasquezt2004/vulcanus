@@ -6,9 +6,13 @@
     "packages/*",
     "apps/gateway",
     "apps/memory",
-    "apps/charts"
+    "apps/charts",
+    "apps/models",
+    "apps/algo"
   ],
   "trustedDependencies": [
-    "onnxruntime-node"
+    "koffi",
+    "onnxruntime-node",
+    "sharp"
   ]
 }

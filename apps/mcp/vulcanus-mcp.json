@@ -1,9 +1,0 @@
-{
-  "id": "vulcanus",
-  "name": "Vulcanus",
-  "description": "Local audio, video, image and text tools.",
-  "command": "vulcanus",
-  "extras": ["mlx"],
-  "overrideEnv": "VULCANUS_MCP_DIR",
-  "catalog": "catalog.json"
-}
