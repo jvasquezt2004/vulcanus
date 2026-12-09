@@ -1,31 +1,33 @@
 import os
 import runpy
 import sys
+from pathlib import Path
 
 from mcp_toolkit import run_cli, run_server
 
-from .tools.bar_plot import GenerateBarPlot
-from .tools.box_plot import GenerateBoxPlot
-from .tools.bubble_plot import GenerateBubblePlot
-from .tools.contour_plot import GenerateContourPlot
-from .tools.distplot import GenerateDistplot
-from .tools.error_bar_plot import GenerateErrorBarPlot
-from .tools.heatmap_plot import GenerateHeatmapPlot
-from .tools.hist2d_plot import GenerateHist2dPlot
-from .tools.histogram_plot import GenerateHistogramPlot
-from .tools.imshow_plot import GenerateImshowPlot
-from .tools.line_plot import GenerateLinePlot
-from .tools.log_plot import GenerateLogPlot
-from .tools.pie_plot import GeneratePiePlot
-from .tools.scatter_plot import GenerateScatterPlot
-from .tools.ternary_plot import GenerateTernaryPlot
+from .lazy import lazy
 
+_SRC = Path(__file__).parent
 
-TOOLS = [GenerateScatterPlot(), GenerateBubblePlot(), GenerateLinePlot(),
-         GenerateBarPlot(), GeneratePiePlot(), GenerateContourPlot(),
-         GenerateHeatmapPlot(), GenerateImshowPlot(), GenerateTernaryPlot(),
-         GenerateLogPlot(), GenerateErrorBarPlot(), GenerateBoxPlot(),
-         GenerateHistogramPlot(), GenerateDistplot(), GenerateHist2dPlot()]
+# Built lazily: `charts list` and `charts --help` must not import pandas/plotly/scipy/statsmodels. The real tool is
+# imported on the first access to its args schema or on the first call.
+TOOLS = [
+    lazy("charts_mcp.tools.scatter_plot", "GenerateScatterPlot", _SRC / "tools/scatter_plot.py"),
+    lazy("charts_mcp.tools.bubble_plot", "GenerateBubblePlot", _SRC / "tools/bubble_plot.py"),
+    lazy("charts_mcp.tools.line_plot", "GenerateLinePlot", _SRC / "tools/line_plot.py"),
+    lazy("charts_mcp.tools.bar_plot", "GenerateBarPlot", _SRC / "tools/bar_plot.py"),
+    lazy("charts_mcp.tools.pie_plot", "GeneratePiePlot", _SRC / "tools/pie_plot.py"),
+    lazy("charts_mcp.tools.contour_plot", "GenerateContourPlot", _SRC / "tools/contour_plot.py"),
+    lazy("charts_mcp.tools.heatmap_plot", "GenerateHeatmapPlot", _SRC / "tools/heatmap_plot.py"),
+    lazy("charts_mcp.tools.imshow_plot", "GenerateImshowPlot", _SRC / "tools/imshow_plot.py"),
+    lazy("charts_mcp.tools.ternary_plot", "GenerateTernaryPlot", _SRC / "tools/ternary_plot.py"),
+    lazy("charts_mcp.tools.log_plot", "GenerateLogPlot", _SRC / "tools/log_plot.py"),
+    lazy("charts_mcp.tools.error_bar_plot", "GenerateErrorBarPlot", _SRC / "tools/error_bar_plot.py"),
+    lazy("charts_mcp.tools.box_plot", "GenerateBoxPlot", _SRC / "tools/box_plot.py"),
+    lazy("charts_mcp.tools.histogram_plot", "GenerateHistogramPlot", _SRC / "tools/histogram_plot.py"),
+    lazy("charts_mcp.tools.distplot", "GenerateDistplot", _SRC / "tools/distplot.py"),
+    lazy("charts_mcp.tools.hist2d_plot", "GenerateHist2dPlot", _SRC / "tools/hist2d_plot.py"),
+]
 
 
 def run_script(argv: list[str]) -> int:

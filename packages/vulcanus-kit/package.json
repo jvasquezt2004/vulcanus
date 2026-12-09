@@ -1,0 +1,34 @@
+{
+  "name": "vulcanus-kit",
+  "version": "0.3.0",
+  "description": "Shared framework for Vulcanus Bun capabilities (toolkit): search, catalog, config",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts",
+    "./search": "./src/search.ts",
+    "./config": "./src/config.ts",
+    "./static-catalog": "./src/static-catalog.ts",
+    "./cache": "./src/cache.ts",
+    "./text": "./src/text.ts",
+    "./direct-tool": "./src/direct-tool.ts",
+    "./direct-server": "./src/direct-server.ts",
+    "./startup": "./src/startup.ts",
+    "./meta": "./src/meta.ts",
+    "./cli-parser": "./src/cli-parser.ts",
+    "./cli-output": "./src/cli-output.ts",
+    "./cli-command": "./src/cli-command.ts",
+    "./cli-contract": "./src/cli-contract.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "@types/bun": "^1.4.5"
+  }
+}

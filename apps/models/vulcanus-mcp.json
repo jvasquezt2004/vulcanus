@@ -1,0 +1,18 @@
+{
+  "id": "vulcanus",
+  "name": "Vulcanus",
+  "description": "Local audio, image and text models: transcription, speakers, speech cleanup, photo analysis, redaction and more.",
+  "command": "vulcanus-models",
+  "bun": "src/index.ts",
+  "platforms": ["darwin-arm64", "linux-x64", "linux-arm64"],
+  "overrideEnv": "VULCANUS_MODELS_DIR",
+  "catalog": "catalog.json",
+  "settings": [
+    {
+      "key": "DESERT_ANT_API_KEY",
+      "label": "Desert Ant Labs API key",
+      "help": "The models are Desert Ant Labs'. Free below 100,000 monthly devices; get a key at platform.desertant.com. Without one they run in development mode.",
+      "secret": true
+    }
+  ]
+}

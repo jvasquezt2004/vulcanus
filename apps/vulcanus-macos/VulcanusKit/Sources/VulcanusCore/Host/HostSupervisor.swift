@@ -20,6 +20,8 @@ public final class HostSupervisor: HostSupervising {
     private let environment: ShellEnvironment
     private let launches = Locked<[String: HostLaunch]>([:])
     private let children = Locked<[Int: ChildProcess]>([:])
+    /// Warm processes (the router, memory) by launch key: kept between turns.
+    private let warm = Locked<[String: WarmProcess]>([:])
     private let listener = Locked<Int32?>(nil)
     private let nextConnection = Locked(0)
 
@@ -124,6 +126,11 @@ public final class HostSupervisor: HostSupervising {
             return Array(children.values)
         }
         running.forEach { $0.killGroup() }
+        let kept = warm.withLock { warm in
+            defer { warm = [:] }
+            return Array(warm.values)
+        }
+        kept.forEach { $0.kill() }
         if listening { unlink(socket) }
     }
 
@@ -135,20 +142,43 @@ public final class HostSupervisor: HostSupervising {
         defer { Darwin.close(client) }
         guard let handshake = Self.readHandshake(client), let capability = handshake["id"].string else { return }
         let arguments = handshake["args"].array?.compactMap(\.string) ?? []
+        // Framed connections (every bridge of this app) get stderr and the exit status too.
+        let framed = handshake["framed"].bool == true
+        func fail(_ message: String) {
+            if framed {
+                UnixSocket.writeAll(client, BridgeFrame.encode(BridgeFrame.stderr, Data((message + "\n").utf8)) + BridgeFrame.status(1))
+            } else {
+                UnixSocket.writeAll(client, Data((message + "\n").utf8))
+            }
+        }
         guard let launch = launches.withLock({ $0[capability] }) else {
-            UnixSocket.writeAll(client, Data("Unknown capability id\n".utf8))
+            fail("Unknown capability id")
             return
         }
         // Deliberately not cleared: this is the host process with the user's real environment
         // (HOME, credentials, uv config and installed extras), plus their login PATH.
         var command = Command(launch.command, launch.args + arguments, currentDirectory: launch.cwd)
         command.environment["PATH"] = Self.blockingPath(environment)
+        for (key, value) in launch.env { command.environment[key] = value }
+        if launch.warm && warmSeconds() > 0 {
+            do {
+                if let (process, session) = try attachWarm(capability, launch, arguments: arguments, command: command, client: client, framed: framed) {
+                    process.serve(client, session: session)
+                    return
+                }
+                // Busy with another turn: this connection gets a process of its own.
+            } catch {
+                Log.warning("Host bridge cannot start \(launch.command): \(error.userMessage)")
+                fail("Cannot start capability: \(error.userMessage)")
+                return
+            }
+        }
         let child: ChildProcess
         do {
-            child = try ChildProcess(command, stdin: .pipe, stdout: .pipe, stderr: .inherit)
+            child = try ChildProcess(command, stdin: .pipe, stdout: .pipe, stderr: framed ? .pipe : .inherit)
         } catch {
             Log.warning("Host bridge cannot start \(launch.command): \(error.userMessage)")
-            UnixSocket.writeAll(client, Data("Cannot start capability: \(error.userMessage)\n".utf8))
+            fail("Cannot start capability: \(error.userMessage)")
             return
         }
         children.withLock { $0[id] = child }
@@ -157,10 +187,52 @@ public final class HostSupervisor: HostSupervising {
             UnixSocket.copy(from: client, to: input.fileDescriptor)
             try? input.close()
         }
-        UnixSocket.copy(from: child.stdout!.fileDescriptor, to: client)
+        if framed {
+            let sink = FramedSink(client)
+            let errors = DispatchSemaphore(value: 0)
+            let stderr = child.stderr!.fileDescriptor
+            Thread.detachNewThread {
+                sink.pump(from: stderr, channel: BridgeFrame.stderr)
+                errors.signal()
+            }
+            sink.pump(from: child.stdout!.fileDescriptor, channel: BridgeFrame.stdout)
+            errors.wait()
+            // Both outputs are closed: the process has ended (or closed them, which a CLI never does).
+            let status = Locked<Int32>(0)
+            let reaped = DispatchSemaphore(value: 0)
+            Task.detached {
+                let exit = await child.wait()
+                status.withLock { $0 = exit.code ?? 128 + (exit.signal ?? 0) }
+                reaped.signal()
+            }
+            reaped.wait()
+            sink.send(BridgeFrame.status(status.withLock { $0 }))
+        } else {
+            UnixSocket.copy(from: child.stdout!.fileDescriptor, to: client)
+        }
         shutdown(client, SHUT_RDWR)
         _ = children.withLock { $0.removeValue(forKey: id) }
         child.killGroup()
+    }
+
+    /// Attaches a connection to the warm process for this launch, starting one if there is none.
+    /// `nil` when it is busy with another connection.
+    private func attachWarm(_ id: String, _ launch: HostLaunch, arguments: [String], command: Command, client: Int32, framed: Bool) throws -> (WarmProcess, Int)? {
+        let key = warmKey(id, launch, extra: arguments)
+        if let existing = warm.withLock({ $0[key] }), !existing.exited {
+            return existing.attach(client, framed: framed).map { (existing, $0) }
+        }
+        let child = try ChildProcess(command, stdin: .pipe, stdout: .pipe, stderr: .inherit)
+        let process = WarmProcess(capability: id, child: child)
+        // One warm process per capability: a changed launch (settings, enabled tools) replaces it.
+        let replaced = warm.withLock { table -> [WarmProcess] in
+            let stale = table.filter { $0.key != key && $0.value.capability == id }.map(\.key)
+            var replaced = stale.compactMap { table.removeValue(forKey: $0) }
+            if let previous = table.updateValue(process, forKey: key) { replaced.append(previous) }
+            return replaced
+        }
+        replaced.filter { !$0.attached }.forEach { $0.kill() }
+        return process.attach(client, framed: framed).map { (process, $0) }
     }
 
     /// One-shot host execution for a capability's startup context.
@@ -168,6 +240,7 @@ public final class HostSupervisor: HostSupervising {
         guard let launch = launches.withLock({ $0[id] }) else { throw VulcanusError("No host launch registered for \(id)") }
         var command = Command(launch.command, launch.args + extra, currentDirectory: launch.cwd)
         command.environment["PATH"] = await environment.path()
+        for (key, value) in launch.env { command.environment[key] = value }
         do {
             return try await capture(command, timeout: timeout).stdout
         } catch let error as VulcanusError where error.message == "Timed out" {
@@ -210,15 +283,96 @@ public final class HostSupervisor: HostSupervising {
     public static func bridge(socket: String, id: String, arguments: [String]) throws -> Int32 {
         let fd = try UnixSocket.connect(to: socket)
         defer { Darwin.close(fd) }
-        var handshake = (["id": .string(id), "args": .array(arguments.map(JSONValue.string))] as JSONValue).data()
+        var handshake = (["id": .string(id), "args": .array(arguments.map(JSONValue.string)), "framed": true] as JSONValue).data()
         handshake.append(0x0A)
         guard UnixSocket.writeAll(fd, handshake) else { throw VulcanusError("Cannot send the bridge handshake") }
         Thread.detachNewThread {
             UnixSocket.copy(from: STDIN_FILENO, to: fd)
             shutdown(fd, SHUT_WR)
         }
-        UnixSocket.copy(from: fd, to: STDOUT_FILENO)
+        var reader = BridgeFrame.Reader(fd: fd)
+        while let (channel, payload) = reader.next() {
+            switch channel {
+            case BridgeFrame.stdout: UnixSocket.writeAll(STDOUT_FILENO, payload)
+            case BridgeFrame.stderr: UnixSocket.writeAll(STDERR_FILENO, payload)
+            case BridgeFrame.exit where payload.count == 4:
+                return payload.withUnsafeBytes { Int32(bigEndian: $0.loadUnaligned(as: Int32.self)) }
+            default: continue
+            }
+        }
+        // An MCP server's connection ends without a status.
         return 0
+    }
+}
+
+/// The bridge's framing (handshake `"framed": true`), so a CLI's errors and exit status reach the
+/// agent: `[channel][UInt32 big-endian length][payload]`, channel 1 stdout, 2 stderr and 3 the exit
+/// status (an Int32, big-endian), sent last. Mirrors `host.rs`.
+enum BridgeFrame {
+    static let stdout: UInt8 = 1
+    static let stderr: UInt8 = 2
+    static let exit: UInt8 = 3
+
+    static func encode(_ channel: UInt8, _ payload: Data) -> Data {
+        var data = Data([channel])
+        withUnsafeBytes(of: UInt32(payload.count).bigEndian) { data.append(contentsOf: $0) }
+        data.append(payload)
+        return data
+    }
+
+    static func status(_ code: Int32) -> Data {
+        encode(exit, withUnsafeBytes(of: code.bigEndian) { Data($0) })
+    }
+
+    /// Complete frames from a blocking descriptor; `nil` once it ends.
+    struct Reader {
+        let fd: Int32
+
+        mutating func next() -> (UInt8, Data)? {
+            guard let header = read(5) else { return nil }
+            let length = header[1...4].reduce(0) { $0 << 8 | Int($1) }
+            guard let payload = read(length) else { return nil }
+            return (header[0], payload)
+        }
+
+        private func read(_ count: Int) -> Data? {
+            var data = Data(count: count)
+            var done = 0
+            while done < count {
+                let got = data.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress! + done, count - done) }
+                if got < 0 && errno == EINTR { continue }
+                guard got > 0 else { return nil }
+                done += got
+            }
+            return data
+        }
+    }
+}
+
+/// Frames written to one bridge connection from several threads, never interleaved.
+final class FramedSink: Sendable {
+    private let fd: Int32
+    private let lock = Locked(())
+
+    init(_ fd: Int32) {
+        self.fd = fd
+        _ = fcntl(fd, F_SETNOSIGPIPE, 1)
+    }
+
+    @discardableResult
+    func send(_ frame: Data) -> Bool {
+        lock.withLock { _ in UnixSocket.writeAll(fd, frame) }
+    }
+
+    /// Copies a descriptor to the connection as frames of one channel until it ends.
+    func pump(from source: Int32, channel: UInt8) {
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { Darwin.read(source, $0.baseAddress, $0.count) }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { return }
+            guard send(BridgeFrame.encode(channel, Data(buffer[0..<count]))) else { return }
+        }
     }
 }
 

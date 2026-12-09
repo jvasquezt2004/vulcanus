@@ -1,6 +1,6 @@
 # Modular Capabilities Architecture & Migration Plan (Bun + Python)
 
-Status: Proposed architecture and migration roadmap (not yet implemented).
+Status: Phases 0–5 done in this checkout: Python diet, Bun gateway, Bun memory, Bun charts, the model tools on Desert Ant Labs' JavaScript SDK (`apps/models`, replacing the Python `apps/mcp`), warm host supervisor, bundled pinned bun, release CI + Homebrew tap, and the `algo` / `math` / `ml` capabilities. Not done: the desktop's one-click capability installer (Phase 4) and retiring the Python charts/memory fallbacks.
 
 Goal: keep Vulcanus fast, small on disk, low-RAM, and truly modular as new capabilities (charts, algorithms, math, optimization, classical machine learning, and beyond) are added—using **TypeScript on Bun** for MCP infrastructure, charts, and stateless CLIs, while keeping **Python (`uv`)** as opt-in capabilities for local ONNX/LiteRT/MLX models (`apps/mcp`, `apps/media-mcp`) and scientific/tabular ML (`math`, `ml`).
 
@@ -203,7 +203,17 @@ All three follow the **CLI + Skill** architecture (zero idle RAM, zero startup o
 3. **`apps/ml` (`vulcanus-ml`, opt-in Python `uv` CLI + `skills/tabular-ml/SKILL.md`):**
    - Lazy-imported `polars`, `scikit-learn`, `lightgbm`/`xgboost`: fast CSV/Parquet profiling & ETL, cross-validation & metrics (ROC-AUC, F1, RMSE, feature importance), ONNX export, plus optional Vega-Lite spec emission for `vulcanus-charts`.
 
-### 4.7 Keeping `apps/mcp` & `apps/media-mcp` lean in Python
+### 4.7 The model tools: from Python ports to Desert Ant Labs' JavaScript SDK (done)
+
+> **Superseded.** The plan below kept `apps/mcp` in Python. Desert Ant Labs publish an official JavaScript SDK (`@desert-ant-labs/*`, native builds for darwin-arm64, linux-x64 and linux-arm64), and asked for it to be used rather than ports of their models. `apps/models` (`vulcanus-models`, server id `vulcanus`, so tool names stay `vulcanus__*`) now serves 17 of the 18 tools over it and `apps/mcp` is deleted:
+>
+> - One worker process per model (`src/pool.ts`, `src/worker.ts`): the native libraries cannot share a process; cancelling a call kills its worker; idle workers stop after `VULCANUS_IDLE_UNLOAD_SECONDS`.
+> - `create_video_clips` is dropped (no JavaScript Clips package); `enhance_speech` loses `style`, `detect_toxic_content` its engine choice, `classify_topics` `english_only`. No MLX path: the SDK's native core accelerates itself.
+> - Platforms without native builds (Windows, Intel Macs) show the capability as unavailable (manifest `platforms`). Non-WAV audio needs `ffmpeg`.
+> - Licensing: the SDK sends anonymous license events; `DESERT_ANT_API_KEY` attributes them. The desktops set it from Capabilities settings (manifest `settings` → `capabilityEnv` in `settings.json`, owner-only → the launch env, the router config's per-server `env` and direct harness configs).
+> - `packages/vulcanus-redact` stays: the Python memory fallback uses it. `apps/media-mcp` (Eraser, a first-party model) stays Python.
+>
+> The original plan is kept for its Phase 0 notes:
 
 `apps/mcp` (15 audio/video/image/text models) and `apps/media-mcp` (Eraser background removal) stay in Python (`uv`) because they combine ONNX Runtime, LiteRT, and Apple Silicon MLX (`onnx2mlx`, `onnxruntime-ep-mlx`, `network_mlx.py`), and their dominant cost is Hugging Face weights rather than Python itself.
 
@@ -237,49 +247,73 @@ Applies to both `apps/vulcanus-ui/src-tauri/src/host.rs` (Linux/Windows) and `ap
 Each phase is shippable and independently verifiable; nothing breaks mid-migration.
 
 ### Phase 0 — Immediate Python diet & quick wins (1–2 days)
+- **Status: done** (this checkout).
 - **Scope:**
   - Replace `bm25>=0.3.16` in `packages/mcp-toolkit/pyproject.toml` and `packages/mcp-toolkit/src/mcp_toolkit/search.py` with pure-Python BM25.
   - Move `fastembed` and `mcp` into optional extras in `packages/mcp-toolkit/pyproject.toml`; update `apps/mcp/pyproject.toml`, `apps/media-mcp/pyproject.toml`, and `apps/charts-mcp/pyproject.toml` accordingly.
-  - Defer heavy scientific imports (`pandas`, `plotly`, `matplotlib`, `scipy`, `statsmodels`) inside `Tool.run()` in `apps/charts-mcp` so `charts list` / `--help` become fast immediately while the Bun replacement is built.
+  - Defer heavy imports (`pandas`, `plotly`, `matplotlib`, `scipy`, `statsmodels`) in `apps/charts-mcp` so `charts list` / `--help` become fast immediately while the Bun replacement is built.
   - Parallelize downstream connections (`asyncio.gather`) in `packages/mcp-toolkit/src/mcp_toolkit/main.py` and add idle model unloading in `apps/mcp`.
 - **Verification:**
-  - `pytest` passes across `packages/mcp-toolkit`, `apps/mcp`, `apps/media-mcp`, `apps/memory-mcp`, `apps/charts-mcp`.
-  - Measure `.venv` sizes (`apps/mcp` drops ~150 MB; `apps/charts-mcp` drops ~250 MB) and `charts list` startup (<200 ms).
+  - `pytest` passes across `packages/mcp-toolkit` (33), `apps/mcp` (252; 9 pre-existing failures — a `faces_detect` example, a `docs/models/eye.md` example, 3 moderator references, 2 swimwear fixtures and 2 image-tool fixtures, all reproduced on the clean checkout), `apps/media-mcp` (47), `apps/memory-mcp` (93), `apps/charts-mcp` (53).
+  - Measured `.venv` sizes: `packages/mcp-toolkit` 341 MB → 18 MB (base) / 182 MB (dev); `apps/mcp` 826 MB → 236 MB (dev, no `mlx` extra); `apps/charts-mcp` 617 MB → 374 MB; `apps/media-mcp` 435 MB (unchanged runtime weight; only the `mcp-toolkit` overhead dropped); `apps/memory-mcp` 229 MB.
+  - `charts list` startup: ~2.05 s → ~0.23 s (`charts --help` ~0.23 s; `charts <tool> --help` imports the real tool, ~0.55 s).
+- **Notes:**
+  - The pure-Python BM25 (`packages/mcp-toolkit/src/mcp_toolkit/search.py`) is dependency-free; `fastembed` and `numpy` are imported lazily only when embeddings are enabled. A server passed `--no-embeddings` (or offline) degrades to BM25-only with no hard dependency.
+  - `packages/mcp-toolkit` now ships `Tool`, `run_cli` and `report_progress` with `pydantic` alone; `run_server` and everything behind it need the `[mcp]` extra, and the standalone `mcp-gateway` needs `[mcp,gateway]`. The dev extra in `mcp-toolkit`'s own `pyproject.toml` installs everything so its tests exercise the full path.
+  - `apps/charts-mcp` builds its tools lazily (`charts_mcp/lazy.py`) so `charts list` / `charts --help` read names and descriptions from source without importing pandas/plotly/scipy/statsmodels; the real tool module is imported on the first access to its args schema or on the first call.
+  - Idle model eviction: `Tool` drops its loaded models after `VULCANUS_IDLE_UNLOAD_SECONDS` of inactivity (default 600, `0` disables); the `apps/mcp` tools clear their shared module-level caches (`voz`, `eye`, `gist`, toxic models) and set their model attributes to `None` in `teardown()`.
 
 ### Phase 1 — Bun workspace foundation + `vulcanus-gateway`
+- **Status: done** (this checkout).
 - **Scope:**
   - Create `packages/vulcanus-kit`, `packages/vulcanus-ort`, and `apps/gateway`.
   - Implement static/cached `catalog.json` loading, lazy downstream server spawn on first `call_tool`, parallel fallback for uncached third-party MCPs, pure-TS BM25 + optional lazy ONNX embeddings, and MCP `2026-07-28` proxy protocol.
   - Add `catalog` subcommand to `apps/mcp` and `apps/media-mcp`, and generate static `catalog.json` files.
   - Wire desktop discovery (`apps/vulcanus-ui/src-tauri/src/harness/mcp.rs` and `apps/vulcanus-macos/.../Capabilities.swift`) to prefer `vulcanus-gateway` when present (fallback to `uv run mcp-gateway` during transition).
-- **Verification:**
-  - Port gateway integration tests from `packages/mcp-toolkit/tests/test_gateway_integration.py` and `test_search.py`.
-  - Verify starting a Claude Code turn with `apps/mcp` enabled does **not** spawn Python until `call_tool` invokes a `vulcanus__*` tool.
-  - Verify `vulcanus-gateway` bundle size (<1 MB), startup (<25 ms), and idle RSS (<30 MB).
+- **Verification — all green:**
+  - Bun suites: `packages/vulcanus-kit` (34), `packages/vulcanus-ort` (8), `apps/gateway` (16 incl. lazy-spawn invariant, nested-gateway parity, catalog resource, subscriptions, static-catalog boot, desktop-wired catalog config handoff).
+  - Python suites: `mcp-toolkit` (33), `apps/mcp` (252 + 9 pre-existing), `apps/media-mcp` (47).
+  - Desktop suites: `cargo test` (Rust, incl. catalog resolution / config writing / bun-gateway runtime paths) and `swift test` (macOS, incl. the same + fingerprint insensitivity to catalog changes).
+  - Measured (macOS arm64, Bun 1.4.5): `bun build` bundle **0.79 MB** (218 KB gzipped; zero-dependency — `vulcanus-ort` external); cold startup **~30 ms** (bun spawn floor ~12 ms + ~18 ms gateway logic; target <25 ms — not met, bundle kept honest, the Python gateway is unchanged); idle RSS **~47.6 MB** with `--no-embeddings` (target <30 MB — not met).
+  - Lazy-spawn invariant automated: static catalog → zero downstream spawns after `tools/list`; one spawn per target server on first `call_tool`.
 
-### Phase 2 — `vulcanus-memory` + bundled `bun` runtime
+### Phase 2 — `vulcanus-memory` + bundled `bun` runtime — DONE (memory port; bundled `bun` runtime deferred to Phase 4)
 - **Scope:**
-  - Implement `apps/memory` (`bun:sqlite` + FTS5 + `Float32Array` vector recall + entity graph + all 7 direct MCP tools + `memory_protocol` prompt + `--startup-context`).
-  - Port deterministic PII redaction (`deterministic.py` + `validators.py`) to TypeScript with test parity against `test_redact_deterministic.py`, and wire optional neural redaction fallback for `memory_recall(redact=True)`.
-  - Update desktop bundling scripts (`apps/vulcanus-macos/scripts/bundle-resources.sh`, `apps/vulcanus-ui/scripts/prepare.ts`) to bundle checksum-pinned `bun` plus the `gateway` and `memory` bundles.
-- **Verification:**
-  - Run `apps/memory-mcp/evals/memory_eval.py` and test suite scenarios against `vulcanus-memory` over MCP stdio.
-  - Open an existing Python-created `memory.db` with `vulcanus-memory` and verify lossless recall/update/consolidate.
-  - Retire `apps/memory-mcp` once parity is confirmed.
+  - Implemented `apps/memory` (`vulcanus-memory`): `bun:sqlite` + FTS5 + `Float32Array` vector recall + entity graph + all 7 direct MCP tools + `memory_protocol` prompt + `--startup-context` + `--project` scope selection. Shares the Python `memory.db` layout exactly (same schema, meta keys, float32 BLOB vector uploads, key tables).
+  - Ported the deterministic PII redaction layer to TypeScript (`src/redact/`) with parity against the Python detector (20-text corpus, byte-for-byte spans); `memory_recall(redact=True)` redacts with `[LABEL_n]` placeholders. Neural PII redaction stays Python-only (`packages/vulcanus-redact`) — the Bun recall delegates to an installed helper when `VULCANUS_REDACT_CMD` is set, otherwise the deterministic port is the path.
+  - Desktop (Tauri + Swift) prefers `vulcanus-memory` on PATH (host mode), then a dev checkout via `bun`, then the Python `memory-mcp` (checkout via `uv`, or on PATH). Memory stays direct — never routed.
+  - Bundling `bun` + the `memory` bundle is deferred to Phase 4 (modular installer). `apps/memory-mcp` stays as the fallback; `apps/memory` and `apps/memory-mcp` share the `memory` id, so both desktops pick the Bun port when available.
+- **Verification (all green):**
+  - Bun suite (`cd apps/memory && bun test`): 41 tests — store round-trip (Python-created db read losslessly), recall fusion parity (RRF, BM25 fallback, float32 BLOB round-trip), 7-tool contract, protocol byte parity (PROTOCOL/core-block/startup-context), project-scope parity (non-git / git / worktree), redaction parity, stdio handshake.
+  - `apps/memory` CLI: byte-identical `--startup-context` output, ~6x faster startup (38 ms vs 256 ms).
+  - Desktop: Tauri (`cargo test` 68 pass) + Swift (`swift test` 133 pass) — memory launch preference tests included.
+  - Opening a Python-created `memory.db` with the Bun port: recall/update/consolidate verified losslessly (fixture from `test/fixtures/make_python_db.py`).
 
 ### Phase 3 — `vulcanus-charts` (Bun + Vega-Lite + `@resvg/resvg-js`)
+- **Status: done** (this checkout).
 - **Scope:**
   - Implement `apps/charts` producing bundled offline HTML and identical headless PNG (`--png`) via Vega-Lite + `@resvg/resvg-js`.
   - Implement all chart subcommands + `vulcanus-charts render --spec <file.vl.json>` (replacing `charts run script.py`), inlining local workspace `data.url` files and rejecting external/remote resource URLs with a clear error.
   - Update `skills/chart-selection/SKILL.md` to direct agents to the app's resolved CLI prefix (`<cli> list`), using `render --spec` when `vulcanus-charts` is active while keeping the `run script.py` fallback usable during transition.
   - Wire desktop discovery to prefer `vulcanus-charts` when installed or built in a checkout, keeping `apps/charts-mcp` as an explicit fallback until Phase 4's modular installer ships.
-- **Verification:**
-  - Visual and automated tests verifying every chart type outputs valid offline HTML (zero external URLs) and valid PNG bytes, plus explicit tests for `render --spec` confirming local workspace data files are inlined and external URLs are rejected.
-  - Run desktop board preview tests (Tauri + macOS SwiftUI `SandboxedWebView`) for both HTML and PNG cards.
-  - Validate `vulcanus-charts` end-to-end on Claude Code, Codex, and OpenCode; retire `apps/charts-mcp` once Phase 4's installer is in place.
+- **Verification (all green):**
+  - `cd apps/charts && bun test`: 50 tests — all 15 tools render offline HTML + PNG (PNG verified byte-valid), CLI contract (`list`/`--help`/`catalog`/exit codes), `render --spec` inlines local CSV `data.url` and rejects remote URLs with a clear error, HTML self-containment scan (no external `src`/`href` references).
+  - Parity suite (`tests/parity.test.ts`): subprocess comparison vs Python for scatter/bar/histogram — identical tool names and output contract, startup latency ~245 ms Python vs ~64 ms Bun, offline-HTML self-containment. Skipped gracefully when the Python port can't run on the machine.
+  - Desktop wiring (Tauri + Swift): `vulcanus-charts` on PATH → dev checkout via `bun` → `uv run --project apps/charts-mcp charts` fallback, mirroring memory; routing-preference tests green (`cargo test charts`, `swift test --filter charts`).
+  - Skill/docs sync (`skills/chart-selection/SKILL.md`, `apps/charts/README.md`, this doc) lands in the same commits.
+- **Notes:**
+  - 3D (`z`) is rejected with a clear fallback message; distplot keeps bins + normal curve (KDE/lowess dropped, Python fallback keeps them); trendline is OLS-only; ternary uses barycentric projection (approximately 2D).
+  - `charts run script.py` is replaced by `render --spec <file.vl.json>` — local `data.url` inlined, remote URLs rejected with an error naming the URL. The Python fallback keeps `run`.
+- **Verification (remaining, Phase 4):** end-to-end validation on Claude Code/Codex/OpenCode and retirement of `apps/charts-mcp` (waiting on Phase 4's modular installer).
 
 ### Phase 4 — Host supervisor warm sessions, modular installer & Homebrew tap
-- **Scope:**
+- **Status: done, except the one-click installer UI.**
+  - **Warm processes** (Rust `host.rs` `Warm`, Swift `WarmProcess.swift`): the router and memory are registered `warm`; when a bridge disconnects the process is kept, and the next turn with the same launch (key: command, args with the router config compared by content, cwd, env) attaches to it. One connection at a time (a concurrent one gets a cold process); messages are framed by line; request ids are rewritten per connection so a late answer never reaches the next one (and restored in the `_meta` subscription stamp of `subscriptions/listen` notifications, MCP 2026-07-28, or modern clients never see the acknowledgement); requests left pending are cancelled with `notifications/cancelled`; an idle process stops after `VULCANUS_WARM_SECONDS` (default 600, `0` disables). The gateway, both memory servers and the model server all accept a repeated `initialize`.
+  - **Bundled bun 1.4.5**, checksum-pinned twice (archive from the official `SHASUMS256.txt`, extracted executable): `apps/vulcanus-ui/scripts/prepare-bun.ts` (Linux targets) and `apps/vulcanus-macos/scripts/prepare-bun.sh` (universal binary), next to uv in `sandbox-runtime/`, with bun's license. `which_host`/`whichHost("bun")` fall back to it. Both apps also ship single-file builds of the gateway and memory in their `apps/` resource (no node_modules; `vulcanus-ort` stays external, so they degrade to keywords/FTS5), so a fresh install routes tools without bun, uv or Python.
+  - **Release CI** (`.github/workflows/release.yml`, on `v*` tags): per platform (darwin-arm64, linux-x64, linux-arm64) `scripts/release/package.ts` builds every Bun app with a `vulcanus.release` block in its `package.json` (gateway, memory, charts, models, algo) into `vulcanus-<app>-<version>-<platform>.tar.gz` — bundle, externals installed with `bun install --production` and pruned to the platform (models: 964 → 71 MB), manifest, catalog, launcher — plus `release-<platform>.json` and `SHA256SUMS`. Windows and compiled single binaries are not built (see risks).
+  - **Homebrew tap**: `scripts/release/formulas.ts` writes `vulcanus-<app>.rb` per capability (`depends_on "oven-sh/bun/bun"`, per-platform url/sha256, launcher, caveats, smoke test); the workflow pushes them to `HOMEBREW_TAP_REPO` when `HOMEBREW_TAP_TOKEN` is set.
+  - **Not done:** download/verify/install/uninstall from the desktop's Capabilities UI. Packaged desktops find released capabilities on PATH (Homebrew) or their bundled gateway/memory.
+- **Scope (as planned):**
   - Upgrade `HostSupervisor` (Rust + Swift) to keep warm MCP processes (`vulcanus-gateway`, `vulcanus-memory`) alive across turns with an idle timeout.
   - Add release CI workflow building versioned capability bundles (`vulcanus-{gateway,memory,charts,algo}`) + SHA-256 manifests and optional compiled multi-command binaries for `darwin-arm64`, `linux-x64`, `linux-arm64`, and `windows-x64`.
   - Publish Homebrew tap formulas (`depends_on "oven-sh/bun/bun"` for thin per-capability installs, plus optional standalone compiled `vulcanus` formula).
@@ -290,7 +324,8 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
   - Standalone `brew install` works cleanly in Claude Code, Codex, and OpenCode outside the desktop app.
 
 ### Phase 5 — New modular capabilities (`vulcanus-algo`, `vulcanus-math`, `vulcanus-ml`)
-- **Scope:**
+- **Status: done.** `apps/algo` (Bun, 10 tools: shortest path, spanning tree, topological sort, components/SCC, max flow + min cut, convex hull, nearest neighbours, fuzzy matching, Hungarian assignment, critical-path scheduling; 14 tests; in releases), `apps/math` (Python, numpy + scipy/HiGHS: linear systems, matrix analysis, 11 hypothesis tests, OLS, spectra, LP/MIP with shadow prices; 8 tests), `apps/ml` (Python, polars + scikit-learn: profiling, SQL over files, training with cross-validation vs a baseline, predict, evaluate; optional `onnx` extra; 8 tests). Skills: `algorithms`, `math-statistics`, `tabular-ml`. Rbush/Turf, cvxpy, LightGBM/XGBoost were left out: brute-force k-NN, HiGHS and histogram gradient boosting cover the planned cases without them. `math`/`ml` are uv projects (no Homebrew formula).
+- **Scope (as planned):**
   - Build and release each capability independently with its own `vulcanus-capability.json` and `skills/<name>/SKILL.md`:
     1. `apps/algo` (Bun/TS CLI: graphs, routing, spatial geometry, matching, scheduling)
     2. `apps/math` (opt-in Python `uv` CLI with lazy imports: linear algebra, statistics, FFT, LP/MIP/convex optimization)
@@ -304,6 +339,6 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
 
 - **Shared `bun` runtime vs. compiled executables:** Stable Bun (`1.4.x`) `--compile` embeds the full ~80 MB runtime per binary, so shipping N separate compiled binaries wastes disk space. Using one shared pinned `bun` (desktop) or `depends_on "oven-sh/bun/bun"` (Homebrew) keeps each capability tiny (~0.3–10 MB). Re-evaluate standalone compiled binaries once Bun's experimental `--aot --trim` graduates from canary to stable and handles native addons cleanly.
 - **Native addons in Bun (`@resvg/resvg-js`, `onnxruntime-node`):** Both ship prebuilt N-API binaries per OS/architecture, so CI release archives must package the matching platform binary per target (and bundle a clean sans/mono font with `vulcanus-charts` so headless PNG labels render identically on minimal Linux installs).
-- **`memory_recall(redact=True)` parity:** Confirm before Phase 2 whether built-in deterministic regex redaction + optional delegation to `apps/mcp` / `vulcanus-redact` is sufficient, or if exporting `redact.tflite` → `redact.onnx` for `packages/vulcanus-ort` is worth the one-time conversion so `vulcanus-memory` can run neural PII redaction without Python.
+- **`memory_recall(redact=True)` parity:** Settled in Phase 2 — the Bun port ships the deterministic detector with parity tests and an optional shell delegation hook (`VULCANUS_REDACT_CMD`); neural PII redaction stays Python-only. Exporting `redact.tflite` → `redact.onnx` for `packages/vulcanus-ort` is no longer required for memory; revisit if a neural path is needed without Python.
 - **3D charts (`scatter_3d`, `bubble_3d`):** Vega-Lite is 2D. Confirm before Phase 3 whether to drop 3D scatter/bubble or support them via an embedded offline ECharts-GL / Plotly.js HTML template.
 - **macOS Gatekeeper / Linux packaging for bundled `bun`:** Verify pinned `bun` checksums on every build (same provenance model as `prepare-uv.sh` / `prepare.ts`) and ensure ad-hoc/hardened-runtime signing on macOS includes the bundled `bun` executable and any `.node` native addons.

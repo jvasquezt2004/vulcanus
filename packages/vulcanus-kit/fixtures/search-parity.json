@@ -1,0 +1,162 @@
+{
+  "texts": [
+    "vulcanus__transcribe_audio vulcanus Transcribe speech in an audio or video file into a text file audio_file out",
+    "vulcanus__detect_language vulcanus Detect the spoken language of an audio file with a confidence wav confidence",
+    "vulcanus__identify_speakers vulcanus Group words heard by the speaker into turns speakers speaker_turns",
+    "vulcanus__create_video_clips vulcanus Cut a video into short clips selected by their peak motion video clip start end",
+    "media__remove_background media Remove the background from a photo keep the subject only with an alpha channel photo mask",
+    "charts__generate_scatter_plot charts Generate a scatter plot from a CSV dataset the relationship between two columns dataset x y plot"
+  ],
+  "queries": [
+    "transcribe  speech",
+    "remove the background from a photo",
+    "cut video into clips",
+    "scatter plot",
+    "language",
+    "",
+    "xyz",
+    "speaker turns"
+  ],
+  "results": {
+    "transcribe  speech": [
+      [
+        0,
+        0.01639344262295082
+      ]
+    ],
+    "remove the background from a photo": [
+      [
+        4,
+        0.01639344262295082
+      ],
+      [
+        5,
+        0.016129032258064516
+      ],
+      [
+        2,
+        0.015873015873015872
+      ],
+      [
+        1,
+        0.015625
+      ]
+    ],
+    "cut video into clips": [
+      [
+        3,
+        0.01639344262295082
+      ],
+      [
+        0,
+        0.016129032258064516
+      ],
+      [
+        2,
+        0.015873015873015872
+      ]
+    ],
+    "scatter plot": [
+      [
+        5,
+        0.01639344262295082
+      ]
+    ],
+    "language": [
+      [
+        1,
+        0.01639344262295082
+      ]
+    ],
+    "": [],
+    "xyz": [],
+    "speaker turns": [
+      [
+        2,
+        0.01639344262295082
+      ]
+    ]
+  },
+  "tokens_sample": {
+    "vulcanus__transcribe_audio vulcanus Transcribe speech in an audio or video file into a text file audio_file out": [
+      "vulcanus",
+      "transcribe",
+      "audio",
+      "vulcanus",
+      "transcribe",
+      "speech",
+      "in",
+      "an",
+      "audio",
+      "or",
+      "video",
+      "file",
+      "into",
+      "a",
+      "text",
+      "file",
+      "audio",
+      "file",
+      "out"
+    ],
+    "vulcanus__detect_language vulcanus Detect the spoken language of an audio file with a confidence wav confidence": [
+      "vulcanus",
+      "detect",
+      "language",
+      "vulcanus",
+      "detect",
+      "the",
+      "spoken",
+      "language",
+      "of",
+      "an",
+      "audio",
+      "file",
+      "with",
+      "a",
+      "confidence",
+      "wav",
+      "confidence"
+    ],
+    "vulcanus__identify_speakers vulcanus Group words heard by the speaker into turns speakers speaker_turns": [
+      "vulcanus",
+      "identify",
+      "speakers",
+      "vulcanus",
+      "group",
+      "words",
+      "heard",
+      "by",
+      "the",
+      "speaker",
+      "into",
+      "turns",
+      "speakers",
+      "speaker",
+      "turns"
+    ]
+  },
+  "keywords_sample": {
+    "transcribe  speech": [
+      "transcribe",
+      "speech"
+    ],
+    "remove the background from a photo": [
+      "remove",
+      "the",
+      "background",
+      "from",
+      "photo"
+    ],
+    "cut video into clips": [
+      "cut",
+      "video",
+      "into",
+      "clips"
+    ],
+    "scatter plot": [
+      "scatter",
+      "plot"
+    ]
+  }
+}

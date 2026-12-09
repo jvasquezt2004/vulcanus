@@ -1,0 +1,71 @@
+{
+  "name": "vulcanus-models",
+  "version": "0.1.0",
+  "description": "Local audio, image and text models for coding agents, served over MCP through the Desert Ant Labs JavaScript SDK",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "vulcanus-models": "./src/index.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "bun build src/index.ts src/worker.ts --outdir dist --target bun --minify --packages external",
+    "catalog": "bun src/index.ts catalog --file catalog.json",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@desert-ant-labs/align": "6.0.1",
+    "@desert-ant-labs/clear": "6.0.1",
+    "@desert-ant-labs/core": "6.0.1",
+    "@desert-ant-labs/ear": "6.0.1",
+    "@desert-ant-labs/emo": "6.0.1",
+    "@desert-ant-labs/eye": "6.0.1",
+    "@desert-ant-labs/gist": "6.0.1",
+    "@desert-ant-labs/moderator": "6.0.1",
+    "@desert-ant-labs/redact": "6.0.1",
+    "@desert-ant-labs/tongue": "6.0.1",
+    "@desert-ant-labs/toxic": "6.0.1",
+    "@desert-ant-labs/uhm": "6.0.1",
+    "@desert-ant-labs/voz": "6.0.1",
+    "@desert-ant-labs/who": "6.0.1",
+    "koffi": "^3.4.1",
+    "onnxruntime-node": "^1.31.1",
+    "sharp": "^0.35.6",
+    "vulcanus-kit": "workspace:*",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.6.0"
+  },
+  "vulcanus": {
+    "release": {
+      "desc": "Local audio, image and text model tools for coding agents, over MCP",
+      "command": "vulcanus-models",
+      "entries": [
+        "src/index.ts",
+        "src/worker.ts"
+      ],
+      "external": [
+        "@desert-ant-labs/*",
+        "koffi",
+        "onnxruntime-node",
+        "sharp"
+      ],
+      "platforms": [
+        "darwin-arm64",
+        "linux-x64",
+        "linux-arm64"
+      ],
+      "smoke": {
+        "args": [
+          "list"
+        ],
+        "expect": "transcribe_audio"
+      }
+    }
+  }
+}

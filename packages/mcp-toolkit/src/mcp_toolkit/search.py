@@ -1,11 +1,9 @@
 import logging
+import math
 import platform
 import re
 import sys
 import threading
-
-import bm25s
-import numpy as np
 
 log = logging.getLogger("vulcanus_mcp")
 RRF_K = 60
@@ -58,9 +56,53 @@ def keywords(query: str) -> list[str]:
     return [word for word in tokens(query) if len(word) > 2 or any(c.isdigit() for c in word)]
 
 
-def ranks(scores) -> np.ndarray:
-    r = np.empty(len(scores), dtype=int)
-    r[np.argsort(-np.asarray(scores))] = np.arange(len(scores))
+class BM25:
+    """Pure-Python BM25 (Robertson/Sparck Jones), k1=1.5, b=0.75.
+
+    The index is rebuilt whenever a server's tool list changes, so it is deliberately small and dependency-free."""
+
+    def __init__(self, k1: float = 1.5, b: float = 0.75):
+        self.k1 = k1
+        self.b = b
+        self.docs: list[list[str]] = []
+        self.doc_len: list[int] = []
+        self.avg_len = 0.0
+        self.df: dict[str, int] = {}
+        self.n = 0
+
+    def index(self, tokenized_docs: list[list[str]]) -> None:
+        self.docs = list(tokenized_docs)
+        self.n = len(self.docs)
+        self.doc_len = [len(doc) for doc in self.docs]
+        self.avg_len = sum(self.doc_len) / self.n if self.n else 0.0
+        self.df = {}
+        for doc in self.docs:
+            for term in set(doc):
+                self.df[term] = self.df.get(term, 0) + 1
+
+    def get_scores(self, query_words: list[str]) -> list[float]:
+        scores = [0.0] * self.n
+        for i, doc in enumerate(self.docs):
+            tf: dict[str, int] = {}
+            for term in doc:
+                tf[term] = tf.get(term, 0) + 1
+            score = 0.0
+            for word in set(query_words):
+                df = self.df.get(word, 0)
+                if df == 0:
+                    continue
+                idf = math.log((self.n - df + 0.5) / (df + 0.5) + 1)
+                f = tf.get(word, 0)
+                score += idf * (f * (self.k1 + 1)) / (f + self.k1 * (1 - self.b + self.b * self.doc_len[i] / self.avg_len))
+            scores[i] = score
+        return scores
+
+
+def ranks(scores: list[float]) -> list[int]:
+    """The rank of each score, best first (0 = highest)."""
+    r = [0] * len(scores)
+    for rank, i in enumerate(sorted(range(len(scores)), key=lambda i: -scores[i])):
+        r[i] = rank
     return r
 
 
@@ -75,8 +117,8 @@ class HybridSearch:
         self.summaries = summaries or texts
         self.bm25 = None
         if texts:
-            self.bm25 = bm25s.BM25()
-            self.bm25.index([tokens(t) or ["_"] for t in texts], show_progress=False)
+            self.bm25 = BM25()
+            self.bm25.index([tokens(t) or ["_"] for t in texts])
         self.vectors = None
         self.use_embeddings = use_embeddings and bool(texts)
         self.warming = False
@@ -93,6 +135,8 @@ class HybridSearch:
 
     def _load(self):
         try:
+            import numpy as np
+
             self.vectors = np.array(list(model().embed([f"passage: {summary}" for summary in self.summaries])))
         except Exception as e:  # noqa: BLE001 - offline, no disk...: keep working with BM25 alone
             log.warning("embeddings unavailable (%s); searching with BM25 only", e)
@@ -103,8 +147,15 @@ class HybridSearch:
             return []
         self.warm()
         words = keywords(query)
-        lists = [self.bm25.get_scores(words) if words else np.zeros(len(self.texts))]
+        lists = [self.bm25.get_scores(words) if words else [0.0] * len(self.texts)]
         if self.vectors is not None:
+            import numpy as np
+
             lists.append(self.vectors @ next(iter(model().embed([f"query: {query}"]))))
-        fused = np.sum([1.0 / (RRF_K + ranks(s) + 1) * ((s > 0) | (j > 0)) for j, s in enumerate(lists)], axis=0)  # BM25 only votes for texts it matched
-        return [(int(i), float(fused[i])) for i in np.argsort(-fused)[:k] if fused[i] > 0]
+        fused = [0.0] * len(self.texts)
+        for j, s in enumerate(lists):
+            r = ranks(s)
+            for i in range(len(s)):
+                if (s[i] > 0) or (j > 0):  # BM25 only votes for texts it matched
+                    fused[i] += 1.0 / (RRF_K + r[i] + 1)
+        return [(i, fused[i]) for i in sorted(range(len(fused)), key=lambda i: -fused[i])[:k] if fused[i] > 0]

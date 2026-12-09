@@ -109,7 +109,7 @@ public final class HarnessManager: Sendable {
         if let supervisor, let cwd {
             for server in servers {
                 if let launch = server.hostLaunch {
-                    supervisor.register(server.manifest.id, HostLaunch(command: launch.command, args: launch.args, cwd: cwd))
+                    supervisor.register(server.manifest.id, HostLaunch(command: launch.command, args: launch.args, cwd: cwd, env: launch.env, warm: server.manifest.id == "memory"))
                 }
             }
         }
@@ -265,7 +265,7 @@ public final class HarnessManager: Sendable {
         if Task.isCancelled { return }
         let routing = try await capabilityFinder.routing(servers: servers, cwd: cwd, bridge: bridge)
         if let supervisor, let launch = routing.routerHost {
-            supervisor.register("vulcanus-router", HostLaunch(command: launch.command, args: launch.args, cwd: cwd))
+            supervisor.register("vulcanus-router", HostLaunch(command: launch.command, args: launch.args, cwd: cwd, env: launch.env, warm: true))
         }
         var paths = routing.runtimePaths
         paths += Capabilities.runtimePaths(servers.filter { $0.manifest.kind == .cli && $0.enabled }.compactMap(\.launch))

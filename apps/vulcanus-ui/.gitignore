@@ -8,3 +8,4 @@ src-tauri/sandbox-runtime/
 packaging/pkg/
 packaging/src/
 packaging/*.pkg.tar.*
+src-tauri/bundled-apps/

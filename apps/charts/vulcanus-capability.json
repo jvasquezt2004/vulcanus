@@ -1,0 +1,8 @@
+{
+  "id": "charts",
+  "kind": "cli",
+  "name": "Chart generation",
+  "description": "Generate interactive charts from CSV files, or render Vega-Lite specs (offline HTML, plus PNG with --png).",
+  "command": "vulcanus-charts",
+  "overrideEnv": "VULCANUS_CHARTS_PROJECT"
+}

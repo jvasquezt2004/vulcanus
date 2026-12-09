@@ -6,3 +6,6 @@ xcuserdata/
 # SwiftPM
 VulcanusKit/.build/
 VulcanusKit/.swiftpm/
+
+# SwiftPM at the package root
+.build/

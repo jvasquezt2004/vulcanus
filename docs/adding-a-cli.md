@@ -2,7 +2,7 @@
 
 Use a CLI for independent file operations, batch processing, or a library environment the agent can script. Use MCP when a running process needs to retain a live session, loaded models, or shared results. A skill explains when and how to use either interface.
 
-The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run **on the host** through the app's supervisor and a stdio bridge from the sandboxed harness; they need no MCP server or search index. Only register commands you trust. A manifest can set `"runtime": "sandbox"` to keep a dependency-free CLI inside the sandbox instead. The charts project is a complete example: [manifest](../apps/charts-mcp/vulcanus-capability.json), [entry point](../apps/charts-mcp/src/charts_mcp/main.py), and [skill](../skills/chart-selection/SKILL.md).
+The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run **on the host** through the app's supervisor and a stdio bridge from the sandboxed harness; they need no MCP server or search index. Only register commands you trust. A manifest can set `"runtime": "sandbox"` to keep a dependency-free CLI inside the sandbox instead. The charts project is a complete example: [manifest](../apps/charts/vulcanus-capability.json) (the Bun port — the desktop prefers it), [entry point](../apps/charts/src/index.ts), [the Python fallback](../apps/charts-mcp/vulcanus-capability.json) (used when the Bun port is unavailable), and [skill](../skills/chart-selection/SKILL.md).
 
 ## 1. Build a command
 
@@ -45,7 +45,7 @@ In `apps/stats-cli/pyproject.toml`:
 name = "stats-cli"
 version = "0.1.0"
 requires-python = ">=3.13"
-dependencies = ["mcp-toolkit", "pydantic>=2"]
+dependencies = ["mcp-toolkit", "pydantic>=2"]  # base only: pydantic; the CLI needs no mcp extra
 
 [project.scripts]
 stats = "stats_cli.main:main"
@@ -109,11 +109,11 @@ On macOS and Linux the CLI runs on the host, so it sees your real dependencies, 
 
 ## 4. Validate before removing an MCP interface
 
-For charts, first run `uv sync --project apps/charts-mcp`, then start or rebuild the desktop and refresh capabilities. **Chart generation** should say **CLI**. In a separate working folder, try:
+For charts, make sure the Bun port is available (`bun install` in `apps/charts`, or the desktop's PATH-installed `vulcanus-charts`) — or fall back to the Python charts-mcp project (`uv sync --project apps/charts-mcp`) — then start or rebuild the desktop and refresh capabilities. **Chart generation** should say **CLI**. In a separate working folder, try:
 
 - A bar chart from CSV, then a second chart in the same chat.
 - A chart with `--png` and several charts in one batch.
-- A custom subplot through `charts run script.py` with `include_plotlyjs=True` so the board needs no external scripts.
+- A custom chart through `charts render --spec <spec.vl.json>` (local `data.url` files inlined; remote URLs rejected) — or, in the Python fallback, a custom subplot through `charts run script.py` with `include_plotlyjs=True` so the board needs no external scripts.
 - Disable and re-enable the capability, then repeat in Claude Code, Codex and OpenCode.
 
 Verify generated files, board rendering, and that charts use shell calls rather than `search_tools`. Keep the chart MCP entry point until these app-level checks pass. Model and memory MCP servers serve separate purposes.
@@ -146,6 +146,18 @@ bun build --compile ./src/index.ts --outfile my-cli
 
 Discovery resolves `my-cli` on the host PATH; the supervisor starts it directly. No project runtime, no `pyproject.toml`, no sandbox grants needed. The app binary is the only thing the sandbox sees (as the bridge stub).
 
+**Bun workspace app (what `apps/algo` does).** Give the manifest the installed command name and a `bun` entry; the desktop runs `vulcanus-algo` when it is on PATH, otherwise `bun run <project>/dist/index.js` (when built) or the entry, with the bundled pinned bun when the user has none:
+
+```json
+{
+  "id": "algo", "kind": "cli", "name": "Algorithms", "description": "Graphs, flows, geometry, matching and scheduling.",
+  "command": "vulcanus-algo",
+  "bun": "src/index.ts"
+}
+```
+
+Add the app to the root `package.json` workspaces and build its CLI with `runCli` from `vulcanus-kit` (zod schemas, the same `list`/`--help`/`catalog`/exit-code contract as the Python toolkit). To ship it in releases and the Homebrew tap, add a `vulcanus.release` block to its `package.json` (`command`, `entries`, native `external` packages, `platforms`, a `smoke` test); `scripts/release/package.ts` and the release workflow pick it up. [`apps/algo`](../apps/algo) and [`skills/algorithms`](../skills/algorithms/SKILL.md) are a complete small example; [`apps/math`](../apps/math) and [`apps/ml`](../apps/ml) are the Python equivalents (`mcp-toolkit` base only, heavy imports inside `run`).
+
 **Interpreter plus script.** Use `args` for the fixed prefix. Relative paths beginning with `./` or `../` resolve against the capability's project directory, so the manifest works in a checkout and in a bundle:
 
 ```json
@@ -160,4 +172,4 @@ The host launch becomes `bun run /absolute/path/to/src/index.ts`, with the agent
 
 An MCP server in TypeScript works the same way: it only has to speak MCP over stdio. Give its manifest `command: "bun"` and `args: ["run", "./src/index.ts"]`, or point `command` at a compiled binary. The harness's MCP config still uses the bridge stub, so the server's language is invisible to Claude Code, Codex and OpenCode.
 
-Keep file-path arguments relative to the selected working folder in your CLI's own interface — the host process runs with that folder as its cwd. Diagnostics on stderr are fine; the bridge forwards stdout to the agent.
+Keep file-path arguments relative to the selected working folder in your CLI's own interface — the host process runs with that folder as its cwd. The bridge gives the agent your stdout, your stderr and your exit code (framed over the host socket and written back to the sandboxed command's own streams), so put error messages on stderr and exit non-zero on failure. An MCP server's stderr stays in the app's log.

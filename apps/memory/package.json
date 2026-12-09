@@ -1,0 +1,45 @@
+{
+  "name": "vulcanus-memory",
+  "version": "0.2.0",
+  "description": "Long-term memory for coding agents: MCP stdio server (bun:sqlite + FTS5 + embeddings)",
+  "type": "module",
+  "bin": {
+    "vulcanus-memory": "./src/index.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./store": "./src/store.ts"
+  },
+  "scripts": {
+    "build": "bun build src/index.ts --outfile dist/index.js --target bun --external vulcanus-ort --minify",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "vulcanus-kit": "workspace:*",
+    "vulcanus-ort": "workspace:*",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.6.0"
+  },
+  "vulcanus": {
+    "release": {
+      "desc": "Long-term memory MCP server for coding agents",
+      "command": "vulcanus-memory",
+      "entries": [
+        "src/index.ts"
+      ],
+      "external": [
+        "@huggingface/transformers"
+      ],
+      "smoke": {
+        "args": [
+          "--help"
+        ],
+        "expect": "Usage"
+      }
+    }
+  }
+}

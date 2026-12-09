@@ -68,7 +68,11 @@ async def run(settings: Settings, name: str, tools: list, instructions: str | No
             await holder["gw"].on_downstream_change(d)
 
     async with AsyncExitStack() as stack:
-        connected = [d for d in (Downstream(cfg, on_change) for cfg in servers) if await d.connect(stack, settings.connect_timeout)]
+        async def connect(cfg):
+            d = Downstream(cfg, on_change)
+            return d if await d.connect(stack, settings.connect_timeout) else None
+
+        connected = [d for d in await asyncio.gather(*[connect(cfg) for cfg in servers]) if d is not None]
         sources = [LocalSource(name, tools, instructions)] if tools else []
         gw = holder["gw"] = Gateway([*sources, *connected], settings)
         for downstream in connected:

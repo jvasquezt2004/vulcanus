@@ -8,12 +8,13 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, Union, get_args, get_origin
 
 from pydantic import ValidationError
 
-from .gateway import problems
+from .validation import problems
 from .local import Tool, progress_to
 
 # An extra command of one server, next to its tools: (what `list` says about it, what runs it with the remaining arguments)
@@ -48,6 +49,40 @@ def parser(prog: str, tool: Tool) -> argparse.ArgumentParser:
     return p
 
 
+def catalog_document(name: str, tools: list[Tool]) -> dict:
+    """The static catalog document for this server.
+
+    Exactly what the live `mcp-toolkit://catalog` resource serves today — the same entries built
+    through the same `Catalog`/`LocalSource` code path — wrapped in the envelope the TypeScript
+    gateway reads. Toolkit-based servers always route their calls through `call_tool`, so the
+    envelope says `usesCatalog: true`.
+    """
+    from .catalog import Catalog
+    from .local import LocalSource
+
+    source = LocalSource(name, tools)
+    entries = Catalog([source]).entries
+    tools_payload = [entry.exposed().model_dump(mode="json", by_alias=True, exclude_none=True) for entry in entries]
+    return {"version": 1, "usesCatalog": True, "tools": tools_payload}
+
+
+def catalog_command(name: str, tools: list[Tool], argv: list[str]) -> int:
+    """Emit this server's catalog as JSON: the document the static catalog resource serves today."""
+    parser = argparse.ArgumentParser(prog=f"{name} catalog",
+                                     description="Emit this server's tool catalog as JSON (the same document the mcp-toolkit://catalog resource serves).")
+    parser.add_argument("--file", metavar="PATH", help="write the catalog to PATH instead of stdout")
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        print(f"{name}: unknown argument {unknown[0]!r}", file=sys.stderr)
+        return 2
+    text = json.dumps(catalog_document(name, tools))
+    if args.file:
+        Path(args.file).write_text(text + "\n")
+    else:
+        print(text)
+    return 0
+
+
 def first_sentence(text: str, most: int = 110) -> str:
     sentence = text.strip().split(". ")[0].rstrip(".").replace("\n", " ")
     return sentence if len(sentence) <= most else sentence[:most - 3].rstrip() + "..."
@@ -62,6 +97,8 @@ def run_cli(name: str, tools: list[Tool], argv: list[str], commands: dict[str, C
         return 0
     command, rest = argv[0], argv[1:]
 
+    if command == "catalog":
+        return catalog_command(name, tools, rest)
     if command == "list":
         rows = [(tool.name, first_sentence(tool.description)) for tool in tools] + [(extra, text) for extra, (text, _) in commands.items()]
         width = max((len(row[0]) for row in rows), default=0)

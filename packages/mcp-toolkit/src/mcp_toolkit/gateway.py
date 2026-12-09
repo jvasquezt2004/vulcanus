@@ -10,6 +10,7 @@ from .catalog import Catalog, Entry
 from .config import Settings
 from .downstream import Downstream, ToolSource
 from .search import HybridSearch
+from .validation import problems
 
 log = logging.getLogger("vulcanus_mcp")
 
@@ -29,11 +30,6 @@ class SessionState(BaseModel):
 
 def text_result(text: str, error: bool = False) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=error)
-
-
-def problems(tool: str, e: ValidationError) -> str:
-    """What is wrong with the arguments, one clause per field, for whoever sent them."""
-    return f"Invalid arguments for {tool}: " + "; ".join(f"{'.'.join(map(str, err['loc'])) or 'arguments'}: {err['msg']}" for err in e.errors())
 
 
 def invalid_arguments(tool: str, e: ValidationError) -> types.CallToolResult:

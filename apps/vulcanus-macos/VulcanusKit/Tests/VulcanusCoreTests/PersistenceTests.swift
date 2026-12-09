@@ -22,6 +22,23 @@ func temporaryDirectory() throws -> URL {
         #expect(saved.harness == .codex)
     }
 
+    @Test func capabilityEnvKeepsStringValuesUnderEnvStyleKeysAndIsOwnerOnly() throws {
+        let dir = try temporaryDirectory()
+        let settings = SettingsStore(dataDirectory: dir)
+        #expect(try settings.loadJSON()["capabilityEnv"] == [:])
+        try settings.save([
+            "capabilityEnv": [
+                "vulcanus": ["DESERT_ANT_API_KEY": "dal_1", "lower": "x", "NUM": 3],
+                "empty": ["bad key": "y"], "notanobject": "z",
+            ]
+        ])
+        try settings.save(harness: .codex)
+        let saved = try SettingsStore(dataDirectory: dir).load()
+        #expect(saved.capabilityEnv == ["vulcanus": ["DESERT_ANT_API_KEY": "dal_1"]])
+        let attributes = try FileManager.default.attributesOfItem(atPath: dir.appending(path: "settings.json").path)
+        #expect((attributes[.posixPermissions] as? Int) == 0o600)
+    }
+
     @Test func invalidJSONFallsBackToDefaults() throws {
         let dir = try temporaryDirectory()
         try Data("{broken".utf8).write(to: dir.appending(path: "settings.json"))

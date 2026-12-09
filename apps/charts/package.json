@@ -1,0 +1,50 @@
+{
+  "name": "vulcanus-charts",
+  "version": "0.3.0",
+  "description": "Chart generation for coding agents: offline HTML charts via Vega-Lite and headless PNG via resvg (CSV datasets)",
+  "type": "module",
+  "bin": {
+    "vulcanus-charts": "./src/index.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "bun build src/index.ts --outfile dist/index.js --target bun --minify",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "vulcanus-kit": "workspace:*",
+    "vega": "^6.4.0",
+    "vega-lite": "^6.5.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.6.0"
+  },
+  "vulcanus": {
+    "release": {
+      "desc": "Offline Vega-Lite charts (HTML and PNG) from CSV files, as a CLI",
+      "command": "vulcanus-charts",
+      "entries": [
+        "src/index.ts"
+      ],
+      "external": [
+        "@resvg/resvg-js",
+        "vega"
+      ],
+      "files": [
+        "assets"
+      ],
+      "smoke": {
+        "args": [
+          "list"
+        ],
+        "expect": "generate_scatter_plot"
+      }
+    }
+  }
+}

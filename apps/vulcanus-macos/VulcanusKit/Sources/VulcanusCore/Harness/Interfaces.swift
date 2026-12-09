@@ -53,11 +53,18 @@ public struct HostLaunch: Sendable, Hashable {
     public var command: String
     public var args: [String]
     public var cwd: String?
+    /// Added to the host environment (values from Settings, such as an API key).
+    public var env: [String: String]
+    /// Keep the process between turns (MCP servers that are cheap to keep and slow to start: the
+    /// router and memory). Never for CLIs.
+    public var warm: Bool
 
-    public init(command: String, args: [String], cwd: String?) {
+    public init(command: String, args: [String], cwd: String?, env: [String: String] = [:], warm: Bool = false) {
         self.command = command
         self.args = args
         self.cwd = cwd
+        self.env = env
+        self.warm = warm
     }
 }
 

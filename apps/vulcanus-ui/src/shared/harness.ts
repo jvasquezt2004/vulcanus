@@ -71,6 +71,15 @@ export interface RunRequest {
 	effort?: string;
 }
 
+/** A value the user sets for a capability, passed to it as an environment variable. */
+export interface CapabilitySetting {
+	key: string;
+	label: string;
+	help?: string;
+	/** Shown masked. */
+	secret?: boolean;
+}
+
 export interface Capability {
 	id: string;
 	kind?: "mcp" | "cli";
@@ -79,6 +88,8 @@ export interface Capability {
 	available: boolean;
 	reason?: string;
 	enabled: boolean;
+	/** Values the capability reads from Settings (an API key, ...). */
+	settings?: CapabilitySetting[];
 }
 
 export interface Skill extends Capability {
@@ -125,6 +136,8 @@ export interface AppSettings {
 	selections: Partial<Record<HarnessId, { model?: string; effort?: string }>>;
 	/** Missing entries are enabled by default. */
 	capabilityEnabled: Record<string, boolean>;
+	/** Per capability, the environment values set in Settings: {id: {ENV_KEY: value}}. */
+	capabilityEnv: Record<string, Record<string, string>>;
 	/** App-owned skills only; missing entries are enabled by default. */
 	skillEnabled: Record<string, boolean>;
 }
@@ -134,5 +147,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	cwd: null,
 	selections: {},
 	capabilityEnabled: {},
+	capabilityEnv: {},
 	skillEnabled: {},
 };

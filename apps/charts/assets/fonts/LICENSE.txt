@@ -1,0 +1,18 @@
+DejaVu Sans and DejaVu Sans Bold
+(C) 2004-2016 DejaVu fonts team (see http://dejavu-fonts.github.io)
+This font is a free and fully-featured (including non-latin) font.
+It is distributed under this license:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this file (the "Font Software"), to deal in the Font Software without
+restriction, including without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of the Font Software,
+and to permit persons to whom the Font Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Font Software.
+
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.

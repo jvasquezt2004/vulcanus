@@ -18,8 +18,11 @@ public actor ShellEnvironment {
     }
 
     /// The bundled `uv`, used inside the sandbox.
-    public nonisolated var bundledUV: URL? {
-        guard let bundled = resources?.appending(path: "sandbox-runtime/uv"),
+    public nonisolated var bundledUV: URL? { bundled("uv") }
+
+    /// The app's pinned runtimes (`uv`, `bun`) in its resources, when this build carries them.
+    public nonisolated func bundled(_ bin: String) -> URL? {
+        guard let bundled = resources?.appending(path: "sandbox-runtime/\(bin)"),
             FileManager.default.isExecutableFile(atPath: bundled.path)
         else { return nil }
         return bundled
@@ -45,7 +48,7 @@ public actor ShellEnvironment {
     /// their project (and its extras); the bundled one is the fallback for packaged installs.
     public func whichHost(_ bin: String) async -> URL? {
         if let found = Self.which(bin, in: await path()) { return found }
-        return bin == "uv" ? bundledUV : nil
+        return bin == "uv" || bin == "bun" ? bundled(bin) : nil
     }
 
     public func require(_ bin: String) async throws -> URL {

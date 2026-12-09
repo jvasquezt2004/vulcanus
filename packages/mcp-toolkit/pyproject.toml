@@ -4,12 +4,19 @@ version = "0.1.0"
 description = "Reusable tools and searchable gateway for MCP servers"
 requires-python = ">=3.13"
 dependencies = [
-    "bm25>=0.3.16",
-    "fastembed>=0.9.1",
-    "httpx2",
-    "mcp>=2.3.0",
-    "numpy>=2.5.4",
     "pydantic>=2.14.2",
+]
+
+[project.optional-dependencies]
+# Everything needed to serve tools over MCP: the SDK, and httpx2 for servers behind the gateway.
+mcp = [
+    "mcp>=2.3.0",
+    "httpx2",
+]
+# Only needed when running the Python `mcp-gateway` standalone: the embedding model behind the search.
+gateway = [
+    "fastembed>=0.9.1",
+    "numpy>=2.5.4",
 ]
 
 [project.scripts]
@@ -20,4 +27,11 @@ requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest>=9.2.0"]
+# Development installs the full package (base + all extras) so the tests exercise the gateway and the CLI.
+dev = [
+    "pytest>=9.2.0",
+    "mcp>=2.3.0",
+    "httpx2",
+    "fastembed>=0.9.1",
+    "numpy>=2.5.4",
+]
