@@ -20,17 +20,20 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var selections: [String: ModelSelection]
     /// Missing entries are enabled by default.
     public var capabilityEnabled: [String: Bool]
+    /// Per capability, the environment values set in Settings: [id: [ENV_KEY: value]].
+    public var capabilityEnv: [String: [String: String]]
     /// App-owned skills only; missing entries are enabled by default.
     public var skillEnabled: [String: Bool]
 
     public init(
         harness: HarnessID = .claude, cwd: String? = nil, selections: [String: ModelSelection] = [:],
-        capabilityEnabled: [String: Bool] = [:], skillEnabled: [String: Bool] = [:]
+        capabilityEnabled: [String: Bool] = [:], capabilityEnv: [String: [String: String]] = [:], skillEnabled: [String: Bool] = [:]
     ) {
         self.harness = harness
         self.cwd = cwd
         self.selections = selections
         self.capabilityEnabled = capabilityEnabled
+        self.capabilityEnv = capabilityEnv
         self.skillEnabled = skillEnabled
     }
 
@@ -53,6 +56,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
         }
         self.selections = selections
         capabilityEnabled = (json["capabilityEnabled"].object ?? [:]).compactMapValues(\.bool)
+        capabilityEnv = (json["capabilityEnv"].object ?? [:]).compactMapValues { values in
+            values.object.map { $0.compactMapValues(\.string) }
+        }
         skillEnabled = (json["skillEnabled"].object ?? [:]).compactMapValues(\.bool)
     }
 }

@@ -37,9 +37,11 @@ import Testing
         #expect(config["mcpServers"]["stats"]["args"] == ["--workspace", "/work"])
         for name in ["vulcanus", "stats", "disabled", "missing"] {
             #expect(prepared.selection.codex["mcp_servers"][name]["enabled"] == false)
-            #expect(prepared.selection.openCode["mcp"][name]["enabled"] == false)
+            #expect(prepared.selection.openCode["mcp"]["servers"][name]["enabled"] == false)
+            #expect(prepared.selection.openCode["mcp"]["servers"][name]["disabled"] == true, "standalone OpenCode ignores enabled: false")
         }
         #expect(prepared.selection.codex["mcp_servers"]["memory"]["enabled"] == true)
+        #expect(prepared.selection.openCode["mcp"]["servers"]["memory"]["disabled"] == false)
     }
 
     @Test func disabledAndUnavailableCapabilitiesStayIndependent() throws {
@@ -49,7 +51,7 @@ import Testing
         #expect(prepared.routerConfig == nil)
         #expect(prepared.selection.enabled.isEmpty)
         #expect(prepared.selection.codex["mcp_servers"]["missing"]["enabled"] == false)
-        #expect(prepared.selection.openCode["mcp"]["missing"]["command"] == ["missing", "--project", "/work"])
+        #expect(prepared.selection.openCode["mcp"]["servers"]["missing"]["command"] == ["missing", "--project", "/work"])
         #expect(prepared.selection.claude == ["mcpServers": [:]])
     }
 
@@ -258,6 +260,90 @@ import Testing
         let empty = FileManager.default.temporaryDirectory.appending(path: "vulcanus-gateway-test-\(UUID().uuidString)/apps/gateway", directoryHint: .isDirectory)
         #expect(Capabilities.bunGatewayLaunch(URL(filePath: "/usr/local/bin/bun"), empty) == nil)
         try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func manifestsValidateBunPlatformsAndSettings() {
+        func manifest(_ extra: [String: JSONValue]) -> CapabilityManifest? {
+            var value: [String: JSONValue] = ["id": "demo", "name": "Demo", "description": "d", "command": "demo"]
+            for (key, item) in extra { value[key] = item }
+            return CapabilityManifest(json: .object(value))
+        }
+        let ok = manifest([
+            "bun": "src/index.ts", "platforms": ["darwin-arm64"],
+            "settings": [["key": "DEMO_API_KEY", "label": "Key", "help": "h", "secret": true]],
+        ])
+        #expect(ok?.bun == "src/index.ts")
+        #expect(ok?.platforms == ["darwin-arm64"])
+        #expect(ok?.settings == [CapabilitySetting(key: "DEMO_API_KEY", label: "Key", help: "h", secret: true)])
+        #expect(manifest(["bun": ""]) == nil)
+        #expect(manifest(["platforms": "darwin-arm64"]) == nil)
+        #expect(manifest(["settings": [["key": "lower", "label": "x"]]]) == nil, "env keys are upper snake case")
+        #expect(manifest(["settings": [["key": "OK"]]]) == nil, "a setting needs a label")
+    }
+
+    @Test func settingsEnvironmentPassesOnlyDeclaredNonBlankKeys() {
+        let manifest = CapabilityManifest(json: [
+            "id": "demo", "name": "Demo", "description": "d", "command": "demo",
+            "settings": [["key": "DEMO_API_KEY", "label": "Key"], ["key": "DEMO_EMPTY", "label": "Empty"]],
+        ])!
+        let settings = AppSettings(capabilityEnv: ["demo": ["DEMO_API_KEY": " dal_123 ", "DEMO_EMPTY": "  ", "PATH": "/evil"], "other": ["DEMO_API_KEY": "x"]])
+        #expect(manifest.settingsEnvironment(settings) == ["DEMO_API_KEY": "dal_123"])
+    }
+
+    func discoverFlat(_ manifest: JSONValue, settings: AppSettings) async throws -> [CapabilityServer] {
+        let data = FileManager.default.temporaryDirectory.appending(path: "vulcanus-caps-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: data.appending(path: "capabilities"), withIntermediateDirectories: true)
+        try manifest.data().write(to: data.appending(path: "capabilities/demo.json"))
+        defer { try? FileManager.default.removeItem(at: data) }
+        let paths = AppPaths(data: data, resources: URL(filePath: "/nonexistent-resources"), checkout: nil)
+        let caps = Capabilities(environment: ShellEnvironment(resources: nil, path: "/bin:/usr/bin"), paths: paths, enforced: false)
+        return await caps.discover(cwd: "/work", settings: settings, bridge: nil)
+    }
+
+    @Test func platformGatedCapabilitiesAreUnavailableElsewhere() async throws {
+        let elsewhere = try await discoverFlat(["id": "demo", "name": "Demo", "description": "d", "command": "sh", "platforms": ["nowhere-x"]], settings: AppSettings())
+        let demo = try #require(elsewhere.first { $0.manifest.id == "demo" })
+        #expect(demo.launch == nil)
+        #expect(demo.reason?.contains("nowhere-x") == true)
+        let here = try await discoverFlat(["id": "demo", "name": "Demo", "description": "d", "command": "sh", "platforms": [.string(platformKey())]], settings: AppSettings())
+        #expect(here.first { $0.manifest.id == "demo" }?.launch != nil)
+    }
+
+    @Test func settingsReachTheLaunchEnvTheRouterConfigAndTheCapability() async throws {
+        let servers = try await discoverFlat(
+            ["id": "demo", "name": "Demo", "description": "d", "command": "sh", "settings": [["key": "DEMO_API_KEY", "label": "API key", "secret": true]]],
+            settings: AppSettings(capabilityEnv: ["demo": ["DEMO_API_KEY": "dal_1"]]))
+        let demo = try #require(servers.first { $0.manifest.id == "demo" })
+        #expect(demo.launch?.env == ["DEMO_API_KEY": "dal_1"])
+        #expect(demo.capability.settings?.first?.secret == true)
+        let plan = try RoutingPlan(servers: [demo], cwd: "/work", router: router)
+        let prepared = try plan.prepare(configDirectory: configs)
+        let config = try JSONValue.parse(Data(contentsOf: try #require(prepared.routerConfig).url))
+        #expect(config["mcpServers"]["demo"]["env"]["DEMO_API_KEY"].string == "dal_1")
+    }
+
+    @Test func bunEntryLaunchPrefersDistOverTheSourceEntry() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vulcanus-bun-entry-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let project = dir.appending(path: "apps/models", directoryHint: .isDirectory)
+        let bin = dir.appending(path: "bin", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: project.appending(path: "src"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: project.appending(path: "package.json"))
+        try Data("".utf8).write(to: project.appending(path: "src/index.ts"))
+        let bun = bin.appending(path: "bun")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: bun)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bun.path)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let caps = Capabilities(
+            environment: ShellEnvironment(resources: nil, path: bin.path),
+            paths: AppPaths(data: dir, resources: URL(filePath: "/nonexistent-resources"), checkout: nil), enforced: false)
+        let manifest = CapabilityManifest(json: ["id": "models", "name": "Models", "description": "", "command": "vulcanus-models", "bun": "src/index.ts"])!
+        let source = await caps.bunEntryLaunch(manifest, project: project, hostMode: false)
+        #expect(source?.args.first == "run")
+        #expect(source?.args.last?.hasSuffix("src/index.ts") == true)
+        try FileManager.default.createDirectory(at: project.appending(path: "dist"), withIntermediateDirectories: true)
+        try Data("".utf8).write(to: project.appending(path: "dist/index.js"))
+        #expect(await caps.bunEntryLaunch(manifest, project: project, hostMode: false)?.args.last?.hasSuffix("dist/index.js") == true)
     }
 
     @Test func chartsBunLaunchResolvesCheckoutEntryPreferringDist() async throws {

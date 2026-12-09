@@ -27,7 +27,17 @@ fn sanitize(raw: &Value) -> Value {
     let skills = raw["skillEnabled"].as_object().map(|o| {
         o.iter().filter(|(_, v)| v.is_boolean()).map(|(k, v)| (k.clone(), v.clone())).collect::<serde_json::Map<_, _>>()
     }).unwrap_or_default();
-    json!({"harness":harness,"cwd":raw["cwd"].as_str(),"selections":raw["selections"].as_object().cloned().unwrap_or_default(),"capabilityEnabled":flags,"skillEnabled":skills})
+    // Per-capability environment values (an API key, ...): {id: {ENV_KEY: "value"}}, strings only.
+    let capability_env = raw["capabilityEnv"].as_object().map(|o| {
+        o.iter().filter_map(|(id, values)| {
+            let values = values.as_object()?.iter()
+                .filter(|(k, v)| v.is_string() && !k.is_empty() && k.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_'))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect::<serde_json::Map<_, _>>();
+            (!values.is_empty()).then(|| (id.clone(), Value::Object(values)))
+        }).collect::<serde_json::Map<_, _>>()
+    }).unwrap_or_default();
+    json!({"harness":harness,"cwd":raw["cwd"].as_str(),"selections":raw["selections"].as_object().cloned().unwrap_or_default(),"capabilityEnabled":flags,"capabilityEnv":capability_env,"skillEnabled":skills})
 }
 
 pub struct Settings {
@@ -178,6 +188,20 @@ fn optional_legacy_json(path: &Path) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn capability_env_keeps_string_values_under_env_style_keys() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings = Settings::new(temp.path());
+        assert_eq!(settings.load().unwrap()["capabilityEnv"], json!({}));
+        settings.save(&json!({"capabilityEnv":{
+            "vulcanus":{"DESERT_ANT_API_KEY":"dal_1","lower":"x","NUM":3},
+            "empty":{"bad key":"y"},
+            "notanobject":"z"
+        }})).unwrap();
+        settings.save(&json!({"harness":"codex"})).unwrap();
+        let saved = Settings::new(temp.path()).load().unwrap();
+        assert_eq!(saved["capabilityEnv"], json!({"vulcanus":{"DESERT_ANT_API_KEY":"dal_1"}}));
+    }
     #[test]
     fn skill_flags_are_sanitized_and_survive_unrelated_settings_changes() {
         let temp = tempfile::tempdir().unwrap();

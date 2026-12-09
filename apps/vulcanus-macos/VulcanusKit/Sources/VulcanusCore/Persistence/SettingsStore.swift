@@ -18,11 +18,20 @@ public final class SettingsStore: Sendable {
         let flags = { (value: JSONValue) -> JSONValue in
             .object((value.object ?? [:]).filter { $0.value.bool != nil })
         }
+        // Per-capability environment values (an API key, ...): {id: {ENV_KEY: "value"}}, strings only.
+        var capabilityEnv: [String: JSONValue] = [:]
+        for (id, values) in raw["capabilityEnv"].object ?? [:] {
+            let kept = (values.object ?? [:]).filter { key, value in
+                value.string != nil && !key.isEmpty && key.utf8.allSatisfy { (65...90).contains($0) || (48...57).contains($0) || $0 == 95 }
+            }
+            if !kept.isEmpty { capabilityEnv[id] = .object(kept) }
+        }
         return [
             "harness": .string(harness.rawValue),
             "cwd": JSONValue(raw["cwd"].string),
             "selections": .object(raw["selections"].object ?? [:]),
             "capabilityEnabled": flags(raw["capabilityEnabled"]),
+            "capabilityEnv": .object(capabilityEnv),
             "skillEnabled": flags(raw["skillEnabled"]),
         ]
     }
@@ -89,6 +98,11 @@ public final class SettingsStore: Sendable {
     }
 
     @discardableResult
+    public func save(capabilityEnv: [String: [String: String]]) throws -> AppSettings {
+        try save(["capabilityEnv": .object(capabilityEnv.mapValues { .object($0.mapValues(JSONValue.string)) })])
+    }
+
+    @discardableResult
     public func save(capabilityEnabled: [String: Bool]? = nil, skillEnabled: [String: Bool]? = nil) throws -> AppSettings {
         var patch: [String: JSONValue] = [:]
         if let flags = capabilityEnabled { patch["capabilityEnabled"] = .object(flags.mapValues(JSONValue.bool)) }
@@ -98,7 +112,9 @@ public final class SettingsStore: Sendable {
 }
 
 /// Writes pretty JSON through a temporary file in the same folder, then renames it into place.
+/// Owner-only, like the Tauri app's: settings can hold capability API keys.
 func writeJSONAtomically(_ value: JSONValue, to url: URL) throws {
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try value.data(pretty: true).write(to: url, options: [.atomic])
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
 }

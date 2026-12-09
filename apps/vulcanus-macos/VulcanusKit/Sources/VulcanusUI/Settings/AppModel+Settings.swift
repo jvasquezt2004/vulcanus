@@ -32,6 +32,23 @@ extension AppModel {
         }
     }
 
+    /// Saves one environment value for a capability; a blank value removes it.
+    func setCapabilityValue(_ capability: Capability, key: String, value: String) {
+        guard let backend else { return }
+        var all = settings.capabilityEnv
+        var values = all[capability.id] ?? [:]
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { values[key] = nil } else { values[key] = trimmed }
+        all[capability.id] = values.isEmpty ? nil : values
+        do {
+            settings = try backend.settings.save(capabilityEnv: all)
+            settingsError = nil
+            Task { await refreshCapabilities() }
+        } catch {
+            settingsError = "Could not save \(capability.name): \(error.userMessage). Try again."
+        }
+    }
+
     // MARK: - Skills
 
     func loadSkills() {

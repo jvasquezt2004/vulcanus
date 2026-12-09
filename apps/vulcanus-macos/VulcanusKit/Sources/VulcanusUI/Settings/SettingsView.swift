@@ -127,6 +127,11 @@ struct CapabilitiesPane: View {
                     }
                     .toggleStyle(.switch)
                     .disabled(!capability.available)
+                    if capability.available {
+                        ForEach(capability.settings ?? [], id: \.key) { setting in
+                            CapabilitySettingField(capability: capability, setting: setting)
+                        }
+                    }
                 }
             } header: {
                 HStack {
@@ -151,6 +156,45 @@ struct CapabilitiesPane: View {
         loading = true
         await model.loadCapabilities()
         loading = false
+    }
+}
+
+/// One environment value for a capability (an API key, ...): saved on Return or when focus leaves.
+struct CapabilitySettingField: View {
+    @Environment(AppModel.self) private var model
+    let capability: Capability
+    let setting: CapabilitySetting
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    private var saved: String { model.settings.capabilityEnv[capability.id]?[setting.key] ?? "" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Group {
+                if setting.secret {
+                    SecureField(setting.label, text: $draft, prompt: Text("Not set"))
+                } else {
+                    TextField(setting.label, text: $draft, prompt: Text("Not set"))
+                }
+            }
+            .font(.system(.callout, design: .monospaced))
+            .focused($focused)
+            .onSubmit(commit)
+            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+            if let help = setting.help {
+                Text(help).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.leading, 2)
+        .onAppear { draft = saved }
+        .onChange(of: saved) { _, value in draft = value }
+    }
+
+    private func commit() {
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines) != saved {
+            model.setCapabilityValue(capability, key: setting.key, value: draft)
+        }
     }
 }
 

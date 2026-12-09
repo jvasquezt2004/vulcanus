@@ -214,10 +214,12 @@ public struct Capability: Codable, Sendable, Hashable, Identifiable {
     public var available: Bool
     public var reason: String?
     public var enabled: Bool
+    /// Values the capability reads from Settings (an API key, ...).
+    public var settings: [CapabilitySetting]?
 
     public init(
         id: String, kind: CapabilityKind? = nil, name: String, description: String, available: Bool,
-        reason: String? = nil, enabled: Bool
+        reason: String? = nil, enabled: Bool, settings: [CapabilitySetting]? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -226,6 +228,7 @@ public struct Capability: Codable, Sendable, Hashable, Identifiable {
         self.available = available
         self.reason = reason
         self.enabled = enabled
+        self.settings = settings
     }
 }
 

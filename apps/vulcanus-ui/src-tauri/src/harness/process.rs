@@ -104,12 +104,17 @@ impl Environment {
             std::env::current_dir().unwrap_or_default(),
         )
         .ok();
-        if found.is_some() || bin != "uv" {
+        // The app's own pinned runtimes (packaged Linux builds) when the user has none.
+        if found.is_some() || !matches!(bin, "uv" | "bun") {
             return found;
         }
         self.resource_dir.as_ref()
-            .map(|resource| resource.join("sandbox-runtime/uv"))
+            .map(|resource| resource.join("sandbox-runtime").join(bin))
             .filter(|bundled| bundled.is_file())
+    }
+    /// The app's resource folder (bundled skills, manifests, runtimes and apps).
+    pub fn resource_dir(&self) -> Option<&std::path::Path> {
+        self.resource_dir.as_deref()
     }
     pub async fn command(&self, bin: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut cmd = Command::new(bin);

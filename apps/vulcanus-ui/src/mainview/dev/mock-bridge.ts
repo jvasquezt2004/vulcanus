@@ -13,7 +13,7 @@ import { nameProblem, splitName, uniqueName } from "./names";
 import { emit } from "@/lib/rpc";
 
 const ROOT = "/home/dev/forge-notes";
-let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {}, capabilityEnabled: {}, skillEnabled: {} };
+let settings: AppSettings = { harness: "claude", cwd: ROOT, selections: {}, capabilityEnabled: {}, capabilityEnv: {}, skillEnabled: {} };
 
 /** Saved chats, as the Rust host's SQLite store would keep them (lost on reload). */
 const chats = new Map<string, { chat: ChatSummary; messages: ChatMessage[] }>();
@@ -295,7 +295,7 @@ export function createMockApi() {
 			return sandboxStatus();
 		},
 		listCapabilities: async () => [
-			{ id: "vulcanus", name: "Vulcanus", description: "Work with local audio, video, images, and text.", available: true, enabled: settings.capabilityEnabled.vulcanus !== false },
+			{ id: "vulcanus", name: "Vulcanus", description: "Local audio, image and text models: transcription, speakers, speech cleanup, photo analysis, redaction and more.", available: true, enabled: settings.capabilityEnabled.vulcanus !== false, settings: [{ key: "DESERT_ANT_API_KEY", label: "Desert Ant Labs API key", help: "The models are Desert Ant Labs'. Free below 100,000 monthly devices; get a key at platform.desertant.com. Without one they run in development mode.", secret: true }] },
 			{ id: "memory", name: "Memory", description: "Remember information across conversations.", available: true, enabled: settings.capabilityEnabled.memory !== false },
 		],
 		listSkills: async () => ({ roots: [skillRoot, "/home/dev/vulcanus/skills"], skills: [...skills.values()].map((item) => ({ ...item.skill, enabled: settings.skillEnabled[item.skill.id] !== false })) }),

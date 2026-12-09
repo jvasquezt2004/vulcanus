@@ -310,6 +310,9 @@ impl HarnessManager {
                         command: PathBuf::from(&launch.command),
                         args: launch.args.clone(),
                         cwd: Some(PathBuf::from(cwd)),
+                        env: launch.env.clone(),
+                        // Memory is an MCP server kept between turns; CLIs run once per call.
+                        warm: server.manifest.id == "memory",
                     });
                 }
             }
@@ -426,6 +429,8 @@ impl HarnessManager {
                     command: PathBuf::from(&launch.command),
                     args: launch.args.clone(),
                     cwd: Some(PathBuf::from(&cwd)),
+                    env: launch.env.clone(),
+                    warm: true,
                 });
             }
             let mut paths = routing.runtime_paths();

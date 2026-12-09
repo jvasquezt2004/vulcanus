@@ -5,7 +5,7 @@ use super::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     io::Write,
     path::{Path, PathBuf},
     sync::Arc,
@@ -43,6 +43,56 @@ pub(super) struct Manifest {
     /// Static catalog.json for this server, relative to the project directory (or absolute).
     /// Written into the router config so the Bun gateway can boot without spawning the server.
     pub catalog: Option<String>,
+    /// Bun entry, relative to the project (e.g. "src/index.ts"): when `command` is not on PATH, a
+    /// checkout or installed bundle runs as `bun run <project>/dist/index.js` (built) or this entry.
+    pub bun: Option<String>,
+    /// `<os>-<arch>` pairs the capability runs on (darwin-arm64, linux-x64, ...). Missing: everywhere.
+    pub platforms: Option<Vec<String>>,
+    /// Values the user sets in Settings, passed to the capability as environment variables.
+    pub settings: Option<Vec<SettingSpec>>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SettingSpec {
+    /// The environment variable, e.g. DESERT_ANT_API_KEY.
+    pub key: String,
+    pub label: String,
+    pub help: Option<String>,
+    /// Shown masked in the UI.
+    #[serde(default)]
+    pub secret: bool,
+}
+/// This machine as manifests name it: darwin-arm64, linux-x64, windows-x64...
+pub(super) fn platform_key() -> String {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        other => other,
+    };
+    format!("{os}-{arch}")
+}
+fn valid_env_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 128
+        && key.bytes().next().is_some_and(|c| c.is_ascii_uppercase())
+        && key.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
+}
+/// The environment a capability gets from Settings: the values saved for its declared keys only.
+pub(super) fn settings_env(manifest: &Manifest, settings: &Value) -> BTreeMap<String, String> {
+    let saved = &settings["capabilityEnv"][&manifest.id];
+    manifest
+        .settings
+        .iter()
+        .flatten()
+        .filter_map(|spec| {
+            let value = saved[&spec.key].as_str()?.trim();
+            (!value.is_empty()).then(|| (spec.key.clone(), value.to_string()))
+        })
+        .collect()
 }
 impl Manifest {
     pub(super) fn host_runtime(&self) -> bool {
@@ -57,6 +107,10 @@ pub(super) struct Launch {
     /// Static catalog.json, absolute. Router config only — never reaches the agent's view.
     #[serde(skip)]
     pub catalog: Option<std::path::PathBuf>,
+    /// Extra environment for the process (values from Settings). Part of the fingerprint, so a
+    /// changed value restarts the session's servers.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 #[derive(Clone, Debug)]
 pub(super) struct Server {
@@ -77,10 +131,11 @@ impl Selection {
     pub fn claude(&self) -> Value {
         let mut servers = Map::new();
         for l in &self.enabled {
-            servers.insert(
-                l.name.clone(),
-                json!({"type":"stdio","command":l.command,"args":l.args}),
-            );
+            let mut entry = json!({"type":"stdio","command":l.command,"args":l.args});
+            if !l.env.is_empty() {
+                entry["env"] = json!(l.env);
+            }
+            servers.insert(l.name.clone(), entry);
         }
         json!({"mcpServers":servers})
     }
@@ -88,27 +143,32 @@ impl Selection {
         let mut servers = Map::new();
         for (launches, enabled) in [(&self.disabled, false), (&self.enabled, true)] {
             for l in launches {
-                servers.insert(
-                    l.name.clone(),
-                    json!({"command":l.command,"args":l.args,"enabled":enabled}),
-                );
+                let mut entry = json!({"command":l.command,"args":l.args,"enabled":enabled});
+                if !l.env.is_empty() {
+                    entry["env"] = json!(l.env);
+                }
+                servers.insert(l.name.clone(), entry);
             }
         }
         json!({"mcp_servers":servers})
     }
+    /// `OPENCODE_CONFIG_CONTENT`. OpenCode 2.4+ reads servers from `mcp.servers` (entries directly
+    /// under `mcp` are not connected before a new session's first turn), and `opencode run
+    /// --standalone` ignores `enabled: false`, honouring only `disabled: true`.
     pub fn opencode(&self) -> Value {
         let mut servers = Map::new();
         for (launches, enabled) in [(&self.disabled, false), (&self.enabled, true)] {
             for l in launches {
                 let mut command = vec![l.command.clone()];
                 command.extend(l.args.clone());
-                servers.insert(
-                    l.name.clone(),
-                    json!({"type":"local","command":command,"enabled":enabled}),
-                );
+                let mut entry = json!({"type":"local","command":command,"enabled":enabled,"disabled":!enabled});
+                if !l.env.is_empty() {
+                    entry["environment"] = json!(l.env);
+                }
+                servers.insert(l.name.clone(), entry);
             }
         }
-        json!({"mcp":servers})
+        json!({"mcp":{"servers":servers}})
     }
 }
 #[derive(Serialize)]
@@ -227,6 +287,9 @@ impl RoutingPlan {
             if let Some(catalog) = &launch.catalog {
                 entry["catalog"] = json!(catalog.to_string_lossy().into_owned());
             }
+            if !launch.env.is_empty() {
+                entry["env"] = json!(launch.env);
+            }
             servers.insert(launch.name.clone(), entry);
         }
         serde_json::to_writer(config.as_file_mut(), &json!({"mcpServers":servers}))
@@ -331,6 +394,8 @@ pub(super) async fn routing(
                     Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
                     std::env::current_dir().ok(),
                     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
+                    // Packaged builds: the single-file gateway in the app's `apps/` resource.
+                    env.resource_dir().map(Path::to_owned),
                 ]
                 .into_iter()
                 .flatten()
@@ -458,10 +523,49 @@ fn manifest(path: &Path) -> Option<Manifest> {
             .get("projectArgs")
             .is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(Value::is_string)))
         || value.get("catalog").is_some_and(|v| !v.is_string())
+        || value.get("bun").is_some_and(|v| !v.as_str().is_some_and(|s| !s.trim().is_empty()))
+        || value
+            .get("platforms")
+            .is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(|p| p.as_str().is_some_and(|p| !p.is_empty()))))
     {
         return None;
     }
+    if let Some(specs) = value.get("settings") {
+        let Some(specs) = specs.as_array() else { return None };
+        for spec in specs {
+            let key = spec.get("key").and_then(Value::as_str).unwrap_or_default();
+            if !valid_env_key(key)
+                || text(spec, "label").is_empty()
+                || spec.get("help").is_some_and(|v| !v.is_string())
+                || spec.get("secret").is_some_and(|v| !v.is_boolean())
+            {
+                return None;
+            }
+        }
+    }
     serde_json::from_value(value).ok()
+}
+
+/// The Bun fallback for a manifest with a `bun` entry whose command is not on PATH: the built
+/// bundle (`dist/index.js`) when there is one, otherwise the source entry, run by the bun on PATH.
+async fn bun_entry_launch(env: &Environment, manifest: &Manifest, project: &Path, host_mode: bool) -> Option<Launch> {
+    let entry = manifest.bun.as_deref()?.trim();
+    if !project.join("package.json").is_file() {
+        return None;
+    }
+    let script = if project.join("dist/index.js").is_file() { project.join("dist/index.js") } else { project.join(entry) };
+    if !script.is_file() {
+        return None;
+    }
+    let bun = if host_mode { env.which_host("bun").await } else { env.which("bun").await }?;
+    let mut args = vec!["run".to_string(), script.to_string_lossy().into_owned()];
+    args.extend(manifest.args.clone().unwrap_or_default());
+    Some(Launch {
+        name: manifest.id.clone(),
+        command: bun.to_string_lossy().into_owned(),
+        args,
+        ..Default::default()
+    })
 }
 
 /// Fixed argv for the memory server, plus the project flag the manifest declares.
@@ -504,6 +608,8 @@ async fn memory_bun_launch(env: &Environment, manifest: &Manifest, host_mode: bo
     .flatten()
     .collect();
     starts.sort_by_key(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()));
+    // Packaged builds: the single-file memory server in the app's `apps/` resource, after any checkout.
+    starts.extend(env.resource_dir().map(Path::to_owned));
     for start in starts {
         let Some(apps) = find_apps(&start) else { continue };
         let memory = apps.join("memory");
@@ -832,6 +938,7 @@ pub(super) async fn discover(
                         command: command.to_string_lossy().into_owned(),
                         args,
                         catalog: catalog.clone(),
+                        ..Default::default()
                     }),
                     None,
                 )
@@ -886,6 +993,27 @@ pub(super) async fn discover(
             }
         }
 
+        // A manifest with a Bun entry runs from its project when its command is not on PATH.
+        if launch.is_none() && manifest.bun.is_some() {
+            if let Some(bun_launch) = bun_entry_launch(env, &manifest, &project, host_mode).await {
+                launch = Some(Launch { catalog: catalog.clone(), ..bun_launch });
+                reason = None;
+            } else {
+                reason = Some(format!("Install `{}` on PATH, or bun to run it from {}.", manifest.command, project.display()));
+            }
+        }
+        // Capabilities built for some platforms only (native model libraries) are unavailable elsewhere.
+        if let Some(platforms) = &manifest.platforms {
+            let here = platform_key();
+            if !platforms.iter().any(|p| *p == here) {
+                launch = None;
+                reason = Some(format!("Not available on this computer ({here}); it runs on {}.", platforms.join(", ")));
+            }
+        }
+        if let Some(launch) = launch.as_mut() {
+            launch.env = settings_env(&manifest, settings);
+        }
+
         // Only sandboxed capabilities need a pre-synced .venv: the sandbox cannot write
         // to projects and runs `uv run --no-sync`. Host capabilities let uv sync normally.
         if crate::sandbox::ENFORCED && !host_mode && uv.is_some() && !project.join(".venv/bin").join(&manifest.command).is_file() {
@@ -906,6 +1034,7 @@ pub(super) async fn discover(
                     command: exe.to_string_lossy().into_owned(),
                     args,
                     catalog: real_catalog,
+                    ..Default::default()
                 });
             }
         }
@@ -922,7 +1051,9 @@ pub(super) async fn discover(
 pub(super) fn capabilities(servers: &[Server]) -> Value {
     Value::Array(servers.iter().map(|s|{
         let mut out=json!({"id":s.manifest.id,"kind":s.manifest.kind,"name":s.manifest.name,"description":s.manifest.description,"available":s.launch.is_some(),"enabled":s.enabled});
-        if let Some(reason)=&s.reason {out["reason"]=json!(reason);}out
+        if let Some(reason)=&s.reason {out["reason"]=json!(reason);}
+        if let Some(specs)=s.manifest.settings.as_ref().filter(|v| !v.is_empty()) {out["settings"]=json!(specs);}
+        out
     }).collect())
 }
 
@@ -975,6 +1106,9 @@ mod tests {
                 project_args: None,
                 startup_context: None,
                 catalog: None,
+                bun: None,
+                platforms: None,
+                settings: None,
             },
             launch: available.then(|| Launch {
                 name: id.into(),
@@ -1028,7 +1162,8 @@ mod tests {
         assert_eq!(config["mcpServers"]["stats"]["args"], json!(["--workspace", "/work"]));
         for name in ["vulcanus", "stats", "disabled", "missing"] {
             assert_eq!(prepared.selection.codex()["mcp_servers"][name]["enabled"], false);
-            assert_eq!(prepared.selection.opencode()["mcp"][name]["enabled"], false);
+            assert_eq!(prepared.selection.opencode()["mcp"]["servers"][name]["enabled"], false);
+            assert_eq!(prepared.selection.opencode()["mcp"]["servers"][name]["disabled"], true, "standalone OpenCode ignores enabled: false");
         }
         assert_eq!(prepared.selection.codex()["mcp_servers"]["memory"]["enabled"], true);
     }
@@ -1047,6 +1182,9 @@ mod tests {
             project_args: Some(vec!["--project".into()]),
             startup_context: Some(true),
             catalog: None,
+            bun: None,
+            platforms: None,
+            settings: None,
         };
         let prepared = RoutingPlan::new(
             &[Server {
@@ -1070,7 +1208,7 @@ mod tests {
             false
         );
         assert_eq!(
-            selection.opencode()["mcp"]["missing"]["command"],
+            selection.opencode()["mcp"]["servers"]["missing"]["command"],
             json!(["missing", "--project", "/work"])
         );
         assert_eq!(selection.claude(), json!({"mcpServers":{}}));
@@ -1092,8 +1230,12 @@ mod tests {
                 enabled && available
             );
             assert_eq!(
-                prepared.selection.opencode()["mcp"]["memory"]["enabled"],
+                prepared.selection.opencode()["mcp"]["servers"]["memory"]["enabled"],
                 enabled && available
+            );
+            assert_eq!(
+                prepared.selection.opencode()["mcp"]["servers"]["memory"]["disabled"],
+                !(enabled && available)
             );
         }
         let empty = RoutingPlan::new(&[], "/work", None).unwrap().prepare(&std::env::temp_dir()).unwrap();
@@ -1222,6 +1364,113 @@ mod tests {
         assert_eq!(found[0].0.name, "First");
         assert_eq!(found[0].0.kind, Kind::Mcp);
     }
+    async fn discover_flat(manifest: Value, settings: Value) -> Vec<Server> {
+        use tokio::fs;
+        let data = tempfile::tempdir().unwrap();
+        let resource = tempfile::tempdir().unwrap();
+        fs::create_dir_all(data.path().join("capabilities")).await.unwrap();
+        fs::write(data.path().join("capabilities/demo.json"), manifest.to_string()).await.unwrap();
+        let env = Environment::new(PathBuf::from("/nonexistent-resources"));
+        let servers = discover(&env, resource.path(), data.path(), Some("/work"), &settings, None).await;
+        drop(data);
+        drop(resource);
+        servers
+    }
+
+    /// The repository's own capabilities: the Bun model server and CLIs, the Python CLIs.
+    #[tokio::test]
+    async fn repository_capabilities_are_discovered_with_their_launches() {
+        let servers = discover_flat(json!({"id":"demo","name":"Demo","description":"d","command":"sh"}), json!({})).await;
+        let find = |id: &str| servers.iter().find(|s| s.manifest.id == id).unwrap_or_else(|| panic!("{id} not discovered"));
+        for id in ["algo", "math", "ml"] {
+            assert_eq!(find(id).manifest.kind, Kind::Cli, "{id} is a CLI capability");
+        }
+        assert_eq!(find("vulcanus").manifest.kind, Kind::Mcp);
+        if which::which("bun").is_ok() {
+            let algo = find("algo").launch.as_ref().expect("algo runs from the checkout with bun");
+            assert!(algo.args.iter().any(|a| a.ends_with("apps/algo/src/index.ts") || a.ends_with("apps/algo/dist/index.js")), "{:?}", algo.args);
+        }
+        if which::which("uv").is_ok() {
+            let math = find("math").launch.as_ref().expect("math runs with uv");
+            assert!(math.args.iter().any(|a| a.ends_with("apps/math")) && math.args.last().unwrap() == "vulcanus-math", "{:?}", math.args);
+        }
+    }
+
+    #[test]
+    fn manifests_validate_bun_platforms_and_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.json");
+        let base = json!({"id":"demo","name":"Demo","description":"d","command":"demo"});
+        let check = |extra: Value| {
+            let mut m = base.clone();
+            for (k, v) in extra.as_object().unwrap() { m[k] = v.clone(); }
+            std::fs::write(&path, m.to_string()).unwrap();
+            manifest(&path)
+        };
+        let ok = check(json!({"bun":"src/index.ts","platforms":["darwin-arm64"],
+            "settings":[{"key":"DEMO_API_KEY","label":"Key","help":"h","secret":true}]})).unwrap();
+        assert_eq!(ok.bun.as_deref(), Some("src/index.ts"));
+        assert_eq!(ok.platforms.unwrap(), vec!["darwin-arm64"]);
+        let spec = &ok.settings.unwrap()[0];
+        assert!(spec.secret && spec.key == "DEMO_API_KEY");
+        assert!(check(json!({"bun":""})).is_none());
+        assert!(check(json!({"platforms":"darwin-arm64"})).is_none());
+        assert!(check(json!({"settings":[{"key":"lower","label":"x"}]})).is_none(), "env keys are upper snake case");
+        assert!(check(json!({"settings":[{"key":"OK"}]})).is_none(), "a setting needs a label");
+    }
+
+    #[test]
+    fn platform_key_uses_manifest_spelling() {
+        let key = platform_key();
+        assert!(["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64"].contains(&key.as_str()), "{key}");
+    }
+
+    #[test]
+    fn settings_env_passes_only_declared_non_blank_keys() {
+        let manifest = Manifest {
+            id: "demo".into(), name: "Demo".into(), description: "d".into(), command: "demo".into(),
+            kind: Kind::Mcp, runtime: None, extras: None, args: None, override_env: None, project_args: None,
+            startup_context: None, catalog: None, bun: None, platforms: None,
+            settings: Some(vec![
+                SettingSpec { key: "DEMO_API_KEY".into(), label: "Key".into(), help: None, secret: true },
+                SettingSpec { key: "DEMO_EMPTY".into(), label: "Empty".into(), help: None, secret: false },
+            ]),
+        };
+        let settings = json!({"capabilityEnv":{"demo":{"DEMO_API_KEY":" dal_123 ","DEMO_EMPTY":"  ","PATH":"/evil"},"other":{"DEMO_API_KEY":"x"}}});
+        let env = settings_env(&manifest, &settings);
+        assert_eq!(env, BTreeMap::from([("DEMO_API_KEY".to_string(), "dal_123".to_string())]));
+    }
+
+    #[tokio::test]
+    async fn platform_gated_capabilities_are_unavailable_elsewhere() {
+        let servers = discover_flat(json!({"id":"demo","name":"Demo","description":"d","command":"sh","platforms":["nowhere-x"]}), json!({})).await;
+        let demo = servers.iter().find(|s| s.manifest.id == "demo").unwrap();
+        assert!(demo.launch.is_none());
+        assert!(demo.reason.as_deref().unwrap().contains("nowhere-x"), "{:?}", demo.reason);
+        let here = discover_flat(json!({"id":"demo","name":"Demo","description":"d","command":"sh","platforms":[platform_key()]}), json!({})).await;
+        assert!(here.iter().find(|s| s.manifest.id == "demo").unwrap().launch.is_some());
+    }
+
+    #[tokio::test]
+    async fn settings_reach_the_launch_env_the_router_config_and_capabilities() {
+        let manifest = json!({"id":"demo","name":"Demo","description":"d","command":"sh",
+            "settings":[{"key":"DEMO_API_KEY","label":"API key","secret":true}]});
+        let servers = discover_flat(manifest, json!({"capabilityEnv":{"demo":{"DEMO_API_KEY":"dal_1"}}})).await;
+        let demo = servers.iter().find(|s| s.manifest.id == "demo").unwrap();
+        let launch = demo.launch.as_ref().unwrap();
+        assert_eq!(launch.env.get("DEMO_API_KEY").map(String::as_str), Some("dal_1"));
+        let listed = capabilities(&servers);
+        let entry = listed.as_array().unwrap().iter().find(|c| c["id"] == "demo").unwrap();
+        assert_eq!(entry["settings"][0]["key"], "DEMO_API_KEY");
+        assert_eq!(entry["settings"][0]["secret"], true);
+        let demo_only: Vec<Server> = servers.into_iter().filter(|s| s.manifest.id == "demo").collect();
+        let plan = RoutingPlan::new(&demo_only, "/work", Some(router())).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let prepared = plan.prepare(dir.path()).unwrap();
+        let config: Value = serde_json::from_slice(&std::fs::read(prepared.router_config.unwrap().path()).unwrap()).unwrap();
+        assert_eq!(config["mcpServers"]["demo"]["env"]["DEMO_API_KEY"], "dal_1");
+    }
+
     #[cfg(target_os = "linux")]  // Host mode exists where the sandbox is enforced.
     async fn discover_with_bridge(runtime: Option<&str>, extras: Option<&str>) -> Vec<Server> {
         use tokio::fs;
@@ -1267,17 +1516,23 @@ mod tests {
     #[cfg(target_os = "linux")]  // Host mode exists where the sandbox is enforced.
     #[tokio::test]
     async fn host_capabilities_pass_uv_extras_to_the_real_launch() {
-        // The demo has no pyproject, so no uv args are built. Use a real project
-        // path instead by checking the repo's vulcanus manifest through discovery.
+        // A Python project (pyproject.toml) under the resource apps/ root, declaring a uv extra.
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let apps = root.join("../../").canonicalize().unwrap();
+        let resource = tempfile::tempdir().unwrap();
+        let project = resource.path().join("apps/pydemo");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("pyproject.toml"), "[project]\nname = \"pydemo\"\nversion = \"0\"\n").unwrap();
+        std::fs::write(
+            project.join("vulcanus-mcp.json"),
+            json!({"id":"pydemo","name":"Py demo","description":"d","command":"pydemo","extras":["mlx"]}).to_string(),
+        ).unwrap();
         let env = Environment::new(root.clone()); // bundled uv is the fallback on PATH-less test runs
         let bridge = Some((PathBuf::from("/tmp/bridge-app"), PathBuf::from("/tmp/bridge.sock"), "__bridge".to_owned()));
-        let settings = json!({});
-        let servers = discover(&env, Path::new("/nonexistent-resources"), &apps.join("mcp"), None, &settings, bridge).await;
-        let vulcanus = servers.iter().find(|s| s.manifest.id == "vulcanus").unwrap();
-        assert_eq!(vulcanus.manifest.extras.as_deref(), Some(&["mlx".to_owned()][..]));
-        let real = vulcanus.host_launch.as_ref().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let servers = discover(&env, resource.path(), data.path(), None, &json!({}), bridge).await;
+        let demo = servers.iter().find(|s| s.manifest.id == "pydemo").unwrap();
+        assert_eq!(demo.manifest.extras.as_deref(), Some(&["mlx".to_owned()][..]));
+        let real = demo.host_launch.as_ref().unwrap();
         assert!(real.args.windows(2).any(|pair| pair == ["--extra", "mlx"]), "{:?}", real.args);
         assert!(!real.args.iter().any(|arg| arg == "--no-sync"));
     }
@@ -1420,6 +1675,9 @@ mod tests {
             project_args: None,
             startup_context: None,
             catalog: Some("catalog.json".into()),
+            bun: None,
+            platforms: None,
+            settings: None,
         };
         assert_eq!(catalog_path(&manifest, &project), Some(relative));
 
@@ -1457,12 +1715,16 @@ mod tests {
             project_args: None,
             startup_context: None,
             catalog: Some(catalog_file.to_string_lossy().into_owned()),
+            bun: None,
+            platforms: None,
+            settings: None,
         };
         let launch = Launch {
             name: "stats".into(),
             command: "/commands/stats".into(),
             args: Vec::new(),
             catalog: Some(catalog_file.clone()),
+            env: Default::default(),
         };
         let servers = [Server {
             manifest: server.clone(),
@@ -1532,6 +1794,9 @@ mod tests {
             project_args: None,
             startup_context: None,
             catalog: None,
+            bun: None,
+            platforms: None,
+            settings: None,
         }
     }
 
@@ -1549,6 +1814,9 @@ mod tests {
             project_args: Some(vec!["--project".into()]),
             startup_context: Some(true),
             catalog: None,
+            bun: None,
+            platforms: None,
+            settings: None,
         }
     }
 
