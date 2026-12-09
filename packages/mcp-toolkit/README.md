@@ -61,6 +61,12 @@ For a CLI-only entry point, call `run_cli(name, tools, sys.argv[1:])` and exit w
 
 ## Standalone gateway
 
+The standalone `mcp-gateway` command needs both the `mcp` and the `gateway` extras (plus `mcp-toolkit` itself):
+
+```sh
+uv sync --project <repo>/packages/mcp-toolkit --extra mcp --extra gateway
+```
+
 Create a configuration file with local stdio and/or streamable HTTP servers:
 
 ```json
@@ -75,7 +81,7 @@ Create a configuration file with local stdio and/or streamable HTTP servers:
 Run the gateway as an MCP stdio server, or configure the same command in an MCP client:
 
 ```sh
-uv run --project /absolute/path/to/packages/mcp-toolkit mcp-gateway --config /absolute/path/to/servers.json
+uv run --project /absolute/path/to/packages/mcp-toolkit --extra mcp --extra gateway mcp-gateway --config /absolute/path/to/servers.json
 ```
 
 An embedded server created with `run_server` accepts the same `--config` option. Server names namespace the exposed tool names (`weather__...`). Ordinary MCP servers are discovered through `tools/list`; toolkit servers expose `mcp-toolkit://catalog` so another toolkit gateway can discover their hidden tools without loading them first. Names reflect each gateway layer. Catalog visibility is not an authorization mechanism: only connect servers whose tools the client is permitted to use.
@@ -105,9 +111,9 @@ configs are private temporary files outside the workspace. Codex restarts only w
 configuration changes, not each turn or when a temporary filename changes.
 
 In a checkout, the desktop resolves the gateway as
-`uv run --project <repo>/packages/mcp-toolkit mcp-gateway`; prepare it with
-`uv sync --project packages/mcp-toolkit` from the repository root. For a packaged desktop, also run
-`uv tool install ./packages/mcp-toolkit` so `mcp-gateway` is on the login `PATH`.
+`uv run --project <repo>/packages/mcp-toolkit --extra mcp --extra gateway mcp-gateway`; prepare it with
+`uv sync --project packages/mcp-toolkit --extra mcp --extra gateway` from the repository root. For a packaged desktop, also run
+`uv tool install "./packages/mcp-toolkit[mcp,gateway]"` so `mcp-gateway` is on the login `PATH`.
 Installing it only as another server's `--with` dependency does not guarantee its console script is linked.
 
 For comparison, [LiteLLM's tool-search documentation](https://docs.litellm.ai/docs/mcp_tool_search)
