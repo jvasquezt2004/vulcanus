@@ -146,6 +146,18 @@ bun build --compile ./src/index.ts --outfile my-cli
 
 Discovery resolves `my-cli` on the host PATH; the supervisor starts it directly. No project runtime, no `pyproject.toml`, no sandbox grants needed. The app binary is the only thing the sandbox sees (as the bridge stub).
 
+**Bun workspace app (what `apps/algo` does).** Give the manifest the installed command name and a `bun` entry; the desktop runs `vulcanus-algo` when it is on PATH, otherwise `bun run <project>/dist/index.js` (when built) or the entry, with the bundled pinned bun when the user has none:
+
+```json
+{
+  "id": "algo", "kind": "cli", "name": "Algorithms", "description": "Graphs, flows, geometry, matching and scheduling.",
+  "command": "vulcanus-algo",
+  "bun": "src/index.ts"
+}
+```
+
+Add the app to the root `package.json` workspaces and build its CLI with `runCli` from `vulcanus-kit` (zod schemas, the same `list`/`--help`/`catalog`/exit-code contract as the Python toolkit). To ship it in releases and the Homebrew tap, add a `vulcanus.release` block to its `package.json` (`command`, `entries`, native `external` packages, `platforms`, a `smoke` test); `scripts/release/package.ts` and the release workflow pick it up. [`apps/algo`](../apps/algo) and [`skills/algorithms`](../skills/algorithms/SKILL.md) are a complete small example; [`apps/math`](../apps/math) and [`apps/ml`](../apps/ml) are the Python equivalents (`mcp-toolkit` base only, heavy imports inside `run`).
+
 **Interpreter plus script.** Use `args` for the fixed prefix. Relative paths beginning with `./` or `../` resolve against the capability's project directory, so the manifest works in a checkout and in a bundle:
 
 ```json
@@ -160,4 +172,4 @@ The host launch becomes `bun run /absolute/path/to/src/index.ts`, with the agent
 
 An MCP server in TypeScript works the same way: it only has to speak MCP over stdio. Give its manifest `command: "bun"` and `args: ["run", "./src/index.ts"]`, or point `command` at a compiled binary. The harness's MCP config still uses the bridge stub, so the server's language is invisible to Claude Code, Codex and OpenCode.
 
-Keep file-path arguments relative to the selected working folder in your CLI's own interface — the host process runs with that folder as its cwd. Diagnostics on stderr are fine; the bridge forwards stdout to the agent.
+Keep file-path arguments relative to the selected working folder in your CLI's own interface — the host process runs with that folder as its cwd. The bridge gives the agent your stdout, your stderr and your exit code (framed over the host socket and written back to the sandboxed command's own streams), so put error messages on stderr and exit non-zero on failure. An MCP server's stderr stays in the app's log.

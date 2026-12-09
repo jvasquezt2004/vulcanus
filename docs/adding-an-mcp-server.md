@@ -123,7 +123,7 @@ if __name__ == "__main__":
     main()
 ```
 
-Add future tool instances to the `tools` list. To add a tool to an **existing** server instead, create its `Tool` subclass in that project's tool package and register it in the existing list—for Vulcanus, that list is [`LOCAL_TOOLS`](../apps/mcp/src/vulcanus/mcp/tools/registry.py).
+Add future tool instances to the `tools` list. To add a tool to an **existing** Python server instead, create its `Tool` subclass in that project's tool package and register it in the existing list. The Vulcanus model tools are a Bun server: add a `ModelTool` to `TOOLS` in [`apps/models/src/tools.ts`](../apps/models/src/tools.ts), then regenerate its catalog with `bun run catalog`.
 
 From the repository root:
 
@@ -169,7 +169,7 @@ The `catalog` path is resolved against the project directory (or absolute). Gene
 uv run --project apps/ml-mcp ml-mcp catalog --file catalog.json
 ```
 
-The path must match the manifest's `catalog` field, and the file's envelope must be `{"version": 1, "usesCatalog": true, "tools": [...]}` (toolkit servers). If the file is missing or unusable, the gateway logs a fallback and discovers the catalog live — behavior is unchanged.
+The path must match the manifest's `catalog` field. Its envelope says how the gateway calls the tools, and must match what the server really serves: `{"version": 1, "usesCatalog": true, "tools": [...]}` for toolkit servers (tools namespaced `<server>__<tool>`, every call goes through the server's own `call_tool`), and `{"version": 1, "usesCatalog": false, "tools": [...]}` for a server whose `tools/list` serves the tools themselves, under the same plain names — the Bun model server (`apps/models`, `bun run catalog`) is one. A mismatch boots fine but every call fails. If the file is missing or unusable, the gateway logs a fallback and discovers the catalog live — behavior is unchanged.
 
 During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. It resolves the shared gateway with `uv run --project <repo>/packages/mcp-toolkit mcp-gateway` in a checkout; `uv sync --project packages/mcp-toolkit` prepares that project. Desktop builds include the manifests present at build time and, on supported Linux architectures, checksum-pinned uv—not server executables or their dependencies. Install each server separately for a packaged app, and run `uv tool install ./packages/mcp-toolkit` from the repository root to put `mcp-gateway` on the login `PATH`. Installing the toolkit only through another server's `--with` dependency does not guarantee its console scripts are linked.
 
@@ -227,8 +227,9 @@ To search both Vulcanus and the new server, save this as `servers.json`, replaci
 {
   "mcpServers": {
     "vulcanus": {
-      "command": "uv",
-      "args": ["run", "--project", "/absolute/path/to/vulcanus/apps/mcp", "vulcanus"]
+      "command": "bun",
+      "args": ["run", "/absolute/path/to/vulcanus/apps/models/src/index.ts"],
+      "catalog": "/absolute/path/to/vulcanus/apps/models/catalog.json"
     },
     "ml": {
       "command": "uv",
@@ -238,12 +239,15 @@ To search both Vulcanus and the new server, save this as `servers.json`, replaci
 }
 ```
 
-Configure your MCP client to start the standalone gateway:
+Configure your MCP client to start the standalone gateway — the Bun one (reads `catalog`, so nothing spawns until a call), or the Python toolkit's with the same config:
 
 ```sh
+bun run /absolute/path/to/vulcanus/apps/gateway/src/index.ts --config /absolute/path/to/servers.json
 uv run --project /absolute/path/to/vulcanus/packages/mcp-toolkit \
   mcp-gateway --config /absolute/path/to/servers.json
 ```
+
+A server entry may carry `"env": {"KEY": "value"}`; MCP stdio clients pass a child only a minimal environment, so put API keys there.
 
 The gateway discovers ordinary MCP tools and hidden tools from toolkit-based servers. Each layer adds its server namespace: the example tool becomes `ml__ml__summarize_values` through this gateway. Configure `memory-mcp` separately if its always-visible tools and protocol are needed; the gateway does not automatically relay downstream instructions or prompts.
 
@@ -404,6 +408,9 @@ Do not copy memory-specific fields unless your executable implements their contr
 - `args`: fixed argv appended to the launched command, useful for non-Python servers (`"command": "bun"`, `"args": ["run", "./src/index.ts"]`). `./` and `../` entries resolve against the capability's project directory.
 - `overrideEnv`: optional name of an environment variable containing the project directory, used instead of the discovered project path. This is not a tool-exposure mode.
 - `projectArgs`: optional argument prefix followed by the selected working directory. For example, `["--project"]` appends `--project /selected/workspace`; only add it if your server accepts that flag. This is separate from uv's own `--project` option.
+- `bun`: a Bun entry relative to the project (`"src/index.ts"`). When `command` is not on PATH, the desktop runs `bun run <project>/dist/index.js` if a build exists, otherwise this entry; `args` are appended. Use it for Bun/TS servers instead of hard-coding `bun` as the command. [`apps/models`](../apps/models/vulcanus-mcp.json) is an example.
+- `platforms`: the `<os>-<arch>` pairs the server runs on (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `windows-x64`). Elsewhere the capability shows as unavailable with a reason, instead of failing at its first call. Leave it out for portable servers.
+- `settings`: values the user sets in **Capabilities** settings, passed to the server as environment variables, for example an API key: `[{"key": "DESERT_ANT_API_KEY", "label": "API key", "help": "Where to get one.", "secret": true}]`. Keys are upper snake case; `secret` masks the field. Only declared keys reach the server; values are stored in the desktop's `settings.json` (owner-only) under `capabilityEnv`, go into the host launch, the router config's per-server `env` and direct harness configs, and a changed value restarts the session's servers on the next turn.
 - `startupContext: true`: on a new agent session, the desktop separately runs the launch command with `--startup-context` (on the host for host capabilities, inside the sandbox for `runtime: "sandbox"`), expects bounded stdout context and a successful exit, then injects it as untrusted past data. It does not make tools direct or relay MCP prompts. Leave it unset for this example.
 
 To distribute this independent example as an installed command, run `uv tool install ./apps/stats-mcp` from the repository root. For a desktop already packaged without its manifest, also install a user capability manifest as described in section 4, then **Refresh**.

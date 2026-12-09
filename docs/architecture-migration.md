@@ -1,6 +1,6 @@
 # Modular Capabilities Architecture & Migration Plan (Bun + Python)
 
-Status: Phase 0 done (Python diet); Phase 1 done (Bun gateway). Phases 2–5 planned.
+Status: Phases 0–5 done in this checkout: Python diet, Bun gateway, Bun memory, Bun charts, the model tools on Desert Ant Labs' JavaScript SDK (`apps/models`, replacing the Python `apps/mcp`), warm host supervisor, bundled pinned bun, release CI + Homebrew tap, and the `algo` / `math` / `ml` capabilities. Not done: the desktop's one-click capability installer (Phase 4) and retiring the Python charts/memory fallbacks.
 
 Goal: keep Vulcanus fast, small on disk, low-RAM, and truly modular as new capabilities (charts, algorithms, math, optimization, classical machine learning, and beyond) are added—using **TypeScript on Bun** for MCP infrastructure, charts, and stateless CLIs, while keeping **Python (`uv`)** as opt-in capabilities for local ONNX/LiteRT/MLX models (`apps/mcp`, `apps/media-mcp`) and scientific/tabular ML (`math`, `ml`).
 
@@ -203,7 +203,17 @@ All three follow the **CLI + Skill** architecture (zero idle RAM, zero startup o
 3. **`apps/ml` (`vulcanus-ml`, opt-in Python `uv` CLI + `skills/tabular-ml/SKILL.md`):**
    - Lazy-imported `polars`, `scikit-learn`, `lightgbm`/`xgboost`: fast CSV/Parquet profiling & ETL, cross-validation & metrics (ROC-AUC, F1, RMSE, feature importance), ONNX export, plus optional Vega-Lite spec emission for `vulcanus-charts`.
 
-### 4.7 Keeping `apps/mcp` & `apps/media-mcp` lean in Python
+### 4.7 The model tools: from Python ports to Desert Ant Labs' JavaScript SDK (done)
+
+> **Superseded.** The plan below kept `apps/mcp` in Python. Desert Ant Labs publish an official JavaScript SDK (`@desert-ant-labs/*`, native builds for darwin-arm64, linux-x64 and linux-arm64), and asked for it to be used rather than ports of their models. `apps/models` (`vulcanus-models`, server id `vulcanus`, so tool names stay `vulcanus__*`) now serves 17 of the 18 tools over it and `apps/mcp` is deleted:
+>
+> - One worker process per model (`src/pool.ts`, `src/worker.ts`): the native libraries cannot share a process; cancelling a call kills its worker; idle workers stop after `VULCANUS_IDLE_UNLOAD_SECONDS`.
+> - `create_video_clips` is dropped (no JavaScript Clips package); `enhance_speech` loses `style`, `detect_toxic_content` its engine choice, `classify_topics` `english_only`. No MLX path: the SDK's native core accelerates itself.
+> - Platforms without native builds (Windows, Intel Macs) show the capability as unavailable (manifest `platforms`). Non-WAV audio needs `ffmpeg`.
+> - Licensing: the SDK sends anonymous license events; `DESERT_ANT_API_KEY` attributes them. The desktops set it from Capabilities settings (manifest `settings` → `capabilityEnv` in `settings.json`, owner-only → the launch env, the router config's per-server `env` and direct harness configs).
+> - `packages/vulcanus-redact` stays: the Python memory fallback uses it. `apps/media-mcp` (Eraser, a first-party model) stays Python.
+>
+> The original plan is kept for its Phase 0 notes:
 
 `apps/mcp` (15 audio/video/image/text models) and `apps/media-mcp` (Eraser background removal) stay in Python (`uv`) because they combine ONNX Runtime, LiteRT, and Apple Silicon MLX (`onnx2mlx`, `onnxruntime-ep-mlx`, `network_mlx.py`), and their dominant cost is Hugging Face weights rather than Python itself.
 
@@ -297,7 +307,13 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
 - **Verification (remaining, Phase 4):** end-to-end validation on Claude Code/Codex/OpenCode and retirement of `apps/charts-mcp` (waiting on Phase 4's modular installer).
 
 ### Phase 4 — Host supervisor warm sessions, modular installer & Homebrew tap
-- **Scope:**
+- **Status: done, except the one-click installer UI.**
+  - **Warm processes** (Rust `host.rs` `Warm`, Swift `WarmProcess.swift`): the router and memory are registered `warm`; when a bridge disconnects the process is kept, and the next turn with the same launch (key: command, args with the router config compared by content, cwd, env) attaches to it. One connection at a time (a concurrent one gets a cold process); messages are framed by line; request ids are rewritten per connection so a late answer never reaches the next one (and restored in the `_meta` subscription stamp of `subscriptions/listen` notifications, MCP 2026-07-28, or modern clients never see the acknowledgement); requests left pending are cancelled with `notifications/cancelled`; an idle process stops after `VULCANUS_WARM_SECONDS` (default 600, `0` disables). The gateway, both memory servers and the model server all accept a repeated `initialize`.
+  - **Bundled bun 1.4.5**, checksum-pinned twice (archive from the official `SHASUMS256.txt`, extracted executable): `apps/vulcanus-ui/scripts/prepare-bun.ts` (Linux targets) and `apps/vulcanus-macos/scripts/prepare-bun.sh` (universal binary), next to uv in `sandbox-runtime/`, with bun's license. `which_host`/`whichHost("bun")` fall back to it. Both apps also ship single-file builds of the gateway and memory in their `apps/` resource (no node_modules; `vulcanus-ort` stays external, so they degrade to keywords/FTS5), so a fresh install routes tools without bun, uv or Python.
+  - **Release CI** (`.github/workflows/release.yml`, on `v*` tags): per platform (darwin-arm64, linux-x64, linux-arm64) `scripts/release/package.ts` builds every Bun app with a `vulcanus.release` block in its `package.json` (gateway, memory, charts, models, algo) into `vulcanus-<app>-<version>-<platform>.tar.gz` — bundle, externals installed with `bun install --production` and pruned to the platform (models: 964 → 71 MB), manifest, catalog, launcher — plus `release-<platform>.json` and `SHA256SUMS`. Windows and compiled single binaries are not built (see risks).
+  - **Homebrew tap**: `scripts/release/formulas.ts` writes `vulcanus-<app>.rb` per capability (`depends_on "oven-sh/bun/bun"`, per-platform url/sha256, launcher, caveats, smoke test); the workflow pushes them to `HOMEBREW_TAP_REPO` when `HOMEBREW_TAP_TOKEN` is set.
+  - **Not done:** download/verify/install/uninstall from the desktop's Capabilities UI. Packaged desktops find released capabilities on PATH (Homebrew) or their bundled gateway/memory.
+- **Scope (as planned):**
   - Upgrade `HostSupervisor` (Rust + Swift) to keep warm MCP processes (`vulcanus-gateway`, `vulcanus-memory`) alive across turns with an idle timeout.
   - Add release CI workflow building versioned capability bundles (`vulcanus-{gateway,memory,charts,algo}`) + SHA-256 manifests and optional compiled multi-command binaries for `darwin-arm64`, `linux-x64`, `linux-arm64`, and `windows-x64`.
   - Publish Homebrew tap formulas (`depends_on "oven-sh/bun/bun"` for thin per-capability installs, plus optional standalone compiled `vulcanus` formula).
@@ -308,7 +324,8 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
   - Standalone `brew install` works cleanly in Claude Code, Codex, and OpenCode outside the desktop app.
 
 ### Phase 5 — New modular capabilities (`vulcanus-algo`, `vulcanus-math`, `vulcanus-ml`)
-- **Scope:**
+- **Status: done.** `apps/algo` (Bun, 10 tools: shortest path, spanning tree, topological sort, components/SCC, max flow + min cut, convex hull, nearest neighbours, fuzzy matching, Hungarian assignment, critical-path scheduling; 14 tests; in releases), `apps/math` (Python, numpy + scipy/HiGHS: linear systems, matrix analysis, 11 hypothesis tests, OLS, spectra, LP/MIP with shadow prices; 8 tests), `apps/ml` (Python, polars + scikit-learn: profiling, SQL over files, training with cross-validation vs a baseline, predict, evaluate; optional `onnx` extra; 8 tests). Skills: `algorithms`, `math-statistics`, `tabular-ml`. Rbush/Turf, cvxpy, LightGBM/XGBoost were left out: brute-force k-NN, HiGHS and histogram gradient boosting cover the planned cases without them. `math`/`ml` are uv projects (no Homebrew formula).
+- **Scope (as planned):**
   - Build and release each capability independently with its own `vulcanus-capability.json` and `skills/<name>/SKILL.md`:
     1. `apps/algo` (Bun/TS CLI: graphs, routing, spatial geometry, matching, scheduling)
     2. `apps/math` (opt-in Python `uv` CLI with lazy imports: linear algebra, statistics, FFT, LP/MIP/convex optimization)
