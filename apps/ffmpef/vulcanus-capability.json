@@ -1,0 +1,9 @@
+{
+  "id": "ffmpef",
+  "kind": "cli",
+  "name": "Media Toolkit",
+  "description": "Video and audio editing over a bundled ffmpeg binary: denoise, voice cleanup, ducked music beds, parametric EQ, pitch-preserving tempo, channel isolation, stem export, 5.1 downmix and stereo widening. Run `ffmpef list` for the scripts and each script's options.",
+  "command": "vulcanus-ffmpef",
+  "bun": "src/index.ts",
+  "overrideEnv": "VULCANUS_FFMPEF_PROJECT"
+}
