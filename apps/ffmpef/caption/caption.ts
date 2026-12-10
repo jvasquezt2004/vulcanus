@@ -10,6 +10,8 @@
  *
  * --srt takes an existing SRT; --text takes JSON word cues ([{text,start,end,refined}]) and can
  * drive word-by-word karaoke (--karaoke, --karaoke-style line|word) and pop-in (--animate pop).
+ * --style minimal|bold|boxed|shadow|retro picks the base look (bold uses Anton, retro the pixel
+ * font Press Start 2P; catalog fonts download on demand when not installed).
  * --soft embeds a toggleable track instead of burning (mkv keeps the styled ASS, mp4/mov get SRT).
  */
 import * as fs from "node:fs";
@@ -24,8 +26,11 @@ import {
   groupWords,
   parseSrt,
   parseWordCues,
+  STYLE_PRESETS,
+  STYLES,
   type AssStyle,
 } from "./captions";
+import { catalogFonts, resolveFont } from "./fonts";
 
 /** Escape a path for use inside an ffmpeg filter argument. */
 function filterPath(file: string): string {
@@ -39,10 +44,13 @@ export const caption: Script = {
   input: "optional",
   description: "Burn or embed SRT subtitles, or build word-by-word karaoke captions from JSON word cues.",
   usage:
-    "--srt FILE or --text FILE (JSON word cues); --soft embeds a toggleable track instead of burning; " +
+    "--srt FILE or --text FILE (JSON word cues); --style minimal|bold|boxed|shadow|retro (default minimal); " +
+    "--soft embeds a toggleable track instead of burning; " +
     "--write-srt [FILE.srt] writes just the SRT (no input video); --karaoke [--karaoke-style line|word] " +
-    "[--animate none|pop]; --font NAME; --size <pt> (default 28); --position bottom|middle|top; " +
-    "--lang <code> picks a covering font; --offset <s>; --max-lines <n>; --min-duration <s>",
+    "[--animate none|pop]; --font NAME (installed fonts are used, catalog fonts " +
+    `${catalogFonts().join(", ")} download on demand, others are substituted); ` +
+    "--size <pt> (default 28); --position bottom|middle|top; --lang <code> picks a covering font; " +
+    "--offset <s>; --max-lines <n>; --min-duration <s>",
   async run(input: string, options: Options): Promise<string> {
     const srtFile = options.optional("srt");
     const textField = options.optional("text");
@@ -73,7 +81,8 @@ export const caption: Script = {
     if (karaoke && srtFile !== undefined) throw new CliError("--karaoke needs --text (JSON word timings)");
     const animate = options.pick("animate", ["none", "pop"] as const, "none");
     const position = options.pick("position", ["bottom", "middle", "top"] as const, "bottom");
-    const font = options.optional("font") ?? fontForLanguage(options.optional("lang")) ?? "Arial";
+    const styleName = options.pick("style", STYLES, "minimal");
+    const preset = STYLE_PRESETS[styleName]!;
     const size = options.range("size", options.number("size", 28), 4, 300);
 
     const info = await probe(video);
@@ -81,15 +90,25 @@ export const caption: Script = {
     const cues = applyCueOptions(srtFile !== undefined ? parseSrt(srtFile) : groupWords(parseWordCues(textField!)), options);
     if (cues.length === 0) throw new CliError(`no subtitle cues found in ${srtFile ?? textField}`);
 
+    const requested = options.optional("font") ?? fontForLanguage(options.optional("lang")) ?? preset.font ?? "Arial";
+    const font = await resolveFont(requested);
     const style: AssStyle = {
       width: info.width ?? 1920,
       height: info.height ?? 1080,
-      font,
+      font: font.name,
       size,
       alignment: ALIGNMENT[position],
       karaoke,
       karaokeStyle,
       pop: animate === "pop",
+      bold: preset.bold,
+      outline: preset.outline,
+      shadow: preset.shadow,
+      spacing: preset.spacing,
+      borderStyle: preset.borderStyle,
+      primary: preset.primary,
+      outlineColour: preset.outlineColour,
+      uppercase: preset.uppercase,
     };
     const output = outputPath(video, "caption", options);
     const ext = path.extname(output).toLowerCase();
@@ -121,7 +140,8 @@ export const caption: Script = {
       }
       const file = path.join(dir, "captions.ass");
       fs.writeFileSync(file, buildAss(cues, style));
-      await runFfmpeg(["-i", video, "-vf", `ass=${filterPath(file)}`, output]);
+      const fontsdir = font.fontsdir === undefined ? "" : `:fontsdir=${filterPath(font.fontsdir)}`;
+      await runFfmpeg(["-i", video, "-vf", `ass=${filterPath(file)}${fontsdir}`, output]);
       return output;
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

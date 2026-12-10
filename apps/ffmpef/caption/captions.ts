@@ -206,7 +206,42 @@ export interface AssStyle {
   karaoke: boolean;
   karaokeStyle: "line" | "word";
   pop: boolean;
+  bold: boolean;
+  /** Outline width; with borderStyle 3 this is the box padding. */
+  outline: number;
+  shadow: number;
+  spacing: number;
+  /** 1 = outline + shadow, 3 = opaque box (filled with outlineColour). */
+  borderStyle: 1 | 3;
+  /** Text color (&HBBGGRR& for ASS). */
+  primary: string;
+  /** Outline color, or the box fill when borderStyle is 3. */
+  outlineColour: string;
+  uppercase: boolean;
 }
+
+/** A caption look: the base styling --style selects. Karaoke (--karaoke) layers on top. */
+export interface CaptionStylePreset extends Omit<AssStyle, "width" | "height" | "font" | "size" | "alignment" | "karaoke" | "karaokeStyle" | "pop"> {
+  /** Default font when neither --font nor --lang is given (catalog fonts download on demand). */
+  font?: string;
+}
+
+/** The five base looks; the words-per-word effects come from --karaoke/--animate. */
+export const STYLE_PRESETS: Record<string, CaptionStylePreset> = {
+  // Clean white text with a thin outline and a soft shadow: the safe default.
+  minimal: { font: "Arial", bold: false, outline: 1, shadow: 1, spacing: 0, borderStyle: 1, primary: "&H00FFFFFF&", outlineColour: "&H00000000", uppercase: false },
+  // The heavy-impact look: tall condensed caps (Anton) with a thick black outline.
+  bold: { font: "Anton", bold: false, outline: 4, shadow: 2, spacing: 1, borderStyle: 1, primary: "&H00FFFFFF&", outlineColour: "&H00000000", uppercase: true },
+  // White text over a solid dark box behind each line.
+  boxed: { font: "Poppins", bold: false, outline: 8, shadow: 0, spacing: 0, borderStyle: 3, primary: "&H00FFFFFF&", outlineColour: "&H00000000", uppercase: false },
+  // Cinema style: no outline, just a soft drop shadow.
+  shadow: { font: "Arial", bold: false, outline: 0, shadow: 3, spacing: 0, borderStyle: 1, primary: "&H00FFFFFF&", outlineColour: "&H00000000", uppercase: false },
+  // Retro terminal: pixel font, green text, all caps.
+  retro: { font: "Press Start 2P", bold: false, outline: 0, shadow: 2, spacing: 0, borderStyle: 1, primary: "&H0000FF00&", outlineColour: "&H00000000", uppercase: true },
+};
+
+/** The --style values, in help order. */
+export const STYLES = Object.keys(STYLE_PRESETS) as [keyof typeof STYLE_PRESETS, ...(keyof typeof STYLE_PRESETS)[]];
 
 const KARAOKE_PAST = "&H00FFFFFF&"; // white
 const KARAOKE_ACTIVE = "&H0000FFFF&"; // yellow (ASS colors are BBGGRR)
@@ -237,10 +272,11 @@ function escapeAss(text: string): string {
 const POP_IN = "{\\fscx70\\fscy70\\t(0,150,\\fscx100\\fscy100)}";
 
 /** One Dialogue line showing the whole cue, the active word emphasised at index `active`. */
-function wordEventText(cue: Cue, active: number, pop: boolean): string {
+function wordEventText(cue: Cue, active: number, pop: boolean, uppercase: boolean): string {
+  const upper = (text: string): string => (uppercase ? text.toUpperCase() : text);
   return cue.words
     .map((word, index) => {
-      const text = escapeAss(word.text);
+      const text = escapeAss(upper(word.text));
       if (index < active) return `{\\c${KARAOKE_PAST}}${text}`;
       if (index === active) {
         return pop
@@ -264,7 +300,7 @@ export function buildAss(cues: Cue[], style: AssStyle): string {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Default,${style.font},${style.size},${KARAOKE_PAST},${KARAOKE_FUTURE},&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,0,${style.alignment},20,20,40,1`,
+    `Style: Default,${style.font},${style.size},${style.karaoke ? KARAOKE_PAST : style.primary},${style.karaoke ? KARAOKE_FUTURE : style.primary},${style.outlineColour},&H80000000,${style.bold ? -1 : 0},0,0,0,100,100,${style.spacing},0,${style.borderStyle},${style.outline},${style.shadow},${style.alignment},20,20,40,1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -272,10 +308,11 @@ export function buildAss(cues: Cue[], style: AssStyle): string {
   const dialogue = (start: number, end: number, text: string): void => {
     lines.push(`Dialogue: 0,${assTime(start)},${assTime(end)},Default,,0,0,0,,${text}`);
   };
+  const upper = (text: string): string => (style.uppercase ? text.toUpperCase() : text);
   for (const cue of cues) {
     const words = cue.words.length > 0 ? cue.words : [];
     if (!style.karaoke || words.length === 0) {
-      const text = escapeAss(cue.text);
+      const text = escapeAss(upper(cue.text));
       dialogue(cue.start, cue.end, style.pop ? `${POP_IN}${text}` : text);
       continue;
     }
@@ -285,13 +322,13 @@ export function buildAss(cues: Cue[], style: AssStyle): string {
       words.forEach((word, index) => {
         const next = words[index + 1];
         const end = Math.max(word.start + 0.01, next?.start ?? cue.end);
-        dialogue(word.start, end, wordEventText(cue, index, style.pop));
+        dialogue(word.start, end, wordEventText(cue, index, style.pop, style.uppercase));
       });
       continue;
     }
     // Classic karaoke: \k tags time each word, primary colour for past/active, secondary upcoming.
     const tagged = words
-      .map((word) => `{\\k${Math.max(1, Math.round((word.end - word.start) * 100))}}${escapeAss(word.text)}`)
+      .map((word) => `{\\k${Math.max(1, Math.round((word.end - word.start) * 100))}}${escapeAss(upper(word.text))}`)
       .join(" ");
     dialogue(cue.start, cue.end, style.pop ? `${POP_IN}${tagged}` : tagged);
   }

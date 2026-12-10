@@ -5,7 +5,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import ffmpegPath from "ffmpeg-static";
 import { cli, makeFixture, resolved, work } from "./support";
-import { buildAss, groupWords, parseSrt, parseWordCues } from "../caption/captions";
+import { buildAss, groupWords, parseSrt, parseWordCues, STYLE_PRESETS, STYLES, type AssStyle } from "../caption/captions";
+import { catalogFonts, resolveFont } from "../caption/fonts";
 
 const ffmpeg = ffmpegPath!;
 
@@ -13,16 +14,21 @@ let video: string;
 let srt: string;
 let cues: string;
 
-/** Count near-white pixels in one frame (burned text on the navy fixture). */
-function brightPixels(file: string, at: number): number {
+/** Count pixels matching a predicate in one frame (e.g. burned text on the navy fixture). */
+function matchingPixels(file: string, at: number, test: (r: number, g: number, b: number) => boolean): number {
   const out = Bun.spawnSync([ffmpeg, "-y", "-ss", String(at), "-i", file, "-vframes", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]);
   if (out.exitCode !== 0) throw new Error(`decode failed: ${out.stderr.toString().slice(-200)}`);
   const buf = out.stdout;
-  let bright = 0;
+  let count = 0;
   for (let i = 0; i < buf.length; i += 3) {
-    if (buf[i]! > 150 && buf[i + 1]! > 150 && buf[i + 2]! > 150) bright++;
+    if (test(buf[i]!, buf[i + 1]!, buf[i + 2]!)) count++;
   }
-  return bright;
+  return count;
+}
+
+/** Count near-white pixels in one frame. */
+function brightPixels(file: string, at: number): number {
+  return matchingPixels(file, at, (r, g, b) => r > 150 && g > 150 && b > 150);
 }
 
 beforeAll(() => {
@@ -123,6 +129,64 @@ describe("convert", () => {
   }, 30_000);
 });
 
+describe("caption styles and fonts", () => {
+  const baseStyle = (over: Partial<AssStyle>): AssStyle => ({
+    width: 1920,
+    height: 1080,
+    font: "Arial",
+    size: 28,
+    alignment: 2,
+    karaoke: false,
+    karaokeStyle: "line",
+    pop: false,
+    ...STYLE_PRESETS.minimal!,
+    ...over,
+  });
+
+  test("there are at least five base styles", () => {
+    expect(STYLES.length).toBeGreaterThanOrEqual(5);
+    for (const name of STYLES) expect(STYLE_PRESETS[name]).toBeDefined();
+  });
+
+  test("every style burns", async () => {
+    // An unknown font name is passed through to libass (no download), so this stays offline.
+    for (const style of STYLES) {
+      const out = cli(video, "--caption", "--srt", srt, "--style", style, "--font", "Caption Test Sans", "-o", `style-${style}.mp4`);
+      expect(out.exitCode).toBe(0);
+    }
+    // White text for the light styles, green for retro.
+    expect(brightPixels(`${work}/style-minimal.mp4`, 2)).toBeGreaterThan(0);
+    expect(brightPixels(`${work}/style-boxed.mp4`, 2)).toBeGreaterThan(0);
+    const green = matchingPixels(`${work}/style-retro.mp4`, 2, (r, g, b) => g > 150 && r < 100 && b < 100);
+    expect(green).toBeGreaterThan(0);
+  }, 120_000);
+
+  test("an unknown --style exits 2", () => {
+    expect(cli(video, "--caption", "--srt", srt, "--style", "sparkly").exitCode).toBe(2);
+  }, 30_000);
+
+  test("resolveFont passes unknown names through without downloading", async () => {
+    const resolvedFont = await resolveFont("Definitely Not A Real Font xyz");
+    expect(resolvedFont.name).toBe("Definitely Not A Real Font xyz");
+    expect(resolvedFont.fontsdir).toBeUndefined();
+  }, 30_000);
+
+  test("the catalog holds the caption fonts", () => {
+    const families = catalogFonts();
+    for (const font of ["Anton", "Bebas Neue", "Poppins", "Press Start 2P"]) {
+      expect(families).toContain(font);
+    }
+  });
+
+  test("buildAss applies the style preset (bold style is uppercase)", () => {
+    const grouped = groupWords(parseWordCues(cues));
+    const ass = buildAss(grouped, baseStyle({ ...STYLE_PRESETS.bold!, font: "Anton" }));
+    expect(ass).toContain("¿LE ABRIRÍAS LA PUERTA");
+    const retro = buildAss(grouped, baseStyle({ ...STYLE_PRESETS.retro!, font: "Press Start 2P" }));
+    expect(retro).toContain("&H0000FF00&"); // green text
+  });
+});
+
 describe("caption helpers", () => {
   test("parseWordCues sorts by start and groups on gaps", () => {
     const file = path.join(work, "group.json");
@@ -148,10 +212,11 @@ describe("caption helpers", () => {
   });
 
   test("buildAss emits karaoke tags per style", () => {
+    const base = { width: 1920, height: 1080, font: "Arial", size: 28, alignment: 2 as const, ...STYLE_PRESETS.minimal! };
     const grouped = groupWords(parseWordCues(cues));
-    const line = buildAss(grouped, { width: 1920, height: 1080, font: "Arial", size: 28, alignment: 2, karaoke: true, karaokeStyle: "line", pop: false });
+    const line = buildAss(grouped, { ...base, karaoke: true, karaokeStyle: "line", pop: false });
     expect(line).toContain("{\\k");
-    const word = buildAss(grouped, { width: 1920, height: 1080, font: "Arial", size: 28, alignment: 2, karaoke: true, karaokeStyle: "word", pop: true });
+    const word = buildAss(grouped, { ...base, karaoke: true, karaokeStyle: "word", pop: true });
     expect(word).toContain("\\b1"); // the active word is emboldened
     expect((word.match(/Dialogue:/g) ?? []).length).toBe(grouped[0]!.words.length); // one event per word
   });
