@@ -151,6 +151,11 @@ export function outputPath(input: string, script: string, options: Options): str
   return path.join(parsed.dir, `${parsed.name}_${script}${parsed.ext}`);
 }
 
+/** Escape a path (or any value) for use inside an ffmpeg filter argument. */
+export function filterPath(file: string): string {
+  return file.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'").replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+}
+
 /** The input's audio stream reference for -map / filtergraphs: `0:a`, or `0:a:N` with --audio-stream. */
 export function audioSource(options: Options): string {
   const requested = options.optional("audio-stream");
@@ -209,6 +214,8 @@ export interface Probe {
   /** Frame size of the first video stream, e.g. 1920. */
   width?: number;
   height?: number;
+  /** Pixel format of the first video stream, e.g. "yuv420p10le". */
+  pixFmt?: string;
   /** Channel layout of the first audio stream, e.g. "mono", "stereo", "5.1". */
   layout?: string;
   /** Sample rate of the first audio stream in Hz. */
@@ -225,6 +232,7 @@ export async function probe(file: string): Promise<Probe> {
   // The resolution follows the pixel format after a comma; anchoring on it skips the codec's
   // fourcc tag (e.g. "avc1 / 0x31637661"), which would otherwise match first.
   const dims = video ? /,\s*(\d{1,5})x(\d{1,5})\s/.exec(video[1]!) : null;
+  const pixFmt = video ? /\b((?:yuv|rgb|gbr|nv12|nv21|p010|p016|ayuv|ya8|abgr|bgra|x2bgr|xbrg|monow|monob|gray)[a-z0-9]*)\b/.exec(video[1]!) : null;
   let layout: string | undefined;
   let sampleRate: number | undefined;
   if (audio) {
@@ -240,6 +248,7 @@ export async function probe(file: string): Promise<Probe> {
     hasVideo: /: Video: /.test(text),
     width: dims ? Number(dims[1]) : undefined,
     height: dims ? Number(dims[2]) : undefined,
+    pixFmt: pixFmt ? pixFmt[1] : undefined,
     audioStreams: (text.match(/: Audio: /g) ?? []).length,
     layout,
     sampleRate,

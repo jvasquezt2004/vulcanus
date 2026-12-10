@@ -17,7 +17,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { CliError, outputPath, probe, runFfmpeg, type Options, type Script } from "../src/shared";
+import { CliError, filterPath, outputPath, probe, runFfmpeg, type Options, type Script } from "../src/shared";
 import {
   applyCueOptions,
   buildAss,
@@ -31,11 +31,6 @@ import {
   type AssStyle,
 } from "./captions";
 import { catalogFonts, resolveFont } from "./fonts";
-
-/** Escape a path for use inside an ffmpeg filter argument. */
-function filterPath(file: string): string {
-  return file.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
-}
 
 const ALIGNMENT = { bottom: 2, middle: 5, top: 8 } as const;
 

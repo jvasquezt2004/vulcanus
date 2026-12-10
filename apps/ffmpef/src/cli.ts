@@ -17,11 +17,12 @@ import { tempo } from "../audio/tempo";
 import { background } from "../background/background";
 import { broll } from "../broll/broll";
 import { caption } from "../caption/caption";
+import { color } from "../color/color";
 import { convert } from "../convert/convert";
 import { track } from "../audio/track";
 import { voice } from "../audio/voice";
 
-export const SCRIPTS: Script[] = [background, broll, caption, channel, convert, denoise, downmix, eq, extract, music, replace, stereoWiden, tempo, track, voice];
+export const SCRIPTS: Script[] = [background, broll, caption, channel, color, convert, denoise, downmix, eq, extract, music, replace, stereoWiden, tempo, track, voice];
 
 /** The script a `--<name>` token selects (by name or trigger flag), if any. */
 function scriptForToken(token: string): Script | undefined {
