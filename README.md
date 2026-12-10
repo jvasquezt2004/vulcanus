@@ -26,6 +26,7 @@ desktop app where you can watch the work take shape.
 | "Transcribe these interviews and tell me who said what" | `transcribe_audio`, `get_word_timestamps`, `identify_speakers` |
 | "What language is this recording? Are the ums and ahs worth cutting?" | `detect_language`, `find_filler_sounds` |
 | "This call was recorded in a coffee shop. Make it sound like a studio" | `enhance_speech` |
+| "Cut this interview down, add karaoke captions and export a Reel" | `ffmpef`: `--cut`, `--caption --karaoke`, `--export --preset reels` (the video-editing skill routes the whole chain) |
 | "Take the names, phone numbers and addresses out before I share this" | `redact_personal_data`, `restore_personal_data` |
 | "Find the duplicates in this photo dump, keep the best, crop it for a banner" | `find_duplicate_photos`, `analyze_photo`, `suggest_photo_crop`, `check_image_safety` |
 | "Flag the abusive messages, and tell me what each channel is about" | `detect_toxic_content`, `classify_topics`, `summarize_channel_topics` |
@@ -34,7 +35,7 @@ desktop app where you can watch the work take shape.
 | "Profile this CSV, train a churn model and tell me how good it is" | `ml`: `profile_dataset`, `train_model`, `evaluate_predictions`, ... |
 | "Remember how I like my reports, and what we decided last week" | `memory_remember`, `memory_recall`, and five more: long-term memory shared by every project |
 
-Seventeen model tools, three CLIs of exact algorithms, math and tabular ML, and a memory. The model tools run Desert Ant Labs' models through
+Seventeen model tools, three CLIs of exact algorithms, math and tabular ML, a video and audio editing CLI, and a memory. The model tools run Desert Ant Labs' models through
 their JavaScript SDK; every model, its size and its limits is listed in [apps/models](apps/models/README.md).
 
 ## Why a forge and not a pile of tools
@@ -161,6 +162,7 @@ and lists its skills in the prompt. See the [skill guide](skills/README.md) for 
 | [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server (Python fallback) | Python 3.13, uv |
 | [`apps/charts-mcp`](apps/charts-mcp) | Chart CLI and optional MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) | Python 3.13, uv |
 | [`apps/media-mcp`](apps/media-mcp) | Media model MCP server and CLI: background removal | Python 3.13, uv; MLX on Apple Silicon, ONNX Runtime elsewhere |
+| [`apps/ffmpef`](apps/ffmpef) | Video and audio editing CLI over a bundled ffmpeg binary: cut/join, captions and karaoke, B-roll, grids, loops, redaction, stabilization, loudness, platform exports | Bun, TypeScript |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
 | [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app (Linux) | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
 | [`apps/vulcanus-macos`](apps/vulcanus-macos) | Native macOS app | SwiftUI, Swift 6, [GRDB](https://github.com/groue/GRDB.swift), [Textual](https://github.com/gonzalezreal/textual), [Yams](https://github.com/jpsim/Yams) |
