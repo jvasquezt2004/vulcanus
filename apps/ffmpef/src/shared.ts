@@ -206,6 +206,9 @@ export interface Probe {
   hasVideo: boolean;
   /** Number of audio streams. */
   audioStreams: number;
+  /** Frame size of the first video stream, e.g. 1920. */
+  width?: number;
+  height?: number;
   /** Channel layout of the first audio stream, e.g. "mono", "stereo", "5.1". */
   layout?: string;
   /** Sample rate of the first audio stream in Hz. */
@@ -218,6 +221,10 @@ export async function probe(file: string): Promise<Probe> {
   await proc.exited;
   const duration = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(text);
   const audio = /Stream #\d+:\d+[^\n]*: Audio: ([^\n]*)/.exec(text);
+  const video = /Stream #\d+:\d+[^\n]*: Video: ([^\n]*)/.exec(text);
+  // The resolution follows the pixel format after a comma; anchoring on it skips the codec's
+  // fourcc tag (e.g. "avc1 / 0x31637661"), which would otherwise match first.
+  const dims = video ? /,\s*(\d{1,5})x(\d{1,5})\s/.exec(video[1]!) : null;
   let layout: string | undefined;
   let sampleRate: number | undefined;
   if (audio) {
@@ -231,6 +238,8 @@ export async function probe(file: string): Promise<Probe> {
     duration: duration ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) : undefined,
     hasAudio: audio !== null,
     hasVideo: /: Video: /.test(text),
+    width: dims ? Number(dims[1]) : undefined,
+    height: dims ? Number(dims[2]) : undefined,
     audioStreams: (text.match(/: Audio: /g) ?? []).length,
     layout,
     sampleRate,
@@ -245,8 +254,13 @@ export interface Script {
   triggers?: string[];
   /** One sentence for `ffmpef list`. */
   description: string;
+  /** Whether the script needs an input file (default true). False means it generates from
+   *  options alone: `ffmpef --<name> [options]` with no file argument. */
+  input?: boolean;
   /** Extra option help, shown under the description. */
   usage?: string;
-  /** Process the input and return the output path. Throw CliError for bad arguments. */
-  run(input: string, options: Options): Promise<string>;
+  /** Process the input (empty string for scripts with `input: false`) and return the output path.
+   *  `argv` is the raw option tokens (for scripts that correlate repeated flags, like --broll).
+   *  Throw CliError for bad arguments. */
+  run(input: string, options: Options, argv: string[]): Promise<string>;
 }

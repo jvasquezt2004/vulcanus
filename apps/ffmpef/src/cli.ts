@@ -14,19 +14,29 @@ import { music } from "../audio/music";
 import { replace } from "../audio/replace";
 import { stereoWiden } from "../audio/stereo_widen";
 import { tempo } from "../audio/tempo";
+import { background } from "../background/background";
+import { broll } from "../broll/broll";
 import { track } from "../audio/track";
 import { voice } from "../audio/voice";
 
-export const SCRIPTS: Script[] = [channel, denoise, downmix, eq, extract, music, replace, stereoWiden, tempo, track, voice];
+export const SCRIPTS: Script[] = [background, broll, channel, denoise, downmix, eq, extract, music, replace, stereoWiden, tempo, track, voice];
+
+/** The script a `--<name>` token selects (by name or trigger flag), if any. */
+function scriptForToken(token: string): Script | undefined {
+  if (!token.startsWith("--")) return undefined;
+  const key = token.slice(2).split("=")[0]!;
+  return SCRIPTS.find((candidate) => candidate.name === key || candidate.triggers?.includes(key));
+}
 
 function printList(): void {
   console.log("Usage: ffmpef <file> --<script> [options]");
   console.log("\nScripts:");
   for (const script of SCRIPTS) {
-    console.log(`  --${script.name}  ${script.description}`);
+    console.log(`  --${script.name}  ${script.description}${script.input === false ? "  (no input file)" : ""}`);
     if (script.usage) console.log(`      ${script.usage}`);
   }
   console.log("\nCommon options: --out PATH (write the result there instead of <name>_<script><ext>).");
+  console.log("Generator scripts marked (no input file) start with their flag: `ffmpef --background [options]`.");
   console.log("Exit codes: 0 success, 1 execution failure, 2 invalid arguments.");
 }
 
@@ -35,15 +45,17 @@ export async function cliMain(argv: string[] = process.argv.slice(2)): Promise<n
     printList();
     return 0;
   }
+  // A generator script (input: false) may start the command directly: `ffmpef --background [options]`.
+  const head = scriptForToken(argv[0]!);
+  if (head && head.input === false) {
+    return runScript(head, undefined, argv);
+  }
   const [input, ...rest] = argv as [string, ...string[]];
   // The first flag that names a script (or one of its trigger flags) selects it; shared
   // options like --audio-stream may come before it. Everything after the file is options.
   let script: Script | undefined;
   for (let i = 0; i < rest.length; i++) {
-    const token = rest[i]!;
-    if (!token.startsWith("--")) continue;
-    const key = token.slice(2).split("=")[0]!;
-    const match = SCRIPTS.find((candidate) => candidate.name === key || candidate.triggers?.includes(key));
+    const match = scriptForToken(rest[i]!);
     if (match) {
       script = match;
       break;
@@ -58,19 +70,28 @@ export async function cliMain(argv: string[] = process.argv.slice(2)): Promise<n
     }
     return 2;
   }
-  if (!fs.existsSync(input)) {
+  if (script.input === false) {
+    console.error(`ffmpef: --${script.name} takes no input file; run \`ffmpef --${script.name} [options]\`.`);
+    return 2;
+  }
+  return runScript(script, input, rest);
+}
+
+/** Parse options and run one script; the input file is checked when the script needs one. */
+async function runScript(script: Script, input: string | undefined, argv: string[]): Promise<number> {
+  if (input !== undefined && !fs.existsSync(input)) {
     console.error(`ffmpef: input file not found: ${input}`);
     return 2;
   }
   let options;
   try {
-    options = parseOptions(rest);
+    options = parseOptions(argv);
   } catch (error) {
     console.error(`ffmpef: ${error instanceof Error ? error.message : String(error)}`);
     return 2;
   }
   try {
-    const output = await script.run(input, options);
+    const output = await script.run(input ?? "", options, argv);
     console.log(output);
     return 0;
   } catch (error) {
