@@ -16,10 +16,12 @@ import { stereoWiden } from "../audio/stereo_widen";
 import { tempo } from "../audio/tempo";
 import { background } from "../background/background";
 import { broll } from "../broll/broll";
+import { caption } from "../caption/caption";
+import { convert } from "../convert/convert";
 import { track } from "../audio/track";
 import { voice } from "../audio/voice";
 
-export const SCRIPTS: Script[] = [background, broll, channel, denoise, downmix, eq, extract, music, replace, stereoWiden, tempo, track, voice];
+export const SCRIPTS: Script[] = [background, broll, caption, channel, convert, denoise, downmix, eq, extract, music, replace, stereoWiden, tempo, track, voice];
 
 /** The script a `--<name>` token selects (by name or trigger flag), if any. */
 function scriptForToken(token: string): Script | undefined {
@@ -32,7 +34,8 @@ function printList(): void {
   console.log("Usage: ffmpef <file> --<script> [options]");
   console.log("\nScripts:");
   for (const script of SCRIPTS) {
-    console.log(`  --${script.name}  ${script.description}${script.input === false ? "  (no input file)" : ""}`);
+    const marker = script.input === false ? "  (no input file)" : script.input === "optional" ? "  (input optional)" : "";
+    console.log(`  --${script.name}  ${script.description}${marker}`);
     if (script.usage) console.log(`      ${script.usage}`);
   }
   console.log("\nCommon options: --out PATH (write the result there instead of <name>_<script><ext>).");
@@ -45,9 +48,9 @@ export async function cliMain(argv: string[] = process.argv.slice(2)): Promise<n
     printList();
     return 0;
   }
-  // A generator script (input: false) may start the command directly: `ffmpef --background [options]`.
+  // A generator (or optional-input) script may start the command directly: `ffmpef --background ...`.
   const head = scriptForToken(argv[0]!);
-  if (head && head.input === false) {
+  if (head && head.input !== true) {
     return runScript(head, undefined, argv);
   }
   const [input, ...rest] = argv as [string, ...string[]];

@@ -255,8 +255,9 @@ export interface Script {
   /** One sentence for `ffmpef list`. */
   description: string;
   /** Whether the script needs an input file (default true). False means it generates from
-   *  options alone: `ffmpef --<name> [options]` with no file argument. */
-  input?: boolean;
+   *  options alone: `ffmpef --<name> [options]` with no file argument. "optional" accepts both
+   *  forms: a leading file is the input, otherwise bare words in the options are. */
+  input?: boolean | "optional";
   /** Extra option help, shown under the description. */
   usage?: string;
   /** Process the input (empty string for scripts with `input: false`) and return the output path.
