@@ -17,6 +17,7 @@ import { loop } from "../loop/loop";
 import { loudness } from "../loudness/loudness";
 import { redact } from "../redact/redact";
 import { reverse } from "../reverse/reverse";
+import { stabilize } from "../stabilize/stabilize";
 import { music } from "../audio/music";
 import { replace } from "../audio/replace";
 import { stereoWiden } from "../audio/stereo_widen";
@@ -33,7 +34,7 @@ import { cut } from "../cut/cut";
 import { track } from "../audio/track";
 import { voice } from "../audio/voice";
 
-export const SCRIPTS: Script[] = [background, broll, caption, channel, checkInterlace, color, convert, crop, cut, deinterlace, denoise, downmix, eq, exportMedia, extract, fit, grid, loop, loudness, music, redact, replace, reverse, stereoWiden, tempo, track, voice];
+export const SCRIPTS: Script[] = [background, broll, caption, channel, checkInterlace, color, convert, crop, cut, deinterlace, denoise, downmix, eq, exportMedia, extract, fit, grid, loop, loudness, music, redact, replace, reverse, stabilize, stereoWiden, tempo, track, voice];
 
 /** The script a `--<name>` token selects (by name or trigger flag), if any. */
 function scriptForToken(token: string): Script | undefined {
