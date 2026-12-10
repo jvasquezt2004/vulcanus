@@ -214,6 +214,8 @@ export interface Probe {
   /** Frame size of the first video stream, e.g. 1920. */
   width?: number;
   height?: number;
+  /** Frame rate of the first video stream in Hz, e.g. 25. */
+  fps?: number;
   /** Pixel format of the first video stream, e.g. "yuv420p10le". */
   pixFmt?: string;
   /** Channel layout of the first audio stream, e.g. "mono", "stereo", "5.1". */
@@ -233,6 +235,8 @@ export async function probe(file: string): Promise<Probe> {
   // fourcc tag (e.g. "avc1 / 0x31637661"), which would otherwise match first. \b also covers
   // lines where a comma (not a space) follows the dimensions, e.g. ProRes and PNG streams.
   const dims = video ? /,\s*(\d{1,5})x(\d{1,5})\b/.exec(video[1]!) : null;
+  // The rate follows the dimensions as "25 fps" (or "25 tbr" for variable-rate sources).
+  const rate = video ? /(\d+(?:\.\d+)?)\s+(?:fps|tbr)\b/.exec(video[1]!) : null;
   const pixFmt = video ? /\b((?:yuv|rgb|gbr|nv12|nv21|p010|p016|ayuv|ya8|abgr|bgra|x2bgr|xbrg|monow|monob|gray)[a-z0-9]*)\b/.exec(video[1]!) : null;
   let layout: string | undefined;
   let sampleRate: number | undefined;
@@ -249,6 +253,7 @@ export async function probe(file: string): Promise<Probe> {
     hasVideo: /: Video: /.test(text),
     width: dims ? Number(dims[1]) : undefined,
     height: dims ? Number(dims[2]) : undefined,
+    fps: rate ? Number(rate[1]) : undefined,
     pixFmt: pixFmt ? pixFmt[1] : undefined,
     audioStreams: (text.match(/: Audio: /g) ?? []).length,
     layout,

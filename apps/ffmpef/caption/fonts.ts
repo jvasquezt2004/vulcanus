@@ -106,3 +106,24 @@ export async function resolveFont(requested: string): Promise<ResolvedFont> {
 export function catalogFonts(): string[] {
   return Object.values(CATALOG).map((entry) => entry.family);
 }
+
+/** A font file that filters like drawtext can load directly (they get an explicit path, never a
+ *  family name): the cached catalog fonts first, then the system font directories. TrueType/OpenType
+ *  are preferred over collections. Undefined when no font file is anywhere on this system. */
+export function findFontFile(): string | undefined {
+  const dirs = [cacheDir(), ...FONT_DIRS];
+  for (const pattern of [/\.(ttf|otf)$/i, /\.ttc$/i]) {
+    for (const dir of dirs) {
+      let entries: string[];
+      try {
+        entries = fs.readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const file of entries.sort()) {
+        if (pattern.test(file)) return path.join(dir, file);
+      }
+    }
+  }
+  return undefined;
+}
