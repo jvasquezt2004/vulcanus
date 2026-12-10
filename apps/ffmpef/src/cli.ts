@@ -14,6 +14,7 @@ import { extract } from "../audio/extract";
 import { fit } from "../fit/fit";
 import { grid } from "../grid/grid";
 import { loop } from "../loop/loop";
+import { loudness } from "../loudness/loudness";
 import { music } from "../audio/music";
 import { replace } from "../audio/replace";
 import { stereoWiden } from "../audio/stereo_widen";
@@ -30,7 +31,7 @@ import { cut } from "../cut/cut";
 import { track } from "../audio/track";
 import { voice } from "../audio/voice";
 
-export const SCRIPTS: Script[] = [background, broll, caption, channel, checkInterlace, color, convert, crop, cut, deinterlace, denoise, downmix, eq, exportMedia, extract, fit, grid, loop, music, replace, stereoWiden, tempo, track, voice];
+export const SCRIPTS: Script[] = [background, broll, caption, channel, checkInterlace, color, convert, crop, cut, deinterlace, denoise, downmix, eq, exportMedia, extract, fit, grid, loop, loudness, music, replace, stereoWiden, tempo, track, voice];
 
 /** The script a `--<name>` token selects (by name or trigger flag), if any. */
 function scriptForToken(token: string): Script | undefined {
@@ -104,7 +105,7 @@ async function runScript(script: Script, input: string | undefined, argv: string
   }
   try {
     const output = await script.run(input ?? "", options, argv);
-    console.log(output);
+    if (output !== "") console.log(output); // report-only scripts (e.g. --measure-only) print their own result
     return 0;
   } catch (error) {
     if (error instanceof CliError) {
