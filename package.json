@@ -8,9 +8,11 @@
     "apps/memory",
     "apps/charts",
     "apps/models",
-    "apps/algo"
+    "apps/algo",
+    "apps/ffmpef"
   ],
   "trustedDependencies": [
+    "ffmpeg-static",
     "koffi",
     "onnxruntime-node",
     "sharp"

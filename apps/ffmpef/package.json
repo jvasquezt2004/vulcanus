@@ -1,0 +1,21 @@
+{
+  "name": "vulcanus-ffmpef",
+  "version": "0.1.0",
+  "description": "Video and audio editing CLI for coding agents, powered by a bundled ffmpeg binary",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "vulcanus-ffmpef": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.6.0"
+  }
+}
