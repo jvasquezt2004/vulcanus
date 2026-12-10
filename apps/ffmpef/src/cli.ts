@@ -6,7 +6,7 @@
 import * as fs from "node:fs";
 import { CliError, parseOptions, type Script } from "./shared";
 import { channel } from "../audio/channel";
-import { denoise } from "../audio/denoise";
+import { denoise } from "../denoise/denoise";
 import { downmix } from "../audio/downmix";
 import { eq } from "../audio/eq";
 import { extract } from "../audio/extract";
