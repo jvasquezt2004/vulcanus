@@ -28,6 +28,10 @@ public struct CapabilityManifest: Sendable, Hashable {
     public var platforms: [String]?
     /// Values the user sets in Settings, passed to the capability as environment variables.
     public var settings: [CapabilitySetting]?
+    /// Capabilities whose Settings values this one also gets (memory redacts through the `vulcanus`
+    /// model tools, so it gets their DESERT_ANT_API_KEY). Only the keys those capabilities declare
+    /// are passed, and a capability's own values win.
+    public var settingsFrom: [String]?
 
     var hostRuntime: Bool { runtime != "sandbox" }
 
@@ -38,6 +42,17 @@ public struct CapabilityManifest: Sendable, Hashable {
         for spec in self.settings ?? [] {
             let value = (saved[spec.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !value.isEmpty { environment[spec.key] = value }
+        }
+        return environment
+    }
+
+    /// `settingsEnvironment` plus that of the capabilities named in `settingsFrom`.
+    func settingsEnvironment(_ settings: AppSettings, sharedFrom all: [CapabilityManifest]) -> [String: String] {
+        var environment = settingsEnvironment(settings)
+        for id in settingsFrom ?? [] {
+            for other in all where other.id == id && other.id != self.id {
+                environment.merge(other.settingsEnvironment(settings)) { own, _ in own }
+            }
         }
         return environment
     }
@@ -64,6 +79,7 @@ public struct CapabilityManifest: Sendable, Hashable {
         if present("catalog"), value["catalog"].string == nil { return nil }
         if present("bun"), (value["bun"].string ?? "").trimmingCharacters(in: .whitespaces).isEmpty { return nil }
         if present("platforms"), !nonEmptyStrings("platforms") { return nil }
+        if present("settingsFrom"), !nonEmptyStrings("settingsFrom") { return nil }
         var settings: [CapabilitySetting]?
         if present("settings") {
             guard let specs = value["settings"].array else { return nil }
@@ -102,6 +118,7 @@ public struct CapabilityManifest: Sendable, Hashable {
         bun = value["bun"].string
         platforms = value["platforms"].array?.compactMap(\.string)
         self.settings = settings
+        settingsFrom = value["settingsFrom"].array?.compactMap(\.string)
     }
 
     static func load(_ url: URL) -> CapabilityManifest? {
@@ -439,6 +456,7 @@ public struct Capabilities: Sendable {
         collect(paths.resources.appending(path: "apps"), flat: false, &seen, &found)
 
         let hostAvailable = enforced && bridge != nil
+        let manifests = found.map(\.0)
         var servers: [CapabilityServer] = []
         for (manifest, discovered) in found {
             var project = discovered
@@ -509,7 +527,6 @@ public struct Capabilities: Sendable {
                 launch = nil
                 reason = "Not available on this computer (\(platformKey())); it runs on \(platforms.joined(separator: ", "))."
             }
-            launch?.env = manifest.settingsEnvironment(settings)
             // Charts prefer the Bun port — PATH, then a dev checkout via bun — then Python.
             if manifest.id == "charts" {
                 if let bunLaunch = await chartsBunLaunch(manifest, hostMode: hostMode) {
@@ -530,6 +547,8 @@ public struct Capabilities: Sendable {
                     reason = nil
                 }
             }
+            // After the charts/memory launches are chosen, so theirs get Settings values too.
+            launch?.env = manifest.settingsEnvironment(settings, sharedFrom: manifests)
             var hostLaunch: Launch?
             if hostMode, let real = launch, let bridge {
                 // The real argv stays in the supervisor registry; the bridge only names the capability.

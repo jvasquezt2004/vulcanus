@@ -1,5 +1,7 @@
 # Vulcanus skills
 
+To add a skill that runs a CLI or its own scripts, and to give that code its libraries (Bun or Python), see [docs/adding-a-skill.md](../docs/adding-a-skill.md).
+
 Put one folder per skill here. Vulcanus discovers these folders automatically in development and bundles them when you build the desktop app. This directory is deliberately named `skills/`: external harnesses do not automatically discover it as a project skills directory.
 
 ```text

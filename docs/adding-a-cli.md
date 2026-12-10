@@ -1,6 +1,6 @@
 # Adding a CLI capability
 
-Use a CLI for independent file operations, batch processing, or a library environment the agent can script. Use MCP when a running process needs to retain a live session, loaded models, or shared results. A skill explains when and how to use either interface.
+Use a CLI for independent file operations, batch processing, or a library environment the agent can script. Use MCP when a running process needs to retain a live session, loaded models, or shared results. A skill explains when and how to use either interface. For the whole path (CLI + skill, installing the CLI's npm or PyPI libraries, and scripts bundled inside a skill), see [adding-a-skill.md](adding-a-skill.md).
 
 The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run **on the host** through the app's supervisor and a stdio bridge from the sandboxed harness; they need no MCP server or search index. Only register commands you trust. A manifest can set `"runtime": "sandbox"` to keep a dependency-free CLI inside the sandbox instead. The charts project is a complete example: [manifest](../apps/charts/vulcanus-capability.json) (the Bun port — the desktop prefers it), [entry point](../apps/charts/src/index.ts), [the Python fallback](../apps/charts-mcp/vulcanus-capability.json) (used when the Bun port is unavailable), and [skill](../skills/chart-selection/SKILL.md).
 

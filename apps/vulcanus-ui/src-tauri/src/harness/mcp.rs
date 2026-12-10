@@ -50,6 +50,10 @@ pub(super) struct Manifest {
     pub platforms: Option<Vec<String>>,
     /// Values the user sets in Settings, passed to the capability as environment variables.
     pub settings: Option<Vec<SettingSpec>>,
+    /// Capabilities whose Settings values this one also gets (memory redacts through the
+    /// `vulcanus` model tools, so it gets their DESERT_ANT_API_KEY). Only the keys those
+    /// capabilities declare are passed, and a capability's own values win.
+    pub settings_from: Option<Vec<String>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +97,18 @@ pub(super) fn settings_env(manifest: &Manifest, settings: &Value) -> BTreeMap<St
             (!value.is_empty()).then(|| (spec.key.clone(), value.to_string()))
         })
         .collect()
+}
+/// A capability's Settings environment plus that of the capabilities it names in `settingsFrom`.
+pub(super) fn shared_settings_env(manifest: &Manifest, all: &[Manifest], settings: &Value) -> BTreeMap<String, String> {
+    let mut env = settings_env(manifest, settings);
+    for id in manifest.settings_from.iter().flatten() {
+        for other in all.iter().filter(|m| &m.id == id && m.id != manifest.id) {
+            for (key, value) in settings_env(other, settings) {
+                env.entry(key).or_insert(value);
+            }
+        }
+    }
+    env
 }
 impl Manifest {
     pub(super) fn host_runtime(&self) -> bool {
@@ -527,6 +543,9 @@ fn manifest(path: &Path) -> Option<Manifest> {
         || value
             .get("platforms")
             .is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(|p| p.as_str().is_some_and(|p| !p.is_empty()))))
+        || value
+            .get("settingsFrom")
+            .is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(|id| id.as_str().is_some_and(|id| !id.is_empty()))))
     {
         return None;
     }
@@ -858,6 +877,7 @@ pub(super) async fn discover(
     for root in [resource.join("_up_/_up_"), resource.join("apps")] {
         collect(&root, false, &mut seen, &mut found);
     }
+    let manifests: Vec<Manifest> = found.iter().map(|(m, _)| m.clone()).collect();
     let mut servers = vec![];
     let host_available = crate::sandbox::ENFORCED && bridge.is_some();
     for (manifest, project) in found {
@@ -1011,7 +1031,7 @@ pub(super) async fn discover(
             }
         }
         if let Some(launch) = launch.as_mut() {
-            launch.env = settings_env(&manifest, settings);
+            launch.env = shared_settings_env(&manifest, &manifests, settings);
         }
 
         // Only sandboxed capabilities need a pre-synced .venv: the sandbox cannot write
@@ -1109,6 +1129,7 @@ mod tests {
                 bun: None,
                 platforms: None,
                 settings: None,
+                settings_from: None,
             },
             launch: available.then(|| Launch {
                 name: id.into(),
@@ -1185,6 +1206,7 @@ mod tests {
             bun: None,
             platforms: None,
             settings: None,
+            settings_from: None,
         };
         let prepared = RoutingPlan::new(
             &[Server {
@@ -1417,6 +1439,9 @@ mod tests {
         assert!(check(json!({"platforms":"darwin-arm64"})).is_none());
         assert!(check(json!({"settings":[{"key":"lower","label":"x"}]})).is_none(), "env keys are upper snake case");
         assert!(check(json!({"settings":[{"key":"OK"}]})).is_none(), "a setting needs a label");
+        assert_eq!(check(json!({"settingsFrom":["vulcanus"]})).unwrap().settings_from.unwrap(), vec!["vulcanus"]);
+        assert!(check(json!({"settingsFrom":"vulcanus"})).is_none());
+        assert!(check(json!({"settingsFrom":[""]})).is_none());
     }
 
     #[test]
@@ -1435,10 +1460,41 @@ mod tests {
                 SettingSpec { key: "DEMO_API_KEY".into(), label: "Key".into(), help: None, secret: true },
                 SettingSpec { key: "DEMO_EMPTY".into(), label: "Empty".into(), help: None, secret: false },
             ]),
+            settings_from: None,
         };
         let settings = json!({"capabilityEnv":{"demo":{"DEMO_API_KEY":" dal_123 ","DEMO_EMPTY":"  ","PATH":"/evil"},"other":{"DEMO_API_KEY":"x"}}});
         let env = settings_env(&manifest, &settings);
         assert_eq!(env, BTreeMap::from([("DEMO_API_KEY".to_string(), "dal_123".to_string())]));
+    }
+
+    #[test]
+    fn settings_from_shares_another_capabilitys_declared_keys() {
+        let m = |v: Value| serde_json::from_value::<Manifest>(v).unwrap();
+        let models = m(json!({"id":"vulcanus","name":"V","description":"d","command":"vulcanus-models",
+            "settings":[{"key":"DESERT_ANT_API_KEY","label":"Key","secret":true}]}));
+        let memory = m(json!({"id":"memory","name":"M","description":"d","command":"vulcanus-memory","settingsFrom":["vulcanus","missing"]}));
+        let all = vec![models.clone(), memory.clone()];
+        let settings = json!({"capabilityEnv":{"vulcanus":{"DESERT_ANT_API_KEY":" dal_1 ","PATH":"/evil"}}});
+        let env = shared_settings_env(&memory, &all, &settings);
+        assert_eq!(env, BTreeMap::from([("DESERT_ANT_API_KEY".to_string(), "dal_1".to_string())]));
+        assert_eq!(shared_settings_env(&models, &all, &settings), env);
+        assert!(shared_settings_env(&memory, &all, &json!({})).is_empty());
+        // The repository's memory manifests ask for the model tools' key.
+        for dir in ["memory", "memory-mcp"] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../").join(dir).join("vulcanus-mcp.json");
+            assert_eq!(manifest(&path).unwrap().settings_from.unwrap(), vec!["vulcanus"], "{dir}");
+        }
+    }
+
+    #[tokio::test]
+    async fn memory_launch_gets_the_model_tools_key() {
+        let settings = json!({"capabilityEnv":{"vulcanus":{"DESERT_ANT_API_KEY":"dal_1"}}});
+        let servers = discover_flat(json!({"id":"demo","name":"Demo","description":"d","command":"sh"}), settings).await;
+        let memory = servers.iter().find(|s| s.manifest.id == "memory").expect("memory discovered");
+        if which::which("bun").is_ok() || which::which("uv").is_ok() {
+            let launch = memory.launch.as_ref().expect("memory runs from the checkout");
+            assert_eq!(launch.env.get("DESERT_ANT_API_KEY").map(String::as_str), Some("dal_1"), "{launch:?}");
+        }
     }
 
     #[tokio::test]
@@ -1678,6 +1734,7 @@ mod tests {
             bun: None,
             platforms: None,
             settings: None,
+            settings_from: None,
         };
         assert_eq!(catalog_path(&manifest, &project), Some(relative));
 
@@ -1718,6 +1775,7 @@ mod tests {
             bun: None,
             platforms: None,
             settings: None,
+            settings_from: None,
         };
         let launch = Launch {
             name: "stats".into(),
@@ -1797,6 +1855,7 @@ mod tests {
             bun: None,
             platforms: None,
             settings: None,
+            settings_from: None,
         }
     }
 
@@ -1817,6 +1876,7 @@ mod tests {
             bun: None,
             platforms: None,
             settings: None,
+            settings_from: None,
         }
     }
 

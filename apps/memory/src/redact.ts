@@ -1,82 +1,80 @@
-/** Deterministic placeholder redaction for memory recall — no model files, no download.
+/** Personal-data redaction for memory_recall(redact=true), through Desert Ant Labs' Redact model.
  *
- * Structured identifiers (emails, phones, cards, IDs...) are found by checksum-gated patterns
- * (deterministic.ts); names and addresses are not detected here (the neural path does that),
- * so what comes out is still "structured data only". If an installed vulcanus-redact helper is
- * discoverable, pass `neuralCommand` — the deterministic port is always the fallback.
+ * Memory runs no model of its own: it calls `vulcanus-models redact-texts`, which runs Redact
+ * through the official JavaScript SDK (`@desert-ant-labs/redact`), so every redaction is covered by the
+ * SDK's license. Where `vulcanus-models` is unavailable, redaction fails with a reason and nothing is
+ * returned unredacted. The Python fallback (apps/memory-mcp) does the same.
+ *
+ * Finding `vulcanus-models`: `VULCANUS_MODELS_DIR` (its project, as the desktop's override), then the
+ * command on PATH, then the sibling `apps/models` of a checkout or bundle, run with this bun.
  */
-import { detect, OWNED } from "./redact/deterministic";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
-export const LABELS = [
-  "GIVEN_NAME", "SURNAME", "STREET_NAME", "BUILDING_NUMBER", "SECONDARY_ADDRESS", "CITY", "STATE", "ZIP_CODE", "EMAIL", "PHONE",
-  "CREDIT_CARD", "BANK_ACCOUNT", "ROUTING_NUMBER", "IP_ADDRESS", "URL", "GOVERNMENT_ID", "PASSPORT", "DRIVERS_LICENSE", "TAX_ID",
-  "SSN", "IMEI", "ORG",
-] as const;
+/** Where Desert Ant Labs' native libraries exist (apps/models/vulcanus-mcp.json `platforms`). */
+export const MODEL_PLATFORMS = ["darwin-arm64", "linux-x64", "linux-arm64"];
 
-export type Label = (typeof LABELS)[number];
+export class RedactionUnavailable extends Error {}
 
-export const DEFAULT_LABELS = new Set(LABELS);
-DEFAULT_LABELS.delete("ORG");
-
-export interface Item {
-  label: string;
-  original: string;
-  placeholder: string;
-  confidence: number;
-  start: number;
-  end: number;
+function platformKey(): string {
+  return `${process.platform}-${process.arch}`;
 }
 
-export interface Redaction {
-  redacted_text: string;
-  items: Item[];
-}
-
-const OWNED_WITH_PHONE = new Set([...OWNED, "PHONE"]);
-
-export function redact(text: string, labels: Set<string> | null = null, minConfidence = 0.6): Redaction {
-  const allowed = labels ?? DEFAULT_LABELS;
-  const threshold = Math.min(1.0, Math.max(0.0, Number.isFinite(minConfidence) ? minConfidence : 0.6));
-  const spans = detect(text, OWNED_WITH_PHONE)
-    .filter((s) => allowed.has(s.label) && s.score >= threshold)
-    .sort((a, b) => a.start - b.start || a.end - b.end);
-  const counts: Record<string, number> = {};
-  const items: Item[] = [];
-  const out: string[] = [];
-  let last = 0;
-  for (const s of spans) {
-    if (!(last <= s.start && s.start < s.end && s.end <= text.length)) continue;
-    counts[s.label] = (counts[s.label] ?? 0) + 1;
-    const placeholder = `[${s.label}_${counts[s.label]}]`;
-    items.push({ label: s.label, original: text.slice(s.start, s.end), placeholder, confidence: s.score, start: s.start, end: s.end });
-    out.push(text.slice(last, s.start), placeholder);
-    last = s.end;
+function projectEntry(dir: string): string | null {
+  for (const entry of ["dist/index.js", "src/index.ts"]) {
+    const file = path.join(dir, entry);
+    if (fs.existsSync(file)) return file;
   }
-  out.push(text.slice(last));
-  return { redacted_text: out.join(""), items };
+  return null;
 }
 
-/** Exported so the memory recall tool can pass the one-string helper through. */
-export async function withDeterministicRedaction(text: string, neuralCommand?: string): Promise<string> {
-  if (neuralCommand) {
-    try {
-      const result = await spawnRedactCommand(neuralCommand, text);
-      if (result) return result;
-    } catch {
-      // fall back to deterministic redaction
-    }
+/** The argv that runs `vulcanus-models`, or null when it cannot be found. */
+export function modelsCommand(
+  env: Record<string, string | undefined> = process.env,
+  sibling: string = path.resolve(import.meta.dir, "../../models"),
+): string[] | null {
+  const override = env.VULCANUS_MODELS_DIR?.trim();
+  if (override) {
+    const entry = projectEntry(override);
+    return entry ? [process.execPath, entry] : null;
   }
-  return redact(text).redacted_text;
+  const onPath = Bun.which("vulcanus-models", env.PATH ? { PATH: env.PATH } : undefined);
+  if (onPath) return [onPath];
+  const entry = fs.existsSync(path.join(sibling, "package.json")) ? projectEntry(sibling) : null;
+  return entry ? [process.execPath, entry] : null;
 }
 
-async function spawnRedactCommand(command: string, text: string): Promise<string | null> {
-  const parts = command.split(" ");
-  const [cmd, ...args] = parts;
-  const proc = Bun.spawn([cmd!, ...args], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-  proc.stdin!.write(text);
-  proc.stdin!.end();
-  const stdout = await new Response(proc.stdout).text();
-  const code = await proc.exited;
-  if (code !== 0) return null;
-  return stdout.trimEnd();
+/** Replace personal data in each text with placeholders like [GIVEN_NAME_1] (labels: all but ORG, confidence
+ *  0.6). Each text is redacted on its own; a placeholder means the same value in every text. */
+export async function redactPersonalData(texts: string[], command: string[] | null = modelsCommand()): Promise<string[]> {
+  if (!MODEL_PLATFORMS.includes(platformKey())) {
+    throw new RedactionUnavailable(`the Redact model does not run on this computer (${platformKey()}); it runs on ${MODEL_PLATFORMS.join(", ")}`);
+  }
+  if (!command) {
+    throw new RedactionUnavailable("it needs the Vulcanus model tools (`vulcanus-models`), which are not installed");
+  }
+  // The texts go through stdin, not argv (visible to other processes) or a file: the real values stay in memory.
+  let proc;
+  try {
+    proc = Bun.spawn([...command, "redact-texts"], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  } catch (error) {
+    throw new RedactionUnavailable(`\`vulcanus-models\` could not start: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  proc.stdin.write(JSON.stringify({ texts }));
+  proc.stdin.end();
+  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) {
+    const reason = stderr.trim().split("\n").filter(Boolean).at(-1) ?? `exit status ${code}`;
+    throw new RedactionUnavailable(`the Redact model failed: ${reason}`);
+  }
+  let redacted: unknown;
+  try {
+    redacted = (JSON.parse(stdout) as { texts?: unknown }).texts;
+  } catch {
+    redacted = null;
+  }
+  if (!Array.isArray(redacted) || redacted.length !== texts.length || !redacted.every((t) => typeof t === "string")) {
+    throw new RedactionUnavailable("the Redact model returned no text");
+  }
+  return redacted as string[];
 }

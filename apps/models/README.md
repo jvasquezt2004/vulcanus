@@ -68,6 +68,14 @@ bun src/index.ts detect_text_language --text "kann ich das haben"
 bun src/index.ts catalog --file catalog.json   # regenerate the committed catalog (bun run catalog)
 ```
 
+`redact-texts` is the command the memory servers use for `memory_recall(redact=true)`: JSON `{"texts": [...]}` on
+stdin, each text redacted on its own, placeholders shared across all of them, nothing written to disk:
+
+```bash
+echo '{"texts": ["Ana Pérez lives in London", "Ana Pérez"]}' | bun src/index.ts redact-texts
+# {"texts":["[GIVEN_NAME_1] [SURNAME_1] lives in [CITY_1]","[GIVEN_NAME_1] [SURNAME_1]"]}
+```
+
 Add it to an agent directly (17 tools visible) or, as the desktop does, behind `vulcanus-gateway` so the agent
 finds tools with `search_tools`:
 

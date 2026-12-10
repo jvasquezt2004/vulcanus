@@ -39,8 +39,9 @@ class Gateway:
         return instructions(scope_info, self.memory.startup_memories(self.scopes) if self.core_chars else [], self.core_chars)
 
     def redactor(self):
+        """Redaction through Desert Ant Labs' SDK, by way of `vulcanus-models` (see redact.py)."""
         if self._redactor is None:
-            from vulcanus_redact.main import Redact
+            from .redact import ModelRedactor
 
-            self._redactor = Redact.load()
+            self._redactor = ModelRedactor()
         return self._redactor
