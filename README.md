@@ -616,6 +616,7 @@ installed CLIs, prepare a real runtime in a temporary folder, or use the Trash).
 
 ## Develop
 
+To add a skill backed by a CLI or by its own scripts, including how to install their Bun or Python libraries, follow the [skill guide](docs/adding-a-skill.md).
 For independent file operations and scriptable library environments, follow the [CLI capability guide](docs/adding-a-cli.md).
 For live sessions, loaded models or shared in-memory results, follow the [MCP development guide](docs/adding-an-mcp-server.md).
 The desktop uses charts through its CLI and the chart-selection skill; the chart MCP entry point remains available for external clients.
