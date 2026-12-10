@@ -279,6 +279,28 @@ import Testing
         #expect(manifest(["platforms": "darwin-arm64"]) == nil)
         #expect(manifest(["settings": [["key": "lower", "label": "x"]]]) == nil, "env keys are upper snake case")
         #expect(manifest(["settings": [["key": "OK"]]]) == nil, "a setting needs a label")
+        #expect(manifest(["settingsFrom": ["vulcanus"]])?.settingsFrom == ["vulcanus"])
+        #expect(manifest(["settingsFrom": "vulcanus"]) == nil)
+        #expect(manifest(["settingsFrom": [""]]) == nil)
+    }
+
+    @Test func settingsFromSharesAnotherCapabilitysDeclaredKeys() throws {
+        let models = CapabilityManifest(json: [
+            "id": "vulcanus", "name": "V", "description": "d", "command": "vulcanus-models",
+            "settings": [["key": "DESERT_ANT_API_KEY", "label": "Key", "secret": true]],
+        ])!
+        let memory = CapabilityManifest(json: [
+            "id": "memory", "name": "M", "description": "d", "command": "vulcanus-memory", "settingsFrom": ["vulcanus", "missing"],
+        ])!
+        let settings = AppSettings(capabilityEnv: ["vulcanus": ["DESERT_ANT_API_KEY": " dal_1 ", "PATH": "/evil"]])
+        #expect(memory.settingsEnvironment(settings, sharedFrom: [models, memory]) == ["DESERT_ANT_API_KEY": "dal_1"])
+        #expect(memory.settingsEnvironment(AppSettings(), sharedFrom: [models, memory]).isEmpty)
+        // The repository's memory manifests ask for the model tools' key.
+        let apps = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../..").standardized
+        for dir in ["memory", "memory-mcp"] {
+            let manifest = try #require(CapabilityManifest.load(apps.appending(path: "\(dir)/vulcanus-mcp.json")))
+            #expect(manifest.settingsFrom == ["vulcanus"], "\(dir)")
+        }
     }
 
     @Test func settingsEnvironmentPassesOnlyDeclaredNonBlankKeys() {
@@ -288,6 +310,19 @@ import Testing
         ])!
         let settings = AppSettings(capabilityEnv: ["demo": ["DEMO_API_KEY": " dal_123 ", "DEMO_EMPTY": "  ", "PATH": "/evil"], "other": ["DEMO_API_KEY": "x"]])
         #expect(manifest.settingsEnvironment(settings) == ["DEMO_API_KEY": "dal_123"])
+    }
+
+    @Test func memoryLaunchGetsTheModelToolsKey() async throws {
+        let data = FileManager.default.temporaryDirectory.appending(path: "vulcanus-caps-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: data) }
+        let paths = AppPaths(data: data, resources: URL(filePath: "/nonexistent-resources"), checkout: AppPaths.developmentCheckout())
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/bin:/usr/bin"
+        let caps = Capabilities(environment: ShellEnvironment(resources: nil, path: "/opt/homebrew/bin:/usr/local/bin:" + path), paths: paths, enforced: false)
+        let settings = AppSettings(capabilityEnv: ["vulcanus": ["DESERT_ANT_API_KEY": "dal_1"]])
+        let servers = await caps.discover(cwd: "/work", settings: settings, bridge: nil)
+        let memory = try #require(servers.first { $0.manifest.id == "memory" })
+        let launch = try #require(memory.launch, "memory runs from the checkout with bun or uv")
+        #expect(launch.env["DESERT_ANT_API_KEY"] == "dal_1")
     }
 
     func discoverFlat(_ manifest: JSONValue, settings: AppSettings) async throws -> [CapabilityServer] {

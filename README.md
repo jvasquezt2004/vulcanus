@@ -161,7 +161,6 @@ and lists its skills in the prompt. See the [skill guide](skills/README.md) for 
 | [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server (Python fallback) | Python 3.13, uv |
 | [`apps/charts-mcp`](apps/charts-mcp) | Chart CLI and optional MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) | Python 3.13, uv |
 | [`apps/media-mcp`](apps/media-mcp) | Media model MCP server and CLI: background removal | Python 3.13, uv; MLX on Apple Silicon, ONNX Runtime elsewhere |
-| [`packages/vulcanus-redact`](packages/vulcanus-redact) | Redaction model used by the Python memory server | Python 3.13, uv |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
 | [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app (Linux) | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
 | [`apps/vulcanus-macos`](apps/vulcanus-macos) | Native macOS app | SwiftUI, Swift 6, [GRDB](https://github.com/groue/GRDB.swift), [Textual](https://github.com/gonzalezreal/textual), [Yams](https://github.com/jpsim/Yams) |
@@ -263,8 +262,12 @@ memory options, including `--auto-sweep` and `--memory-db`, are in [apps/memory-
 The Python memory server is the fallback where Bun is unavailable:
 
 ```bash
-uv tool install --with ./packages/vulcanus-redact ./apps/memory-mcp
+uv tool install ./apps/memory-mcp
 ```
+
+`memory_recall(redact=true)` in either memory server runs Desert Ant Labs' Redact model through their SDK, by calling
+`vulcanus-models` (on PATH, `VULCANUS_MODELS_DIR`, or the checkout's `apps/models`). Without it, redacted recall
+returns an error rather than the memories.
 
 Memory is stored in `~/.local/share/vulcanus/memory.db`, shared by every project. Change it with `--memory-db` or the
 `VULCANUS_MEMORY_DB` environment variable.
@@ -387,7 +390,7 @@ Packaged apps discover separately installed MCP commands on PATH:
 
 ```bash
 uv tool install "./packages/mcp-toolkit[mcp,gateway]"
-uv tool install --with ./packages/vulcanus-redact ./apps/memory-mcp
+uv tool install ./apps/memory-mcp
 ```
 
 Run these installation commands from the repository root. The Bun capabilities (`vulcanus-models`,
@@ -663,7 +666,6 @@ packages/
   mcp-toolkit/    Shared Python tool framework and standalone MCP gateway
   vulcanus-kit/   Shared TS tool/catalog/search helpers
   vulcanus-ort/   Optional TS embeddings helper
-  vulcanus-redact/ Redaction model used by the Python memory server
 PRODUCT.md    who the app is for and what it must do
 DESIGN.md     the visual system (slate, paper and ink; torn-paper clippings)
 ```
@@ -674,7 +676,7 @@ The background statue was generated with Codex from the reference in `.impeccabl
 
 All model weights are downloaded on first use directly from Hugging Face and run locally on your machine. Nothing is bundled in this repository.
 
-- **[Desert Ant Labs](https://desertant.com/) (`apps/models`):** The local audio, vision and text models (`Voz`, `Ear`, `Who`, `Align`, `Uhm`, `Clear`, `Tongue`, `Toxic`, `Redact`, `Emo`, `Gist`, `Eye`, `Moderator`) run through Desert Ant Labs' official JavaScript SDK (`@desert-ant-labs/*`) and its native runtime. They are released under the [Desert Ant Labs Source-Available License](https://license.desertant.com/) (free below 100,000 monthly active devices per platform, with attribution; commercial license required above that threshold). The SDK sends anonymous license events to count devices; set your key from platform.desertant.com in **Capabilities settings** (or `DESERT_ANT_API_KEY`) to attribute them to your account, otherwise it runs in development mode. `Clear` is based on DeepFilterNet 3 (MIT), fine-tuned by Desert Ant Labs. `Voz` runs NVIDIA's Parakeet TDT 0.6B v3 (CC BY 4.0). See [apps/models/README.md](apps/models/README.md) for the full model table. `packages/vulcanus-redact` keeps a Python port of `Redact` for the Python memory server.
+- **[Desert Ant Labs](https://desertant.com/) (`apps/models`):** The local audio, vision and text models (`Voz`, `Ear`, `Who`, `Align`, `Uhm`, `Clear`, `Tongue`, `Toxic`, `Redact`, `Emo`, `Gist`, `Eye`, `Moderator`) run through Desert Ant Labs' official JavaScript SDK (`@desert-ant-labs/*`) and its native runtime. They are released under the [Desert Ant Labs Source-Available License](https://license.desertant.com/) (free below 100,000 monthly active devices per platform, with attribution; commercial license required above that threshold). The SDK sends anonymous license events to count devices; set your key from platform.desertant.com in **Capabilities settings** (or `DESERT_ANT_API_KEY`) to attribute them to your account, otherwise it runs in development mode. `Clear` is based on DeepFilterNet 3 (MIT), fine-tuned by Desert Ant Labs. `Voz` runs NVIDIA's Parakeet TDT 0.6B v3 (CC BY 4.0). See [apps/models/README.md](apps/models/README.md) for the full model table. Memory's `memory_recall(redact=true)` uses `Redact` through the same SDK (it calls `vulcanus-models`); no model runs outside it.
 - **Eraser (`apps/media-mcp`):** First-party 3.9M-parameter (16 MB) background-removal model ([`JvasquezT/eraser`](https://huggingface.co/JvasquezT/eraser), CC BY-NC 4.0), running natively on MLX (Apple Silicon) and ONNX Runtime elsewhere. See [apps/media-mcp/README.md](apps/media-mcp/README.md).
 - **Search & memory embeddings:** `intfloat/multilingual-e5-small` (gateway search) and `sentence-transformers/all-MiniLM-L6-v2` (long-term memory), both downloaded on demand and optional (`--no-embeddings`).
 

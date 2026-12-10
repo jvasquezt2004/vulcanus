@@ -133,19 +133,21 @@ def test_explore_exports_the_whole_memory_to_a_new_file(gw, tmp_path):
 def test_recall_can_redact_personal_data_without_touching_the_memory(gw):
     seen = []
 
-    def redact(value):
-        seen.append(value)
-        return SimpleNamespace(redacted_text=value.replace("Ana", "[GIVEN_NAME_1]"))
+    def redact(values):
+        seen.append(values)
+        return [v.replace("Ana", "[GIVEN_NAME_1]").replace("Berlin", "[CITY_1]") for v in values]
 
     gw._redactor = SimpleNamespace(redact=redact)
-    call(gw, "memory_remember", text="Ana lives in Berlin", entities=["Ana"])
+    call(gw, "memory_remember", text="Ana lives in Berlin", entities=["Ana", "Berlin"])
+    call(gw, "memory_remember", text="Berlin is cold in winter", entities=["Berlin"])
     plain = call(gw, "memory_recall", query="Ana")
     assert "Ana lives in Berlin" in text(plain) and plain.structured_content
     hidden = call(gw, "memory_recall", query="Ana", redact=True)
-    assert "Ana" not in text(hidden) and "[GIVEN_NAME_1] lives in Berlin" in text(hidden) and "redacted" in text(hidden)
+    assert "[GIVEN_NAME_1] lives in [CITY_1]  ([GIVEN_NAME_1], [CITY_1] ·" in text(hidden) and "← related via [CITY_1]" in text(hidden)
+    assert "Ana" not in text(hidden) and "Berlin" not in text(hidden) and "redacted" in text(hidden)
     assert not hidden.structured_content  # no second copy holding the originals
-    assert len(seen) == 1  # one pass over the whole answer
-    assert "Ana lives in Berlin" in text(call(gw, "memory_recall", query="Ana"))
+    assert seen == [["Ana lives in Berlin", "Ana", "Berlin", "Berlin is cold in winter"]]  # one call, each piece once
+    assert "Ana lives in Berlin" in text(call(gw, "memory_recall", query="Ana"))  # the memory itself is untouched
 
 
 def test_auto_sweep_setting_reaches_the_store(tmp_path):

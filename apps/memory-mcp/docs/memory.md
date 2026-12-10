@@ -6,8 +6,7 @@ change it with `--memory-db` or `VULCANUS_MEMORY_DB`).
 
 Run it from this directory with `uv run memory-mcp`, or from elsewhere with
 `uv run --project /absolute/path/to/apps/memory-mcp memory-mcp`. Configure it as a separate
-MCP server alongside Vulcanus. The local shared redaction package is resolved by uv from this
-monorepo. Use `--no-embeddings` for keyword-only recall without an embedding model download.
+MCP server alongside Vulcanus. Use `--no-embeddings` for keyword-only recall without an embedding model download.
 
 Configure `memory-mcp --project /absolute/path/to/project` for a project-aware MCP client. The canonical Git common
 repository identifies the project across subdirectories, symlinks and linked worktrees; non-Git folders use their
@@ -51,8 +50,9 @@ The credential detector is a best-effort safety net, not a guarantee that existi
   (pinned ones never do). Start the server with `--auto-sweep` and, once a day, memories that faded completely are
   archived on their own. That is reversible and never deletes; erasing still needs a confirmed purge.
 - **Personal data can be hidden on the way out.** `memory_recall(redact=true)` replaces names, emails, phones and the
-  like with placeholders using the [Redact](../../mcp/docs/models/redact.md) model, so memories can be quoted to a third party. The
-  stored memory is untouched.
+  like with placeholders, so memories can be quoted to a third party. It runs Desert Ant Labs' `Redact` model through
+  their SDK by calling `vulcanus-models redact-texts` (the Vulcanus model tools); where those are not installed
+  or the platform has no native build, it returns an error and no memories. The stored memory is untouched.
 - **Recall is hybrid.** Keywords (SQLite FTS5) and meaning (the same small embedding model as tool search) are fused
   by rank, then weighed by importance, confidence and freshness. Without the model, keywords alone still work.
 

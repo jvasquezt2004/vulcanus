@@ -16,7 +16,7 @@ import { forgetTool } from "./tools/forget";
 import { consolidateTool } from "./tools/consolidate";
 import { exploreTool } from "./tools/explore";
 import { entityTool } from "./tools/entity";
-import { withDeterministicRedaction } from "./redact";
+import { redactPersonalData } from "./redact";
 
 export interface CliArgs {
   memory_db: string;
@@ -130,7 +130,7 @@ export function buildServer(options: MemoryServerOptions) {
     close: () => store.close(),
   });
   server.register(rememberTool(store, scopes, options.scope));
-  server.register(recallTool(store, scopes, (text) => withDeterministicRedaction(text, process.env.VULCANUS_REDACT_CMD)));
+  server.register(recallTool(store, scopes, (texts) => redactPersonalData(texts)));
   server.register(updateTool(store));
   server.register(forgetTool(store, scopes));
   server.register(consolidateTool(store, scopes));

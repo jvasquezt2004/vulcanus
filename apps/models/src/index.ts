@@ -6,6 +6,8 @@
  *   vulcanus-models <tool> --help       a tool's arguments
  *   vulcanus-models <tool> --flag ...   run one tool, JSON on stdout
  *   vulcanus-models catalog [--file F]  the static catalog the gateway boots from
+ *   vulcanus-models redact-texts        JSON {"texts": [...]} on stdin → redacted texts with shared
+ *                                       placeholders (memory_recall(redact=true); see redact-texts.ts)
  *
  * The server id is `vulcanus` (the capability id): behind a gateway, agents see `vulcanus__transcribe_audio`...
  */
@@ -15,6 +17,8 @@ import { defineTool, runCli, textResult, type CliTool } from "vulcanus-kit";
 import { DirectServer } from "vulcanus-kit/direct-server";
 import pkg from "../package.json" with { type: "json" };
 import { INSTRUCTIONS, pool, TOOLS, type ModelTool } from "./tools.ts";
+import { platformSupported, unsupportedPlatformMessage } from "./config.ts";
+import { redactTexts, type Redaction } from "./redact-texts.ts";
 
 export const SERVER_ID = "vulcanus";
 const BIN = "vulcanus-models";
@@ -81,6 +85,30 @@ function catalogCommand(argv: string[]): number {
   return 0;
 }
 
+async function redactTextsCommand(): Promise<number> {
+  const ctx = { progress: () => {}, signal: new AbortController().signal };
+  try {
+    let input: unknown;
+    try {
+      input = JSON.parse(await Bun.stdin.text());
+    } catch (error) {
+      console.error(`${BIN}: redact-texts: stdin is not JSON: ${error instanceof Error ? error.message : String(error)}`);
+      return 2;
+    }
+    if (!platformSupported()) throw new Error(unsupportedPlatformMessage());
+    const result = await redactTexts(input, (text, minConfidence) =>
+      pool.call<Redaction>("redact", "redact", { text, minConfidence, labels: null }, ctx),
+    );
+    console.log(JSON.stringify(result));
+    return 0;
+  } catch (error) {
+    console.error(`redact-texts failed: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  } finally {
+    pool.stopAll();
+  }
+}
+
 export async function main(argv: string[]): Promise<number> {
   if (argv.length === 0 || argv[0] === "serve") {
     const server = buildServer();
@@ -95,6 +123,7 @@ export async function main(argv: string[]): Promise<number> {
     return -1; // keep serving
   }
   if (argv[0] === "catalog") return catalogCommand(argv.slice(1));
+  if (argv[0] === "redact-texts") return await redactTextsCommand();
   const cliTools: CliTool<any, any>[] = TOOLS.map((tool) => ({
     name: tool.name,
     description: tool.description,

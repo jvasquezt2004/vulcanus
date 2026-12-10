@@ -42,7 +42,7 @@ The desktop app bundles themselves stay small (`apps/vulcanus-macos/scripts/bund
 ### Decision summary
 
 - **TypeScript + Bun** for core MCP infrastructure, charts, and stateless utility CLIs (`vulcanus-gateway`, `vulcanus-memory`, `vulcanus-charts`, `vulcanus-algo`, plus shared `packages/vulcanus-kit`).
-- **Python (`uv`, opt-in)** for local neural model servers (`apps/mcp`, `apps/media-mcp`, `packages/vulcanus-redact`) and future heavy scientific/tabular ML CLIs (`apps/math`, `apps/ml`).
+- **Python (`uv`, opt-in)** for local neural model servers (`apps/mcp`, `apps/media-mcp`) and future heavy scientific/tabular ML CLIs (`apps/math`, `apps/ml`).
 - **CLIs + Skills by default** for stateless/batch capabilities (`charts`, `algo`, `math`, tabular `ml`); **MCP only** for stateful or warm-model processes (`gateway`, `memory`, `apps/mcp`, `apps/media-mcp`).
 - **Shared Bun runtime (not N separate ~80 MB compiled binaries):** bundle **one** checksum-pinned `bun` executable in desktop builds (or depend on `bun` once in Homebrew formulas) so each Bun capability ships as a tiny bundled `.js` artifact (~50 KB–2 MB) instead of duplicating the runtime across every tool.
 
@@ -54,7 +54,7 @@ The desktop app bundles themselves stay small (`apps/vulcanus-macos/scripts/bund
    - **Zero new language/toolchain:** `apps/vulcanus-ui` already uses TypeScript + Bun. Adding Rust crates for every capability meant slower compile cycles, borrow-checker/async-lifetime friction on JSON/SQLite/RPC glue, and a younger Rust MCP SDK.
    - **Reference MCP ecosystem & schema ergonomics:** `@modelcontextprotocol/sdk` is the reference MCP implementation (receiving protocol updates like `2026-07-28` first), and Zod gives Pydantic-level validation + JSON Schema generation with minimal boilerplate.
    - **Fast & low-RAM:** Measured on macOS arm64 (Bun `1.4.5`), a compiled/bytecode Bun CLI runs at **~17.5 MB RSS** and ~10–25 ms warm startup—far leaner than Node or Python scientific stacks. Bun's `--smol` mode tightens GC for idle MCPs, and Bun's experimental `--aot --trim` compiler (canary) will shrink standalone builds and RAM further once stable.
-   - **Built-in SQLite + FTS5 (`bun:sqlite`) and native regexes:** `bun:sqlite` ships SQLite + FTS5 with zero CGo or native-addon compilation, and JavaScript's regex engine natively supports lookarounds (`(?<!...)`) and Unicode property escapes (`\p{L}`) used by `packages/vulcanus-redact/src/vulcanus_redact/deterministic.py`.
+   - **Built-in SQLite + FTS5 (`bun:sqlite`) and native regexes:** `bun:sqlite` ships SQLite + FTS5 with zero CGo or native-addon compilation, and JavaScript's regex engine natively supports lookarounds (`(?<!...)`) and Unicode property escapes (`\p{L}`) (used by the deterministic redaction port, since removed; see Phase 2).
    - **Native JavaScript charting without embedding V8 in Rust:** Vega-Lite, Apache ECharts, and Plotly.js are already JavaScript. Running Vega-Lite (or ECharts) SSR directly in Bun and rasterizing SVG → PNG with `@resvg/resvg-js` produces **100% matching offline HTML and headless PNG** with zero browser dependency, sub-second builds, and ~25 ms startup.
 3. **Why keep Python (`uv`) for local AI/media models & scientific/tabular ML?**
    - `apps/mcp` and `apps/media-mcp` rely on **ONNX Runtime + LiteRT (`.tflite`) + Apple Silicon MLX (`mlx`, `onnx2mlx`, `onnxruntime-ep-mlx`, `network_mlx.py`)**. Python is the only ecosystem where all three runtimes work cohesively across macOS/Linux/Windows.
@@ -74,7 +74,6 @@ packages/
   vulcanus-kit/                 # Shared TS Tool<Args, Output> + Zod CLI/MCP stdio framework
   vulcanus-ort/                 # Optional dynamic ONNX Runtime + HF model cache helper
   mcp-toolkit/                  # Slimmed Python toolkit (pure-Python BM25, optional extras)
-  vulcanus-redact/              # Shared Python LiteRT + regex redaction model
 apps/
   gateway/                      # Bun/TS MCP server: vulcanus-gateway (proxy + catalog cache + search)
   memory/                       # Bun/TS MCP server: vulcanus-memory (bun:sqlite FTS5 + vectors)
@@ -171,8 +170,7 @@ Ports `apps/memory-mcp` directly while preserving 100% SQLite database compatibi
 - **Recall:** FTS5 keyword search + `Float32Array` dot-product cosine similarity over stored float32 embedding BLOBs + RRF fusion + entity-graph traversal + exponential decay.
 - **Embeddings:** `all-MiniLM-L6-v2` via `packages/vulcanus-ort` (loaded lazily in background; FTS5-only fallback when unavailable).
 - **Redaction decoupling (important design update):**
-  - Currently `apps/memory-mcp` depends on `packages/vulcanus-redact` solely for `memory_recall(redact=True)`. Because `packages/vulcanus-redact` runs a **LiteRT (`.tflite`)** model (`redact.tflite`) alongside deterministic regexes, bundling LiteRT into `vulcanus-memory` would re-introduce heavy ML runtime bloat.
-  - Instead, `vulcanus-memory` ships the **deterministic regex + checksum validators** natively in TypeScript (JS regex supports the exact lookarounds and `\p{L}` Unicode classes used in `deterministic.py`, verified against `test_redact_deterministic.py`), and for full neural name/address redaction either delegates `redact=True` to an installed `vulcanus-redact` helper/CLI when present or uses an ONNX-exported `redact.onnx` via `packages/vulcanus-ort`.
+  - The original plan kept `packages/vulcanus-redact` (a Python port of Redact on LiteRT) and ported its deterministic regexes to TypeScript. Both ran Desert Ant Labs' model outside their SDK, so both are removed: `memory_recall(redact=True)` calls `vulcanus-models redact-texts`, which runs Redact through `@desert-ant-labs/redact`, and fails closed where that is unavailable.
 - **Direct MCP interface:** Keeps all 7 tools (`memory_remember`, `memory_recall`, `memory_update`, `memory_forget`, `memory_consolidate`, `memory_explore`, `memory_entity`), `memory_protocol` prompt, and `--startup-context` CLI mode unchanged.
 
 ### 4.5 `apps/charts` (`vulcanus-charts` — Bun + Vega-Lite + `@resvg/resvg-js`)
@@ -211,7 +209,7 @@ All three follow the **CLI + Skill** architecture (zero idle RAM, zero startup o
 > - `create_video_clips` is dropped (no JavaScript Clips package); `enhance_speech` loses `style`, `detect_toxic_content` its engine choice, `classify_topics` `english_only`. No MLX path: the SDK's native core accelerates itself.
 > - Platforms without native builds (Windows, Intel Macs) show the capability as unavailable (manifest `platforms`). Non-WAV audio needs `ffmpeg`.
 > - Licensing: the SDK sends anonymous license events; `DESERT_ANT_API_KEY` attributes them. The desktops set it from Capabilities settings (manifest `settings` → `capabilityEnv` in `settings.json`, owner-only → the launch env, the router config's per-server `env` and direct harness configs).
-> - `packages/vulcanus-redact` stays: the Python memory fallback uses it. `apps/media-mcp` (Eraser, a first-party model) stays Python.
+> - `packages/vulcanus-redact` (a Python port of `Redact` that ran the model outside the SDK) is removed, along with the TypeScript port of its deterministic layer. Both memory servers now redact through the SDK by calling `vulcanus-models redact-texts`, failing closed where it is unavailable; memory manifests carry `"settingsFrom": ["vulcanus"]` so the desktops pass `DESERT_ANT_API_KEY`. `apps/media-mcp` (Eraser, a first-party model) stays Python.
 >
 > The original plan is kept for its Phase 0 notes:
 
@@ -280,7 +278,7 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
 ### Phase 2 — `vulcanus-memory` + bundled `bun` runtime — DONE (memory port; bundled `bun` runtime deferred to Phase 4)
 - **Scope:**
   - Implemented `apps/memory` (`vulcanus-memory`): `bun:sqlite` + FTS5 + `Float32Array` vector recall + entity graph + all 7 direct MCP tools + `memory_protocol` prompt + `--startup-context` + `--project` scope selection. Shares the Python `memory.db` layout exactly (same schema, meta keys, float32 BLOB vector uploads, key tables).
-  - Ported the deterministic PII redaction layer to TypeScript (`src/redact/`) with parity against the Python detector (20-text corpus, byte-for-byte spans); `memory_recall(redact=True)` redacts with `[LABEL_n]` placeholders. Neural PII redaction stays Python-only (`packages/vulcanus-redact`) — the Bun recall delegates to an installed helper when `VULCANUS_REDACT_CMD` is set, otherwise the deterministic port is the path.
+  - Ported the deterministic PII redaction layer to TypeScript (`src/redact/`) with parity against the Python detector; neural redaction stayed Python-only (`packages/vulcanus-redact`) behind `VULCANUS_REDACT_CMD`. **Superseded:** both ports ran Redact outside Desert Ant Labs' SDK and are removed; `memory_recall(redact=True)` now calls `vulcanus-models redact-texts` (the SDK) in both memory servers.
   - Desktop (Tauri + Swift) prefers `vulcanus-memory` on PATH (host mode), then a dev checkout via `bun`, then the Python `memory-mcp` (checkout via `uv`, or on PATH). Memory stays direct — never routed.
   - Bundling `bun` + the `memory` bundle is deferred to Phase 4 (modular installer). `apps/memory-mcp` stays as the fallback; `apps/memory` and `apps/memory-mcp` share the `memory` id, so both desktops pick the Bun port when available.
 - **Verification (all green):**
@@ -339,6 +337,6 @@ Each phase is shippable and independently verifiable; nothing breaks mid-migrati
 
 - **Shared `bun` runtime vs. compiled executables:** Stable Bun (`1.4.x`) `--compile` embeds the full ~80 MB runtime per binary, so shipping N separate compiled binaries wastes disk space. Using one shared pinned `bun` (desktop) or `depends_on "oven-sh/bun/bun"` (Homebrew) keeps each capability tiny (~0.3–10 MB). Re-evaluate standalone compiled binaries once Bun's experimental `--aot --trim` graduates from canary to stable and handles native addons cleanly.
 - **Native addons in Bun (`@resvg/resvg-js`, `onnxruntime-node`):** Both ship prebuilt N-API binaries per OS/architecture, so CI release archives must package the matching platform binary per target (and bundle a clean sans/mono font with `vulcanus-charts` so headless PNG labels render identically on minimal Linux installs).
-- **`memory_recall(redact=True)` parity:** Settled in Phase 2 — the Bun port ships the deterministic detector with parity tests and an optional shell delegation hook (`VULCANUS_REDACT_CMD`); neural PII redaction stays Python-only. Exporting `redact.tflite` → `redact.onnx` for `packages/vulcanus-ort` is no longer required for memory; revisit if a neural path is needed without Python.
+- **`memory_recall(redact=True)` parity:** Settled — both memory servers call `vulcanus-models redact-texts`, so Redact runs only through Desert Ant Labs' SDK; no port of the model or its deterministic layer is kept.
 - **3D charts (`scatter_3d`, `bubble_3d`):** Vega-Lite is 2D. Confirm before Phase 3 whether to drop 3D scatter/bubble or support them via an embedded offline ECharts-GL / Plotly.js HTML template.
 - **macOS Gatekeeper / Linux packaging for bundled `bun`:** Verify pinned `bun` checksums on every build (same provenance model as `prepare-uv.sh` / `prepare.ts`) and ensure ad-hoc/hardened-runtime signing on macOS includes the bundled `bun` executable and any `.node` native addons.

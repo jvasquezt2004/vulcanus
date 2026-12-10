@@ -5,5 +5,6 @@
   "command": "memory-mcp",
   "overrideEnv": "MEMORY_MCP_DIR",
   "projectArgs": ["--project"],
-  "startupContext": true
+  "startupContext": true,
+  "settingsFrom": ["vulcanus"]
 }

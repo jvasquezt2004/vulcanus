@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { defineTool } from "vulcanus-kit";
+import { defineTool, textResult } from "vulcanus-kit";
 import { memoryToDict, type MemoryStore } from "../store";
 import { line, result, withMemoryErrors } from "../shared";
 
@@ -15,7 +15,7 @@ export const RecallArgs = z.object({
   redact: z.boolean().default(false),
 });
 
-export function recallTool(store: MemoryStore, scopes: string[], redact?: (text: string) => Promise<string>) {
+export function recallTool(store: MemoryStore, scopes: string[], redact?: (texts: string[]) => Promise<string[]>) {
   return defineTool({
     name: "memory_recall",
     description:
@@ -37,15 +37,28 @@ export function recallTool(store: MemoryStore, scopes: string[], redact?: (text:
         const hint = args.include_history ? "" : " (Try include_history=true to also search replaced or forgotten ones.)";
         return result("No memories match." + hint + " If the user is telling you something now that is worth keeping, save it with memory_remember.", { memories: [] });
       }
-      const text = hits.map((h) => line(h.memory, h.via ? `  ← related via ${h.via}` : "")).join("\n");
       if (args.redact) {
-        // One pass over everything, so [GIVEN_NAME_1] means the same person in every line; no structured copy that could leak the originals.
-        if (!redact) {
-          return result("Redaction is unavailable in the Bun memory port (opt-in neural redaction is Python-only). Call again with redact=false to see unredacted memories.", { memories: [] });
+        // A person can appear in a memory's text, its entities and the entity linking it ("via"). Each piece is
+        // redacted on its own (the model is most accurate on clean text), with placeholders shared across the
+        // answer, so [GIVEN_NAME_1] means the same person in every line. No structured copy that could leak the originals.
+        const pieces = [...new Set(hits.flatMap((h) => [h.memory.text, ...h.memory.entities, ...(h.via ? [h.via] : [])]))];
+        let clean: Map<string, string>;
+        try {
+          if (!redact) throw new Error("no redaction model is configured");
+          const redacted = await redact(pieces);
+          clean = new Map(pieces.map((p, i) => [p, redacted[i]!]));
+        } catch (e) {
+          return textResult(`Redaction is unavailable: ${e instanceof Error ? e.message : String(e)}. Nothing was returned.`, true);
         }
-        const redacted = await redact(text);
-        return { content: [{ type: "text", text: redacted + "\n(personal data redacted)" }] };
+        const hidden = (value: string) => clean.get(value) ?? value;
+        const text = hits
+          .map((h) =>
+            line({ ...h.memory, text: hidden(h.memory.text), entities: h.memory.entities.map(hidden) }, h.via ? `  ← related via ${hidden(h.via)}` : ""),
+          )
+          .join("\n");
+        return { content: [{ type: "text", text: text + "\n(personal data redacted)" }] };
       }
+      const text = hits.map((h) => line(h.memory, h.via ? `  ← related via ${h.via}` : "")).join("\n");
       return result(text, {
         memories: hits.map((h) => ({ ...memoryToDict(h.memory), score: h.score, via: h.via })),
       });

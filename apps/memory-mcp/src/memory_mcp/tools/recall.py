@@ -1,10 +1,12 @@
 import asyncio
+from dataclasses import replace
 
 import mcp.types as types
 from pydantic import BaseModel, Field
 
-from memory_mcp.gateway import SessionState
+from memory_mcp.gateway import SessionState, text_result
 from memory_mcp.global_tool import GlobalTool
+from memory_mcp.redact import RedactionUnavailable
 
 from .remember import Kind
 from .shared import line, memory_errors, result
@@ -39,8 +41,17 @@ class Recall(GlobalTool[RecallArgs]):
         if not hits:
             hint = "" if args.include_history else " (Try include_history=true to also search replaced or forgotten ones.)"
             return result("No memories match." + hint + " If the user is telling you something now that is worth keeping, save it with memory_remember.", {"memories": []})
+        if args.redact:
+            # A person can appear in a memory's text, its entities and the entity linking it ("via"). Each piece is redacted on its
+            # own (the model is most accurate on clean text), with placeholders shared across the answer, so [GIVEN_NAME_1] means
+            # the same person in every line. No structured copy that could leak the originals.
+            pieces = list(dict.fromkeys(p for h in hits for p in (h.memory.text, *h.memory.entities, *([h.via] if h.via else []))))
+            try:
+                clean = dict(zip(pieces, await asyncio.to_thread(self.gateway.redactor().redact, pieces), strict=True))
+            except (RedactionUnavailable, ValueError) as e:  # never fall back to the originals
+                return text_result(f"Redaction is unavailable: {e}. Nothing was returned.", error=True)
+            text = "\n".join(line(replace(h.memory, text=clean[h.memory.text], entities=[clean[e] for e in h.memory.entities]),
+                                   f"  ← related via {clean[h.via]}" if h.via else "") for h in hits)
+            return types.CallToolResult(content=[types.TextContent(type="text", text=text + "\n(personal data redacted)")])
         text = "\n".join(line(h.memory, f"  ← related via {h.via}" if h.via else "") for h in hits)
-        if args.redact:  # one pass over everything, so [GIVEN_NAME_1] means the same person in every line; no structured copy that could leak the originals
-            text = (await asyncio.to_thread(self.gateway.redactor().redact, text)).redacted_text + "\n(personal data redacted)"
-            return types.CallToolResult(content=[types.TextContent(type="text", text=text)])
         return result(text, {"memories": [{**h.memory.to_dict(), "score": h.score, "via": h.via} for h in hits]})

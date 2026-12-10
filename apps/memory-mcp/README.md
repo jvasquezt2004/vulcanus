@@ -10,9 +10,11 @@ From this directory, use `uv run memory-mcp`. From elsewhere, use an absolute pr
 uv run --project /absolute/path/to/apps/memory-mcp memory-mcp
 ```
 
-The project resolves its shared redaction package from `../../packages/vulcanus-redact`, so retain that package in the monorepo. Configure the command and arguments above as a stdio MCP server in your client.
+Configure the command and arguments above as a stdio MCP server in your client.
 
-The server uses the existing `~/.local/share/vulcanus/memory.db` by default (under `XDG_DATA_HOME` when set). Set `VULCANUS_MEMORY_DB` or pass `--memory-db` to choose another file. The embedding and redaction models are downloaded on first use and run locally.
+`memory_recall(redact=true)` runs Desert Ant Labs' Redact model through their JavaScript SDK by calling `vulcanus-models redact-texts`. Each memory's text, entity names and links go to the model as separate pieces on stdin (it is most accurate on clean text), and a placeholder stands for the same value everywhere in the answer. The server looks for it under `VULCANUS_MODELS_DIR`, then on PATH, then as this checkout's `apps/models` (run with `bun`). The model runs on darwin-arm64, linux-x64 and linux-arm64. Where it is unavailable, redacted recall returns an error and no memories. Set `DESERT_ANT_API_KEY` to attribute the SDK's license events (the desktop passes the key from the Vulcanus capability's settings).
+
+The server uses the existing `~/.local/share/vulcanus/memory.db` by default (under `XDG_DATA_HOME` when set). Set `VULCANUS_MEMORY_DB` or pass `--memory-db` to choose another file. The embedding model is downloaded on first use and runs locally.
 
 ## Options
 
