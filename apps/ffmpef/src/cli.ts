@@ -9,6 +9,7 @@ import { channel } from "../audio/channel";
 import { denoise } from "../denoise/denoise";
 import { downmix } from "../audio/downmix";
 import { eq } from "../audio/eq";
+import { exportMedia } from "../export/export";
 import { extract } from "../audio/extract";
 import { music } from "../audio/music";
 import { replace } from "../audio/replace";
@@ -26,7 +27,7 @@ import { cut } from "../cut/cut";
 import { track } from "../audio/track";
 import { voice } from "../audio/voice";
 
-export const SCRIPTS: Script[] = [background, broll, caption, channel, checkInterlace, color, convert, crop, cut, deinterlace, denoise, downmix, eq, extract, music, replace, stereoWiden, tempo, track, voice];
+export const SCRIPTS: Script[] = [background, broll, caption, channel, checkInterlace, color, convert, crop, cut, deinterlace, denoise, downmix, eq, exportMedia, extract, music, replace, stereoWiden, tempo, track, voice];
 
 /** The script a `--<name>` token selects (by name or trigger flag), if any. */
 function scriptForToken(token: string): Script | undefined {

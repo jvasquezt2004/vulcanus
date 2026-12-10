@@ -230,8 +230,9 @@ export async function probe(file: string): Promise<Probe> {
   const audio = /Stream #\d+:\d+[^\n]*: Audio: ([^\n]*)/.exec(text);
   const video = /Stream #\d+:\d+[^\n]*: Video: ([^\n]*)/.exec(text);
   // The resolution follows the pixel format after a comma; anchoring on it skips the codec's
-  // fourcc tag (e.g. "avc1 / 0x31637661"), which would otherwise match first.
-  const dims = video ? /,\s*(\d{1,5})x(\d{1,5})\s/.exec(video[1]!) : null;
+  // fourcc tag (e.g. "avc1 / 0x31637661"), which would otherwise match first. \b also covers
+  // lines where a comma (not a space) follows the dimensions, e.g. ProRes and PNG streams.
+  const dims = video ? /,\s*(\d{1,5})x(\d{1,5})\b/.exec(video[1]!) : null;
   const pixFmt = video ? /\b((?:yuv|rgb|gbr|nv12|nv21|p010|p016|ayuv|ya8|abgr|bgra|x2bgr|xbrg|monow|monob|gray)[a-z0-9]*)\b/.exec(video[1]!) : null;
   let layout: string | undefined;
   let sampleRate: number | undefined;

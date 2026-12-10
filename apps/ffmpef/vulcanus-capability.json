@@ -2,7 +2,7 @@
   "id": "ffmpef",
   "kind": "cli",
   "name": "Media Toolkit",
-  "description": "Video and audio editing over a bundled ffmpeg binary: video denoise (hqdn3d) and audio noise reduction, voice cleanup, ducked music beds, parametric EQ, pitch-preserving tempo, channel isolation, stem export, 5.1 downmix and stereo widening, B-roll inserts that cut away over the main clip, burned-in or toggleable captions (SRT or word-cue JSON with karaoke), HDR-to-SDR tone mapping, .cube LUTs, color-tag fixes and color correction, exact-rectangle crop, clip/segment cutting with optional joining, interlace detection and deinterlacing, JSON-to-ASS conversion, plus generated solid-color/gradient background clips (no input file). Run `ffmpef list` for the scripts and each script's options.",
+  "description": "Video and audio editing over a bundled ffmpeg binary: video denoise (hqdn3d) and audio noise reduction, voice cleanup, ducked music beds, parametric EQ, pitch-preserving tempo, channel isolation, stem export, 5.1 downmix and stereo widening, B-roll inserts that cut away over the main clip, burned-in or toggleable captions (SRT or word-cue JSON with karaoke), HDR-to-SDR tone mapping, .cube LUTs, color-tag fixes and color correction, exact-rectangle crop, clip/segment cutting with optional joining, interlace detection and deinterlacing, platform/master preset exports, JSON-to-ASS conversion, plus generated solid-color/gradient background clips (no input file). Run `ffmpef list` for the scripts and each script's options.",
   "command": "vulcanus-ffmpef",
   "bun": "src/index.ts",
   "overrideEnv": "VULCANUS_FFMPEF_PROJECT"
