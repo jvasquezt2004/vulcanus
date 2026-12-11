@@ -1,0 +1,48 @@
+{
+  "name": "vulcanus-image-processing",
+  "version": "0.1.0",
+  "description": "Image processing CLI for coding agents: local models and image operations, starting with background removal",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "vulcanus-image-processing": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "onnxruntime-node": "^1.31.1",
+    "sharp": "^0.35.6",
+    "vulcanus-kit": "workspace:*",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.6.0"
+  },
+  "vulcanus": {
+    "release": {
+      "desc": "Image processing for coding agents (background removal), as a CLI",
+      "command": "vulcanus-image-processing",
+      "entries": [
+        "src/index.ts"
+      ],
+      "external": [
+        "onnxruntime-node",
+        "sharp"
+      ],
+      "platforms": [
+        "darwin-arm64",
+        "linux-x64",
+        "linux-arm64"
+      ],
+      "smoke": {
+        "args": [
+          "list"
+        ],
+        "expect": "remove_background"
+      }
+    }
+  }
+}

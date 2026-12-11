@@ -57,8 +57,8 @@ export function buildServer(tools: ModelTool[] = TOOLS): DirectServer {
 }
 
 /** The static catalog the Bun gateway boots from: exactly the tools `tools/list` serves (plain names,
- *  `usesCatalog: false`), so the gateway calls them directly and agents see `vulcanus__<tool>`; the
- *  Python gateway, which discovers the server live, ends up with the same names. */
+ *  `usesCatalog: false`), so the gateway calls them directly and agents see `vulcanus__<tool>`, the same
+ *  names it would find by discovering the server live. */
 export function catalogDocument(tools: ModelTool[] = TOOLS) {
   return {
     version: 1 as const,

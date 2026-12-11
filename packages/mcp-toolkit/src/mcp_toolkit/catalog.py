@@ -1,9 +1,24 @@
 import re
 from dataclasses import dataclass
+from typing import Protocol
 
 import mcp.types as types
 
-from .downstream import ToolSource
+# The resource a toolkit server publishes its tools under, with their original schemas: a gateway in front of it
+# (vulcanus-gateway) indexes them from here and calls them through call_tool.
+CATALOG_URI = "mcp-toolkit://catalog"
+
+
+class ToolSource(Protocol):
+    """Anything that offers tools to the catalog: the tools of this project (`LocalSource`), or a test stand-in."""
+
+    tools: list[types.Tool]
+    instructions: str | None
+
+    @property
+    def name(self) -> str: ...
+
+    async def call(self, tool: str, arguments: dict) -> types.CallToolResult: ...
 
 
 def slug(text: str) -> str:
@@ -62,10 +77,10 @@ class Entry:
 
 
 class Catalog:
-    def __init__(self, downstreams: list[ToolSource]):
+    def __init__(self, sources: list[ToolSource]):
         self.entries: list[Entry] = []
         self.by_name: dict[str, int] = {}
-        for d in downstreams:
+        for d in sources:
             for t in d.tools:
                 base = f"{slug(d.name)}__{slug(t.name)}"
                 name = base[:64]
@@ -80,13 +95,13 @@ class Catalog:
     def __len__(self) -> int:
         return len(self.entries)
 
-    def index_text(self, downstreams: list[ToolSource], full_below: int = 40) -> str:
+    def index_text(self, sources: list[ToolSource], full_below: int = 40) -> str:
         """A minimal map of what exists, for the description of search_tools."""
         if len(self.entries) <= full_below:
             return "Tools available:\n" + "\n".join(f"- {e.name}: {e.short}" for e in self.entries)
         counts: dict[str, int] = {}
         for e in self.entries:
             counts[e.server] = counts.get(e.server, 0) + 1
-        notes = {d.name: (d.instructions or "").strip().split("\n")[0][:100] for d in downstreams}
+        notes = {d.name: (d.instructions or "").strip().split("\n")[0][:100] for d in sources}
         lines = [f"- {s} ({n} tools){': ' + notes[s] if notes.get(s) else ''}" for s, n in counts.items()]
-        return "Servers behind this one:\n" + "\n".join(lines)
+        return "Tool groups:\n" + "\n".join(lines)

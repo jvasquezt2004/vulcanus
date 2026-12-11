@@ -11,7 +11,7 @@ import Testing
             reason: nil, enabled: enabled)
     }
 
-    let router = Launch(name: "vulcanus-router", command: "/commands/mcp-gateway", args: [])
+    let router = Launch(name: "vulcanus-router", command: "/commands/vulcanus-gateway", args: [])
     let configs = FileManager.default.temporaryDirectory
 
     func names(_ value: JSONValue) -> Set<String> { Set(value.object?.keys ?? [:].keys) }
@@ -42,6 +42,8 @@ import Testing
         }
         #expect(prepared.selection.codex["mcp_servers"]["memory"]["enabled"] == true)
         #expect(prepared.selection.openCode["mcp"]["servers"]["memory"]["disabled"] == false)
+        // Its consent form cannot be shown by `opencode run`, and cancelling it fails the turn.
+        #expect(prepared.selection.openCode["websearch"] == false)
     }
 
     @Test func disabledAndUnavailableCapabilitiesStayIndependent() throws {
@@ -140,8 +142,13 @@ import Testing
         let notice = Capabilities.cliNotice([cli, server("vulcanus", enabled: true, available: true)])
         #expect(notice.contains(#""argv":["/commands/charts","--workspace","/work"]"#))
         #expect(!notice.contains("vulcanus"))
+        #expect(notice.contains("Start with `list`"))
+        let update = Capabilities.cliUpdateNotice([cli])
+        #expect(update.contains("app restarted"))
+        #expect(update.contains(#""argv":["/commands/charts","--workspace","/work"]"#))
         cli.enabled = false
         #expect(Capabilities.cliNotice([cli]).isEmpty)
+        #expect(Capabilities.cliUpdateNotice([cli]).isEmpty)
     }
 
     @Test func fixedArgsResolveAgainstTheProject() {
@@ -295,12 +302,10 @@ import Testing
         let settings = AppSettings(capabilityEnv: ["vulcanus": ["DESERT_ANT_API_KEY": " dal_1 ", "PATH": "/evil"]])
         #expect(memory.settingsEnvironment(settings, sharedFrom: [models, memory]) == ["DESERT_ANT_API_KEY": "dal_1"])
         #expect(memory.settingsEnvironment(AppSettings(), sharedFrom: [models, memory]).isEmpty)
-        // The repository's memory manifests ask for the model tools' key.
+        // The repository's memory manifest asks for the model tools' key.
         let apps = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../..").standardized
-        for dir in ["memory", "memory-mcp"] {
-            let manifest = try #require(CapabilityManifest.load(apps.appending(path: "\(dir)/vulcanus-mcp.json")))
-            #expect(manifest.settingsFrom == ["vulcanus"], "\(dir)")
-        }
+        let repository = try #require(CapabilityManifest.load(apps.appending(path: "memory/vulcanus-mcp.json")))
+        #expect(repository.settingsFrom == ["vulcanus"])
     }
 
     @Test func settingsEnvironmentPassesOnlyDeclaredNonBlankKeys() {
@@ -447,8 +452,8 @@ import Testing
         try? FileManager.default.removeItem(at: dir)
     }
 
-    @Test func runtimePathsForThePythonProjectKeepsUvArgs() throws {
-        let launch = Launch(name: "vulcanus-router", command: "/usr/local/bin/uv", args: ["run", "--project", "/tmp/fake-project", "mcp-gateway"])
+    @Test func runtimePathsForAPythonProjectKeepUvArgs() throws {
+        let launch = Launch(name: "my-server", command: "/usr/local/bin/uv", args: ["run", "--project", "/tmp/fake-project", "my-server"])
         let paths = Capabilities.runtimePaths([launch])
         #expect(paths.contains("/usr/local/bin/uv"))
     }

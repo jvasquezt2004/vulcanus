@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Creates a populated memory.db with the real Python MemoryStore.
 
-Used by the cross-implementation round-trip tests: the Bun port opens the fixture and reads it back.
+The Python port has been removed; this script is kept as the record of how test/fixtures/python/ was made
+(memory.db, export.json, and startup-context.txt from `memory-mcp --memory-db memory.db --no-embeddings
+--startup-context`). To run it again, check out apps/memory-mcp from commit 2126534 and use its environment.
+The Bun tests open the recorded database and compare against the recorded output.
 
 Usage: make_python_db.py <db-path> <expected-export-path>
 """

@@ -6,10 +6,11 @@ Choose the native interface your server exposes when registered directly in an e
 
 | Server style | What the client sees | Use this guide |
 |---|---|---|
-| Searchable gateway | `search_tools` and `call_tool`; older protocols can also expose search results dynamically | Sections 1–6: the shared [MCP toolkit](../packages/mcp-toolkit/README.md) |
-| Direct MCP, like memory | Your actual tools immediately, with no search or execution proxy | [Section 7: direct tools without a gateway](#7-direct-tools-without-a-gateway-like-memory) |
+| Searchable gateway, in Python | `search_tools` and `call_tool`; older protocols can also expose search results dynamically | Sections 1–6: the shared [MCP toolkit](../packages/mcp-toolkit/README.md) |
+| Direct MCP, in Python, like memory | Your actual tools immediately, with no search or execution proxy | [Section 7: direct tools without a gateway](#7-direct-tools-without-a-gateway-like-memory) |
+| Direct MCP, in Bun/TypeScript, like the model tools | Your actual tools immediately; also a command line | [Section 8: a Bun/TypeScript server](#8-a-buntypescript-server-like-the-model-tools) |
 
-Both styles use the same desktop capability manifest, with no router flag or extra infrastructure capability. The server implementation decides its native interface when manually registered in an external client. The desktop instead routes all enabled, available capabilities except ID `memory` through a shared search gateway. The examples summarize numbers using Python's standard library; a real project can add its own dependencies and tools.
+Both styles use the same desktop capability manifest, with no router flag or extra infrastructure capability. The server implementation decides its native interface when manually registered in an external client. The desktop instead routes all enabled, available capabilities except ID `memory` through a shared search gateway. Every built-in capability is a Bun/TypeScript program; section 8 follows the same pattern. The examples summarize numbers; a real project can add its own dependencies and tools.
 
 ## 1. Create the project
 
@@ -149,9 +150,9 @@ Add `apps/ml-mcp/vulcanus-mcp.json`:
 
 The desktop discovers these manifests under `apps/*` without a server-specific integration. The ID must be unique and stable: it is used for the saved on/off preference and the downstream gateway namespace, not an individual outer harness server key (except direct `memory`). The name and description appear in **Capabilities**. New capabilities are enabled by default. The switch affects the next agent turn, not a turn already running.
 
-The desktop connects enabled, available non-memory servers behind one internal gateway (`vulcanus-gateway`, preferring a built/bundled or checkout-discovered one → the Python `mcp-gateway` as the fallback). The model searches with the request using `search_tools`, receives relevant schemas, then invokes `call_tool`. Disabled capabilities are excluded. Enabled ID `memory` stays direct with its seven tools, instructions, `memory_protocol` prompt and existing startup context. Codex restarts only when logical capability configuration changes, not on every turn or temporary config filename change. Generated private gateway configs live outside the workspace.
+The desktop connects enabled, available non-memory servers behind one internal gateway, [`vulcanus-gateway`](../apps/gateway/README.md) (on `PATH`, bundled with the app, or run from the checkout with `bun`). The model searches with the request using `search_tools`, receives relevant schemas, then invokes `call_tool`. Disabled capabilities are excluded. Enabled ID `memory` stays direct with its seven tools, instructions, `memory_protocol` prompt and existing startup context. Codex restarts only when logical capability configuration changes, not on every turn or temporary config filename change. Generated private gateway configs live outside the workspace.
 
-With the Bun gateway, servers whose manifest declares a static `catalog` boot without a Python spawn: the gateway reads the file and lazy-spawns the server only when `call_tool` targets it. Add it to a manifest:
+Servers whose manifest declares a static `catalog` boot without being spawned: the gateway reads the file and lazy-spawns the server only when `call_tool` targets it. Add it to a manifest:
 
 ```json
 {
@@ -171,7 +172,7 @@ uv run --project apps/ml-mcp ml-mcp catalog --file catalog.json
 
 The path must match the manifest's `catalog` field. Its envelope says how the gateway calls the tools, and must match what the server really serves: `{"version": 1, "usesCatalog": true, "tools": [...]}` for toolkit servers (tools namespaced `<server>__<tool>`, every call goes through the server's own `call_tool`), and `{"version": 1, "usesCatalog": false, "tools": [...]}` for a server whose `tools/list` serves the tools themselves, under the same plain names — the Bun model server (`apps/models`, `bun run catalog`) is one. A mismatch boots fine but every call fails. If the file is missing or unusable, the gateway logs a fallback and discovers the catalog live — behavior is unchanged.
 
-During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. It resolves the shared gateway with `uv run --project <repo>/packages/mcp-toolkit mcp-gateway` in a checkout; `uv sync --project packages/mcp-toolkit` prepares that project. Desktop builds include the manifests present at build time and, on supported Linux architectures, checksum-pinned uv—not server executables or their dependencies. Install each server separately for a packaged app, and run `uv tool install ./packages/mcp-toolkit` from the repository root to put `mcp-gateway` on the login `PATH`. Installing the toolkit only through another server's `--with` dependency does not guarantee its console scripts are linked.
+During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. Desktop builds include the manifests present at build time, the gateway, and checksum-pinned `bun` and uv—not server executables or their dependencies. Install each server separately for a packaged app (for this example, `uv tool install ./apps/ml-mcp` from the repository root).
 
 For an already packaged desktop, place a JSON manifest in the `capabilities/` directory beside its `settings.json`, and install the command on `PATH`; use **Refresh** in Capability settings. On Linux, the desktop uses `$XDG_DATA_HOME/dev.vulcanus.ui/capabilities/` (normally `~/.local/share/dev.vulcanus.ui/capabilities/`). User manifests take precedence over repository and bundled manifests with the same ID. Only add manifests for commands you trust: enabled capabilities are started by the selected agent.
 
@@ -203,7 +204,7 @@ The server initially exposes `search_tools` and `call_tool`. Searching for “su
 }
 ```
 
-The result has count `3`, minimum `3`, maximum `9` and mean `6`. The default mode supports direct and proxy calls on earlier protocols; see the [toolkit options](../packages/mcp-toolkit/README.md#standalone-gateway) for compatibility and other modes.
+The result has count `3`, minimum `3`, maximum `9` and mean `6`. The default mode supports direct and proxy calls on earlier protocols; see the [toolkit options](../packages/mcp-toolkit/README.md#search-and-modes) for compatibility and other modes.
 
 ### Choosing a gateway mode
 
@@ -213,7 +214,7 @@ Use the default `--mode both` when the client reliably refreshes its tool list: 
 uv run --project apps/ml-mcp ml-mcp --mode proxy
 ```
 
-When an MCP client starts the server, put `--mode` and `proxy` **after** `ml-mcp` in its `args`. For the standalone gateway, pass the option after `mcp-gateway`. On MCP 2026-07-28 and later, every mode uses the stable proxy interface; changing `--mode` does not enable dynamic exposure.
+When an MCP client starts the server, put `--mode` and `proxy` **after** `ml-mcp` in its `args`. `vulcanus-gateway` takes the same option. On MCP 2026-07-28 and later, every mode uses the stable proxy interface; changing `--mode` does not enable dynamic exposure.
 
 On earlier protocols, `--max-loaded` limits the dynamically exposed tools, not the conversation history, tool outputs, other MCP servers, or the client's entire context window. It has no effect on the visible list in proxy mode or on MCP 2026-07-28 and later. Client handling of tool-list changes and model context varies, so check the client and measure token use before changing the limit.
 
@@ -239,25 +240,25 @@ To search both Vulcanus and the new server, save this as `servers.json`, replaci
 }
 ```
 
-Configure your MCP client to start the standalone gateway — the Bun one (reads `catalog`, so nothing spawns until a call), or the Python toolkit's with the same config:
+Configure your MCP client to start the gateway with that config. It reads `catalog`, so nothing spawns until a call:
 
 ```sh
 bun run /absolute/path/to/vulcanus/apps/gateway/src/index.ts --config /absolute/path/to/servers.json
-uv run --project /absolute/path/to/vulcanus/packages/mcp-toolkit \
-  mcp-gateway --config /absolute/path/to/servers.json
 ```
+
+(or `vulcanus-gateway --config ...` once installed).
 
 A server entry may carry `"env": {"KEY": "value"}`; MCP stdio clients pass a child only a minimal environment, so put API keys there.
 
-The gateway discovers ordinary MCP tools and hidden tools from toolkit-based servers. Each layer adds its server namespace: the example tool becomes `ml__ml__summarize_values` through this gateway. Configure `memory-mcp` separately if its always-visible tools and protocol are needed; the gateway does not automatically relay downstream instructions or prompts.
+The gateway discovers ordinary MCP tools and hidden tools from toolkit-based servers. Each layer adds its server namespace: the example tool becomes `ml__ml__summarize_values` through this gateway. Configure the memory server (`vulcanus-memory`) separately if its always-visible tools and protocol are needed; the gateway does not automatically relay downstream instructions or prompts.
 
-The shared toolkit's [README](../packages/mcp-toolkit/README.md) documents gateway modes, tool progress and additional options.
+The [gateway's README](../apps/gateway/README.md) documents its options; the shared toolkit's [README](../packages/mcp-toolkit/README.md) documents a server's own modes and tool progress.
 
 ## 7. Direct tools without a gateway, like memory
 
 Use this route when an external client should receive every tool definition immediately. It does **not** use `mcp_toolkit.run_server`, require a search call first, or expose an execution-proxy tool. Gateway `--mode` options are unrelated to this server implementation. Desktop registration is different: only capability ID `memory` bypasses the shared gateway.
 
-The existing [memory server](../apps/memory-mcp/src/memory_mcp/main.py) implements this with the SDK's lower-level `Server` callbacks, plus its own instructions and prompt. A new, smaller server can use the same SDK's higher-level `MCPServer` API.
+The existing [memory server](../apps/memory/src/index.ts) implements this in TypeScript with `vulcanus-kit`'s `DirectServer`, plus its own instructions and prompt. A new Python server can use the MCP SDK's higher-level `MCPServer` API, as below.
 
 ### Create an independent project
 
@@ -347,7 +348,7 @@ if __name__ == "__main__":
 
 The SDK derives input/output schemas, validates inputs, and serializes the result. `tools/list` contains `summarize_values` as soon as the client connects. The wire tool name is the function name here, **not** `stats__summarize_values`; a client may add its own display prefix.
 
-`instructions` are sent during connection setup. If the server needs reusable MCP prompts, register them with `@server.prompt()`; memory's [protocol](../apps/memory-mcp/docs/memory-protocol.md) is a reference, not a dependency of a direct server. The client decides how to use instructions and prompts.
+`instructions` are sent during connection setup. If the server needs reusable MCP prompts, register them with `@server.prompt()`; memory's [protocol](../apps/memory/docs/memory-protocol.md) is a reference, not a dependency of a direct server. The client decides how to use instructions and prompts.
 
 From the repository root:
 
@@ -384,7 +385,7 @@ The MCP `tools/call` **params object** is:
 
 The result has count `3`, minimum `3`, maximum `9` and mean `6`. No `search_tools` or gateway `call_tool` invocation is involved; `tools/call` is the standard MCP protocol method, not an extra tool.
 
-When manually registering servers in an external client, do not put this server behind `mcp-gateway` if its tools must stay always visible: the outer gateway would expose its own search/proxy interface again. Likewise, connect memory separately to retain its instructions and `memory_protocol` prompt; a gateway does not automatically relay them. The desktop handles the memory bypass automatically when memory is enabled.
+When manually registering servers in an external client, do not put this server behind `vulcanus-gateway` if its tools must stay always visible: the outer gateway would expose its own search/proxy interface again. Likewise, connect memory separately to retain its instructions and `memory_protocol` prompt; a gateway does not automatically relay them. The desktop handles the memory bypass automatically when memory is enabled.
 
 ### Make the SDK server a desktop capability
 
@@ -424,3 +425,182 @@ In an external MCP client with the direct configuration above (not the desktop g
 2. Calling `summarize_values` with `{"values": [3, 6, 9]}` returns the summary above.
 3. Calling it with `{"values": []}` returns a tool validation error rather than calling `min`/`max` on an empty list.
 4. The server instructions arrive during connection setup. Merely seeing a capability marked available only confirms launch-command resolution, not a successful MCP handshake or tool call.
+
+## 8. A Bun/TypeScript server, like the model tools
+
+Every built-in capability is a Bun program, and a new server can be one too. It uses the shared TypeScript toolkit,
+[`vulcanus-kit`](../packages/vulcanus-kit): `DirectServer` serves your tools over MCP stdio, `defineTool` validates
+their arguments with [zod](https://zod.dev), and `runCli` turns the same tools into a command line with the
+[CLI contract](adding-a-cli.md) (`list`, `<tool> --help`, one JSON result, exit codes 0/1/2). The model tools
+([`apps/models/src/index.ts`](../apps/models/src/index.ts)) are the full-size example.
+
+### Create the project
+
+```text
+apps/
+  stats/
+    package.json
+    tsconfig.json        # copy apps/models/tsconfig.json
+    vulcanus-mcp.json
+    src/
+      index.ts
+```
+
+In `apps/stats/package.json`:
+
+```json
+{
+  "name": "vulcanus-stats",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "vulcanus-stats": "./src/index.ts"
+  },
+  "scripts": {
+    "catalog": "bun src/index.ts catalog --file catalog.json"
+  },
+  "dependencies": {
+    "vulcanus-kit": "workspace:*",
+    "zod": "^4.2.0"
+  }
+}
+```
+
+Add `"apps/stats"` to `workspaces` in the repository's root `package.json`, then run `bun install` at the root.
+
+### Define the tools and serve them
+
+In `apps/stats/src/index.ts`:
+
+```ts
+#!/usr/bin/env bun
+/** vulcanus-stats: an MCP server (no arguments) and a command line for the same tools. */
+import * as fs from "node:fs";
+import { z } from "zod";
+import { defineTool, runCli, type CliTool } from "vulcanus-kit";
+import { DirectServer } from "vulcanus-kit/direct-server";
+
+const SummarizeArgs = z.object({
+  values: z.array(z.number()).min(1).describe("Numeric values to summarize."),
+});
+const SummarizeResult = z.object({
+  count: z.number(),
+  minimum: z.number(),
+  maximum: z.number(),
+  mean: z.number(),
+});
+
+const summarizeValues: CliTool<z.infer<typeof SummarizeArgs>, z.infer<typeof SummarizeResult>> = {
+  name: "summarize_values",
+  description: "Calculate the count, minimum, maximum, and mean of numeric values.",
+  argsSchema: SummarizeArgs,
+  resultSchema: SummarizeResult,
+  run: ({ values }) => ({
+    count: values.length,
+    minimum: Math.min(...values),
+    maximum: Math.max(...values),
+    mean: values.reduce((sum, v) => sum + v, 0) / values.length,
+  }),
+};
+
+const TOOLS = [summarizeValues];
+
+function buildServer(): DirectServer {
+  const server = new DirectServer({ name: "stats", version: "0.1.0", instructions: "Numeric summary tools." });
+  for (const tool of TOOLS) {
+    server.register(
+      defineTool({
+        name: tool.name,
+        description: tool.description,
+        schema: tool.argsSchema,
+        output: tool.resultSchema,
+        async run(args) {
+          const result = await tool.run(args as never);
+          // JSON as text for older clients, plus structured content.
+          return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
+        },
+      }),
+    );
+  }
+  return server;
+}
+
+async function main(argv: string[]): Promise<number> {
+  if (argv.length === 0) {
+    await buildServer().start();
+    return -1; // keep serving on stdio
+  }
+  if (argv[0] === "catalog") {
+    // The static catalog the gateway boots from: the tools exactly as tools/list serves them.
+    const text = JSON.stringify({ version: 1, usesCatalog: false, tools: buildServer().listTools() });
+    if (argv[1] === "--file" && argv[2]) fs.writeFileSync(argv[2], text + "\n");
+    else console.log(text);
+    return 0;
+  }
+  return await runCli("vulcanus-stats", TOOLS, {}, argv);
+}
+
+if (import.meta.main) {
+  const code = await main(process.argv.slice(2));
+  if (code >= 0) process.exit(code);
+}
+```
+
+Each tool is written once, as a `CliTool`; the server wraps it with `defineTool`, which checks the arguments against
+the zod schema and answers a validation error (not a crash) when they are wrong. Describe every field: the
+descriptions become the JSON Schema an agent reads, the command line's `--help`, and what search matches.
+
+From `apps/stats`:
+
+```sh
+bun src/index.ts list                                   # the tools
+bun src/index.ts summarize_values --help                # one flag per argument
+bun src/index.ts summarize_values --values 3 6 9        # {"count":3,"minimum":3,"maximum":9,"mean":6}
+bun src/index.ts summarize_values --json '{"values": []}'   # exit 2, and why
+bun run catalog                                         # writes catalog.json
+bun src/index.ts                                        # serves MCP on stdio, waiting for a client
+```
+
+As a direct server, `tools/list` contains `summarize_values` at once, with no `search_tools`. Keep stdout for MCP
+traffic (and the CLI's one JSON result); send progress and diagnostics to stderr.
+
+### Make it a desktop capability
+
+In `apps/stats/vulcanus-mcp.json`:
+
+```json
+{
+  "id": "stats",
+  "name": "Statistics",
+  "description": "Numeric summary tools.",
+  "command": "vulcanus-stats",
+  "bun": "src/index.ts",
+  "catalog": "catalog.json"
+}
+```
+
+`bun` lets the desktop run the checkout (`bun run <project>/src/index.ts`, or `dist/index.js` once built) when
+`vulcanus-stats` is not on `PATH`. `catalog` is the file `bun run catalog` writes, with `"usesCatalog": false`
+because `tools/list` serves the tools themselves; with it the gateway starts without spawning the server, which
+starts on its first call. Regenerate and commit it whenever a tool's name, description or schema changes. Use
+**Refresh** in Capability settings: behind the desktop's gateway, search finds `stats__summarize_values`, and
+`call_tool` runs it. The other manifest fields (`platforms`, `settings`, `settingsFrom`, `overrideEnv`) are listed in
+[section 7](#make-the-sdk-server-a-desktop-capability).
+
+To connect it to an external MCP client directly:
+
+```json
+{
+  "mcpServers": {
+    "stats": {
+      "command": "bun",
+      "args": ["run", "/absolute/path/to/vulcanus/apps/stats/src/index.ts"]
+    }
+  }
+}
+```
+
+To ship it with the release archives and the Homebrew tap, add a `vulcanus.release` block to its `package.json`
+like the other Bun apps (`desc`, `command`, `entries`, `external` native packages, `platforms`, and a `smoke` command), and add the
+folder to the test loop in [`.github/workflows/release.yml`](../.github/workflows/release.yml).

@@ -22,9 +22,15 @@ function vegaBundle(): string {
 const escapeScript = (text: string) =>
   text.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
 
-/** Compile a Vega-Lite spec into the self-contained HTML document. */
+/** A full Vega spec (the 3d scatter draws one directly), as opposed to the Vega-Lite the other charts use. */
+export function isVegaSpec(spec: object): boolean {
+  const schema = (spec as { $schema?: unknown }).$schema;
+  return typeof schema === "string" && /\/schema\/vega\/v\d/.test(schema);
+}
+
+/** Compile a Vega-Lite spec (or take a Vega spec as it is) into the self-contained HTML document. */
 export function renderHtml(spec: object): string {
-  const compiled = compileVegaLite(spec as never).spec;
+  const compiled = isVegaSpec(spec) ? spec : compileVegaLite(spec as never).spec;
   const json = JSON.stringify(compiled);
   return `<!DOCTYPE html>
 <html lang="en">

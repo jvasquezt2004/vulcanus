@@ -17,11 +17,11 @@ charts generate_bar_plot --dataset sales.csv --out output/sales --x month --y re
 
 Commands read CSV files and return one JSON result on stdout with the interactive HTML path. Errors and progress go to stderr; exit codes are 0 for success, 1 for execution failure and 2 for invalid arguments. Add `--png` when you need to inspect an image or the user wants one. Check that the output files exist in the working folder; the desktop renders self-contained HTML on its board. Batch independent charts in a shell loop.
 
-For charts the commands cannot express (facets, multiple panels, a second y axis), write a Vega-Lite spec (JSON) in the working folder and run `charts render --spec <spec.json>`. Local `data.url` files are inlined automatically; remote/external URLs are rejected. If the Python fallback (`apps/charts-mcp`) is the active CLI, use `charts run script.py [arguments]` instead: this environment includes Plotly, pandas, scipy, statsmodels and matplotlib — save self-contained HTML with `fig.write_html(path, include_plotlyjs=True)`; the board blocks network requests and external scripts. If the CLI is unavailable or disabled, report that and use an available alternative when appropriate.
+For charts the commands cannot express (facets, multiple panels, a second y axis), write a Vega-Lite spec (JSON) in the working folder and run `charts render --spec <spec.json>`. Local `data.url` files are inlined automatically; remote/external URLs are rejected. The board blocks network requests and external scripts, so the HTML is self-contained. If the CLI is unavailable or disabled, report that and use an available alternative when appropriate.
 
 Label axes, units, groups, aggregation and any normalization. Identify missing values, sampling limitations, transformations, and uncertainty when relevant. Use accessible colors and avoid implying causation from association. Explain consequential choices such as bins, smoothing or aggregation. Preserve the user's data; avoid inventing observations or error intervals.
 
-**Port notes (`vulcanus-charts`, the Bun port):** 3D scatter/bubble (`z`) is not rendered and is rejected with a fallback message pointing at the Python `charts` CLI. The distplot's KDE/LOWESS curve is approximated with a normal curve (fallback: KDE/LOWESS via the Python CLI). Trendline is linear ('ols') only. Ternary plots use barycentric projection (approximate). If a request needs any of these, say so and use the Python fallback instead.
+**Notes:** a 3D scatter or bubble chart (`z`) is drawn as a rotatable view (drag it in the HTML; the PNG shows the starting angle), and takes no trendline. Trendlines are `ols` (the equation and R² are in the tooltip) or `lowess`, one per legend group. The distplot curve is a KDE by default (`curve: normal` fits a normal). Ternary plots use a barycentric projection.
 
 ## Chart catalog
 
@@ -41,11 +41,10 @@ Label axes, units, groups, aggregation and any normalization. Identify missing v
 - **Ternary** (`generate_ternary_plot`): Compare compositions of three nonnegative components of a whole. Rows are normalized by their sum, so absolute totals are lost; use scatter for samples or lines only for ordered trajectories. Explain component labels and zero-sum exclusions.
 - **Log plot** (`generate_log_plot`): Line or scatter on logarithmic x, y or both axes for positive values spanning orders of magnitude or multiplicative relationships. Semilog uses one log axis; log-log uses both. Equal distances represent equal ratios, not equal differences; zero and negative values cannot be plotted on a log axis. Sort line data first.
 
-For local implementation details and the differences between the HTML and the optional PNG, consult the charts capability's README if available. In particular density contour smoothing and spline gap behavior can differ between outputs. Check the resulting files and report their paths, chart choice and important assumptions.
+The HTML and the optional PNG are drawn from the same Vega spec, so they show the same chart; the PNG is static (no tooltips, and a 3D chart at its starting angle). Check the resulting files and report their paths, chart choice and important assumptions.
 
 ## Sources
 
-- [Plotly chart catalog](https://plotly.com/python/) covers the supported chart families and examples.
+- [Vega-Lite examples](https://vega.github.io/vega-lite/examples/) cover the chart families these commands draw, and the [Vega-Lite documentation](https://vega.github.io/vega-lite/docs/) is the reference for `render --spec`.
 - [NIST scatter plot guide](https://www.itl.nist.gov/div898/handbook/eda/section3/eda33q.htm) discusses relationships and causality; [NIST box plot guide](https://www.itl.nist.gov/div898/handbook/eda/section3/boxplot.htm) explains quartiles and group comparisons.
-- [Plotly heatmaps](https://plotly.com/python/heatmaps/) distinguishes matrix heatmaps from binned density heatmaps; [imshow](https://plotly.com/python/imshow/) explains matrix display and aspect.
-- [Plotly figure structure](https://plotly.com/python/figure-structure/) describes the trace families underlying these charts.
+- [Vega-Lite rect marks](https://vega.github.io/vega-lite/docs/rect.html) underlie heatmaps (a value per category pair) and binned density heatmaps (counts per bin): different questions.

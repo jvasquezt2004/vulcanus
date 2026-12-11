@@ -33,6 +33,15 @@ public final class HarnessManager: Sendable {
         self.skills = skills
         self.supervisor = supervisor
         capabilityFinder = Capabilities(environment: environment, paths: paths, enforced: sandbox.enforced)
+        pruneTemporaryFilesWhenIdle()
+    }
+
+    /// Clears old temporary files from the sandbox profiles when no run is active (at launch and
+    /// after each turn), off the caller's path.
+    private func pruneTemporaryFilesWhenIdle() {
+        guard runs.withLock({ $0.isEmpty }) else { return }
+        let sandbox = self.sandbox
+        Task.detached(priority: .background) { sandbox.pruneTemporaryFiles() }
     }
 
     private var bridge: BridgeCommand? { supervisor?.bridge }
@@ -254,6 +263,7 @@ public final class HarnessManager: Sendable {
         // Remove the handle before delivering the terminal event, allowing an immediate next turn.
         _ = runs.withLock { $0.removeValue(forKey: request.runID) }
         emit(terminal)
+        pruneTemporaryFilesWhenIdle()
     }
 
     private func prepareAndRun(_ request: inout RunRequest, session: inout ChatStore.Session, sink: EventSink) async throws {
@@ -271,9 +281,14 @@ public final class HarnessManager: Sendable {
         paths += Capabilities.runtimePaths(servers.filter { $0.manifest.kind == .cli && $0.enabled }.compactMap(\.launch))
         paths = Array(Set(paths)).sorted()
         let cliNotice = Capabilities.cliNotice(servers)
-        let cliHash = sha256(cliNotice)
+        // The bridge socket is per app process (`bridge-<pid>.sock`): a relaunch changes every
+        // argv without changing what the agent can do, so fingerprints leave it out. The exact
+        // notice is hashed separately to tell when a resumed session holds stale prefixes.
+        let stable = { (text: String) in Self.withoutSocket(text, socket: self.bridge?.socket) }
+        let cliHash = sha256(stable(cliNotice))
+        let cliExactHash = sha256(cliNotice)
         let snapshot = try skills.snapshot(in: try sandbox.skillsDirectory(), settings: try settings.load())
-        var fingerprint = sandbox.enforced ? "\(sandbox.fingerprint):\(routing.fingerprint)" : routing.fingerprint
+        var fingerprint = sandbox.enforced ? "\(sandbox.fingerprint):\(stable(routing.fingerprint))" : stable(routing.fingerprint)
         let harness = request.harness
 
         func resetSession(_ message: String) throws {
@@ -288,11 +303,12 @@ public final class HarnessManager: Sendable {
         if session.sessionID?.isEmpty == false, let previous = skillFingerprint(stored), previous != snapshot.fingerprint {
             try resetSession("Available skills changed; starting a new harness session. Previous messages remain visible in this chat.")
         }
-        fingerprint = "\(fingerprint):cli-v1:\(cliHash):skills-v1:\(snapshot.fingerprint)"
+        let resumedWithStalePrefixes = session.sessionID?.isEmpty == false && !cliNotice.isEmpty && cliExactFingerprint(stored) != cliExactHash
+        fingerprint = "\(fingerprint):cli-exact-v1:\(cliExactHash):cli-v1:\(cliHash):skills-v1:\(snapshot.fingerprint)"
         if sandbox.enforced, session.sessionID?.isEmpty == false, !stored.hasPrefix("\(sandbox.fingerprint):") {
             try resetSession("Starting a private sandbox session; the previous host session is not imported.")
         }
-        if harness == .codex, session.sessionID?.isEmpty == false, stored != fingerprint {
+        if harness == .codex, session.sessionID?.isEmpty == false, withoutExactCLI(stored) != withoutExactCLI(fingerprint) {
             try resetSession("MCP capabilities or skills changed; starting a new Codex session.")
         }
         try store.update(mcpFingerprint: fingerprint, chat: chat)
@@ -330,6 +346,10 @@ public final class HarnessManager: Sendable {
                 }
             }
             request.prompt = prompt
+        } else if resumedWithStalePrefixes {
+            // Same capabilities, new invocation prefixes (the app restarted): the resumed agent
+            // must stop using the ones from its first prompt.
+            request.prompt += Capabilities.cliUpdateNotice(servers)
         }
         if Task.isCancelled { return }
         // macOS has no mount namespace, so enabled skills are listed in every prompt.
@@ -528,7 +548,12 @@ public final class HarnessManager: Sendable {
         let confined = try await sandbox.wrap(command, harness: "opencode", workspace: request.cwd, readOnly: paths, skills: skills.directory)
         let mapper = Locked(OpenCodeMapper())
         try await keepingAlive(skills) {
-            try await stream(confined, input: request.prompt, map: { line in mapper.withLock { $0.map(line) } }, emit: { sink.event($0) })
+            do {
+                try await stream(confined, input: request.prompt, map: { line in mapper.withLock { $0.map(line) } }, emit: { sink.event($0) })
+            } catch where mapper.withLock({ $0.exitFailureIsOnlyCancelledForms }) {
+                // `opencode run` exits 1 after cancelling a form it cannot show, even when the turn
+                // completed; the skipped form was already reported as a warning.
+            }
         }
     }
 
@@ -641,6 +666,12 @@ public final class HarnessManager: Sendable {
 
     /// Interrupts a cancelled turn and waits for it to complete, so tools are stopped before the
     /// cancellation is reported. A server that does not cooperate within 2 seconds is shut down.
+    /// `text` with the per-process bridge socket path replaced by a fixed placeholder.
+    static func withoutSocket(_ text: String, socket: String?) -> String {
+        guard let socket, !socket.isEmpty else { return text }
+        return text.replacingOccurrences(of: socket, with: "<bridge-socket>")
+    }
+
     private static func stopCodexTurn(rpc: JSONRPCConnection, thread: String, turn: String?, notes: AsyncStream<JSONValue>) async {
         guard let turn else {
             await rpc.shutdown()
@@ -811,6 +842,22 @@ func sha256(_ text: String) -> String {
 func skillFingerprint(_ fingerprint: String) -> String? {
     guard let range = fingerprint.range(of: ":skills-v1:", options: .backwards) else { return nil }
     return String(fingerprint[range.upperBound...])
+}
+
+/// The exact-notice hash in a stored fingerprint (nil for fingerprints written before it existed).
+func cliExactFingerprint(_ fingerprint: String) -> String? {
+    guard let exact = fingerprint.range(of: ":cli-exact-v1:", options: .backwards) else { return nil }
+    let rest = fingerprint[exact.upperBound...]
+    guard let cli = rest.range(of: ":cli-v1:") else { return nil }
+    return String(rest[..<cli.lowerBound])
+}
+
+/// A fingerprint without its exact-notice part (which only says whether to re-send the prefixes).
+func withoutExactCLI(_ fingerprint: String) -> String {
+    guard let exact = fingerprint.range(of: ":cli-exact-v1:", options: .backwards),
+        let cli = fingerprint[exact.upperBound...].range(of: ":cli-v1:")
+    else { return fingerprint }
+    return String(fingerprint[..<exact.lowerBound]) + String(fingerprint[cli.lowerBound...])
 }
 
 func cliFingerprint(_ fingerprint: String) -> String? {

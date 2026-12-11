@@ -1,30 +1,20 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const pythonBin = join(appRoot, "..", "memory-mcp", ".venv", "bin", "python");
-const fixtureScript = join(appRoot, "test", "fixtures", "make_python_db.py");
+const FIXTURE = join(appRoot, "test", "fixtures", "python");
 
-test("startup-context prints identical bytes from Python and Bun", () => {
-  const dir = mkdtempSync(join(tmpdir(), "vulcanus-startup-"));
-  const db = join(dir, "memory.db");
-  const expected = join(dir, "expected.json");
-  execFileSync(pythonBin, [fixtureScript, db, expected], { stdio: ["pipe", "pipe", "pipe"] });
-
-  const pythonOut = execFileSync(
-    join(appRoot, "..", "memory-mcp", ".venv", "bin", "memory-mcp"),
-    ["--memory-db", db, "--no-embeddings", "--startup-context"],
-    { encoding: "utf-8" },
-  );
+test("startup-context prints the bytes the Python port printed for the same memory.db", () => {
+  const db = join(mkdtempSync(join(tmpdir(), "vulcanus-startup-")), "memory.db");
+  copyFileSync(join(FIXTURE, "memory.db"), db);
   const bunOut = execFileSync(
-    "bun",
+    process.execPath,
     ["run", join(appRoot, "src", "index.ts"), "--memory-db", db, "--no-embeddings", "--startup-context"],
     { encoding: "utf-8" },
   );
-  expect(bunOut).toBe(pythonOut);
+  expect(bunOut).toBe(readFileSync(join(FIXTURE, "startup-context.txt"), "utf-8"));
 });

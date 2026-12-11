@@ -1,9 +1,0 @@
-{
-  "id": "algo",
-  "kind": "cli",
-  "name": "Algorithms",
-  "description": "Exact answers instead of hand-written code: shortest paths, spanning trees, flows, components, convex hulls, nearest neighbours, fuzzy matching, assignment and critical-path scheduling over CSV/JSON files.",
-  "command": "vulcanus-algo",
-  "bun": "src/index.ts",
-  "overrideEnv": "VULCANUS_ALGO_PROJECT"
-}

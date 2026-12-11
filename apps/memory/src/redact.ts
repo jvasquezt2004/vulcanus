@@ -3,7 +3,7 @@
  * Memory runs no model of its own: it calls `vulcanus-models redact-texts`, which runs Redact
  * through the official JavaScript SDK (`@desert-ant-labs/redact`), so every redaction is covered by the
  * SDK's license. Where `vulcanus-models` is unavailable, redaction fails with a reason and nothing is
- * returned unredacted. The Python fallback (apps/memory-mcp) does the same.
+ * returned unredacted.
  *
  * Finding `vulcanus-models`: `VULCANUS_MODELS_DIR` (its project, as the desktop's override), then the
  * command on PATH, then the sibling `apps/models` of a checkout or bundle, run with this bun.

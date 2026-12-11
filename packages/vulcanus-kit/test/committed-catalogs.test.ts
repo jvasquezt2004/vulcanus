@@ -10,7 +10,6 @@ const repoRoot = path.resolve(import.meta.dir, "..", "..", "..");
 // usesCatalog: a toolkit server (calls go through its call_tool) or a server whose tools are called directly.
 const catalogs: Array<{ app: string; file: string; usesCatalog: boolean }> = [
   { app: "apps/models", file: "catalog.json", usesCatalog: false },
-  { app: "apps/media-mcp", file: "catalog.json", usesCatalog: true },
 ];
 
 describe("committed static catalogs", () => {

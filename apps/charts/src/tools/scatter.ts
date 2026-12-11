@@ -1,8 +1,10 @@
-/** generate_scatter_plot: x/y points with optional size/color. 3D and trendlines rejected. */
+/** generate_scatter_plot: x/y points with optional size/color, OLS or LOWESS trendlines, or a rotatable 3d view with z. */
 import * as z from "zod";
 import { makeTool } from "../toolkit";
 import { specSkeleton, renderChart, readDataset, tooltips } from "../common";
-import { COLORS, isContinuous, plottedRows, requireColumns, requireNumeric, resolveColor } from "../data";
+import { COLORS, colorGroups, isContinuous, plottedRows, requireColumns, requireNumeric, resolveColor } from "../data";
+import { lowess, ols } from "../stats";
+import { scatter3dSpec } from "./scatter3d";
 
 export const scatterTool = makeTool(
   "generate_scatter_plot",
@@ -20,20 +22,26 @@ export const scatterTool = makeTool(
   async (args) => {
     const dataset = readDataset(args.dataset);
     requireColumns(dataset, args.x, args.y, args.z, args.size, args.hovername);
-    if (args.z != null) {
-      throw new Error("A 3d scatter is not supported by the Bun port (it needs the z axis); use the Python charts fallback (apps/charts-mcp) for 3d");
-    }
-    if (args.trendline != null) {
-      throw new Error(`trendline='${args.trendline}' is not supported by the Bun port; use the Python charts fallback (apps/charts-mcp)`);
+    if (args.z != null && args.trendline != null) {
+      throw new Error("trendline is only supported for 2d scatter plots; drop either z or trendline");
     }
     const [colorColumn, literalColor] = resolveColor(dataset, args.color);
+    if (args.z != null) {
+      requireNumeric(dataset, args.x, "place points on a 3d scatter plot");
+      requireNumeric(dataset, args.y, "place points on a 3d scatter plot");
+      requireNumeric(dataset, args.z, "place points on a 3d scatter plot");
+      if (args.size != null) requireNumeric(dataset, args.size, "size the points");
+      const rows = plottedRows(dataset.rows, args.x, args.y, args.z, args.size, colorColumn, args.hovername);
+      const spec = scatter3dSpec(rows, { x: args.x, y: args.y, z: args.z, colorColumn, literalColor, size: args.size ?? null, sizeMax: args.size_max, hovername: args.hovername ?? null });
+      return await renderChart(args.out, args.title, args.png, spec);
+    }
     requireNumeric(dataset, args.x, "place points on a scatter plot");
     requireNumeric(dataset, args.y, "place points on a scatter plot");
     if (args.size != null) requireNumeric(dataset, args.size, "size the points");
     const sub = plottedRows(dataset.rows, args.x, args.y, args.size, colorColumn, args.hovername);
 
     const continuous = colorColumn != null && isContinuous(sub.map((r) => r[colorColumn]));
-    const spec: Record<string, unknown> = specSkeleton({
+    const points: Record<string, unknown> = {
       data: { values: sub },
       mark: { type: "circle", filled: true, opacity: 0.75, stroke: "white", strokeWidth: 0.4 },
       encoding: {
@@ -51,7 +59,50 @@ export const scatterTool = makeTool(
           args.x, args.y, args.size, colorColumn, args.hovername,
         ], { quantitative: [args.x, args.y, args.size ?? ""].filter((s) => s !== "") }),
       },
-    });
+    };
+    const layers = [points];
+    if (args.trendline != null) {
+      // One line per legend group, as the points are drawn; a color scale has no groups, so one line for all.
+      const grouped = colorColumn != null && !continuous;
+      const lines: Array<Record<string, unknown>> = [];
+      for (const [group, frame] of colorGroups(sub, grouped ? colorColumn : null)) {
+        if (frame.length < 3) continue;
+        const xs = frame.map((r) => r[args.x] as number);
+        const ys = frame.map((r) => r[args.y] as number);
+        const tag = grouped ? { [colorColumn!]: frame[0]![colorColumn!] } : {};
+        if (args.trendline === "ols") {
+          const { slope, intercept } = ols(xs, ys);
+          const meanY = ys.reduce((a, b) => a + b, 0) / ys.length;
+          const total = ys.reduce((a, y) => a + (y - meanY) ** 2, 0);
+          const residual = ys.reduce((a, y, i) => a + (y - (slope * xs[i]! + intercept)) ** 2, 0);
+          const fit = `OLS: y = ${+slope.toPrecision(4)}·x ${intercept < 0 ? "−" : "+"} ${+Math.abs(intercept).toPrecision(4)} (R² ${total > 0 ? (1 - residual / total).toFixed(3) : "1.000"})`;
+          const lo = Math.min(...xs);
+          const hi = Math.max(...xs);
+          for (let i = 0; i < 100; i++) {
+            const x = lo + ((hi - lo) * i) / 99;
+            lines.push({ ...tag, _tx: x, _ty: slope * x + intercept, _fit: fit, _line: String(group) });
+          }
+        } else {
+          for (const [x, y] of lowess(xs, ys)) lines.push({ ...tag, _tx: x, _ty: y, _fit: "LOWESS", _line: String(group) });
+        }
+      }
+      if (lines.length) {
+        layers.push({
+          data: { values: lines },
+          mark: { type: "line", strokeWidth: 2, strokeDash: [6, 4], opacity: 0.95 },
+          encoding: {
+            x: { field: "_tx", type: "quantitative" },
+            y: { field: "_ty", type: "quantitative" },
+            detail: { field: "_line" },
+            color: grouped
+              ? { field: colorColumn!, type: "nominal", scale: { range: COLORS }, legend: { title: colorColumn } }
+              : { value: literalColor ?? "#333333" },
+            tooltip: [{ field: "_fit", title: "trendline" }],
+          },
+        });
+      }
+    }
+    const spec: Record<string, unknown> = specSkeleton(layers.length === 1 ? points : { layer: layers });
     return await renderChart(args.out, args.title, args.png, spec);
   },
 );

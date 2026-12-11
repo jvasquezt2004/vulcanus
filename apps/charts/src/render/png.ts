@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import { parse, View } from "vega";
 import { compile as compileVegaLite } from "vega-lite";
+import { isVegaSpec } from "./html";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // src/render/ in a checkout, dist/ in a build or release archive: assets/ sits at the package root.
@@ -21,9 +22,9 @@ export interface PngOptions {
   backgroundColor?: string;
 }
 
-/** Compile a Vega-Lite spec into the vega runtime. */
+/** Compile a Vega-Lite spec (or take a Vega spec as it is) into the vega runtime. */
 export function compileSpec(spec: object) {
-  return parse(compileVegaLite(spec as never).spec as never) as never;
+  return parse((isVegaSpec(spec) ? spec : compileVegaLite(spec as never).spec) as never) as never;
 }
 
 /** Evaluate the spec and return the SVG string (headless SVGStringRenderer). */

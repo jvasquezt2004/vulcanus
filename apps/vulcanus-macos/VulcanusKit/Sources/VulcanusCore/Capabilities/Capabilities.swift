@@ -296,7 +296,9 @@ public struct MCPSelection: Sendable, Hashable, Codable {
                 servers[launch.name] = entry
             }
         }
-        return ["mcp": ["servers": .object(servers)]]
+        // Web search needs a consent form that `opencode run` cannot show: it cancels the form,
+        // and the run then ends as failed. Off, the agent gets a plain "disabled" tool error.
+        return ["mcp": ["servers": .object(servers)], "websearch": false]
     }
 }
 
@@ -322,7 +324,7 @@ public struct PreparedRouting: Sendable {
 public let toolFirstNotice =
     "\n\n[Tool note from the app, not the user] Before writing code or a script for this request, use a listed CLI capability when it fits; otherwise call the `search_tools` tool with what the user asked for: it finds ready-made local tools (audio, video, image and text models, among others), which you run with `call_tool`. Write your own code only when search_tools finds nothing that fits, or a CLI skill directs you to its script runner. If `search_tools` is not among your tools, or calling it fails, the app's tools did not start: tell the user that and stop, instead of building substitutes (installing models or packages, compiling programs, writing your own transcriber)."
 
-/// Memory stays direct; every other enabled MCP server is served through one `mcp-gateway --mode proxy`.
+/// Memory stays direct; every other enabled MCP server is served through one router (`vulcanus-gateway`).
 public struct RoutingPlan: Sendable, Hashable, Codable {
     var selection: MCPSelection
     var downstream: [Launch]
@@ -335,7 +337,7 @@ public struct RoutingPlan: Sendable, Hashable, Codable {
     public var hasRouter: Bool { router != nil }
 
     static let missingGateway =
-        "MCP routing requires mcp-gateway. Install the mcp-toolkit package on your login PATH, or install uv to run packages/mcp-toolkit from a checkout."
+        "MCP routing requires vulcanus-gateway. Install bun (https://bun.sh) or vulcanus-gateway on your login PATH; packaged builds include both."
 
     init(servers: [CapabilityServer], cwd: String, router: Launch?) throws {
         var selection = MCPSelection()
@@ -527,25 +529,16 @@ public struct Capabilities: Sendable {
                 launch = nil
                 reason = "Not available on this computer (\(platformKey())); it runs on \(platforms.joined(separator: ", "))."
             }
-            // Charts prefer the Bun port — PATH, then a dev checkout via bun — then Python.
-            if manifest.id == "charts" {
-                if let bunLaunch = await chartsBunLaunch(manifest, hostMode: hostMode) {
-                    launch = bunLaunch
-                    reason = nil
-                } else if let pythonLaunch = await chartsPythonLaunch(hostMode: hostMode) {
-                    launch = pythonLaunch
-                    reason = nil
-                }
+            // Charts and memory: `vulcanus-charts` / `vulcanus-memory` on PATH (host mode), then a dev
+            // checkout via bun (memory also from the app's bundled single-file build).
+            let special: Launch? = switch manifest.id {
+            case "charts": await chartsBunLaunch(manifest, hostMode: hostMode)
+            case "memory": await memoryBunLaunch(manifest, hostMode: hostMode, cwd: cwd)
+            default: nil
             }
-            // Memory prefers the Bun port — PATH, then a dev checkout via bun — then Python.
-            if manifest.id == "memory" {
-                if let bunLaunch = await memoryBunLaunch(manifest, hostMode: hostMode, cwd: cwd) {
-                    launch = bunLaunch
-                    reason = nil
-                } else if let pythonLaunch = await pythonMemoryLaunch(hostMode: hostMode, cwd: cwd) {
-                    launch = pythonLaunch
-                    reason = nil
-                }
+            if let special {
+                launch = special
+                reason = nil
             }
             // After the charts/memory launches are chosen, so theirs get Settings values too.
             launch?.env = manifest.settingsEnvironment(settings, sharedFrom: manifests)
@@ -577,8 +570,7 @@ public struct Capabilities: Sendable {
         return Launch(name: manifest.id, command: bun.path, args: ["run", script.path] + (manifest.args ?? []))
     }
 
-    /// The charts CLI prefers the Bun port — `vulcanus-charts` on PATH (host mode), then a
-    /// dev checkout via bun. The CLI takes no fixed argv beyond `run` + the entry point.
+    /// The charts CLI: `vulcanus-charts` on PATH (host mode), then a dev checkout via bun. The CLI takes no fixed argv beyond `run` + the entry point.
     func chartsBunLaunch(_ manifest: CapabilityManifest, hostMode: Bool) async -> Launch? {
         let command = hostMode ? await environment.whichHost("vulcanus-charts") : await environment.which("vulcanus-charts")
         if let command {
@@ -598,22 +590,6 @@ public struct Capabilities: Sendable {
         return nil
     }
 
-    /// The Python fallback for the charts CLI, when the Bun port is unavailable.
-    func chartsPythonLaunch(hostMode: Bool) async -> Launch? {
-        for apps in appsRoots {
-            let project = apps.appending(path: "charts-mcp", directoryHint: .isDirectory)
-            guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
-            guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
-            var args = ["run"]
-            if enforced && !hostMode { args.append("--no-sync") }
-            args += ["--project", project.path, "charts"]
-            return Launch(name: "charts", command: uv.path, args: args)
-        }
-        let command = hostMode ? await environment.whichHost("charts") : await environment.which("charts")
-        guard let command else { return nil }
-        return Launch(name: "charts", command: command.path, args: [])
-    }
-
     /// Fixed argv for the memory server, plus the project flag the manifest declares.
     func memoryLaunchArgs(_ manifest: CapabilityManifest, cwd: String?) -> [String] {
         var args: [String] = []
@@ -622,8 +598,8 @@ public struct Capabilities: Sendable {
         return args
     }
 
-    /// The memory server prefers the Bun port — `vulcanus-memory` on PATH (host mode), then a
-    /// dev checkout via bun — and falls back to the Python `memory-mcp` server. Memory stays direct.
+    /// The memory server: `vulcanus-memory` on PATH (host mode), then a dev checkout via bun, then the
+    /// single-file build bundled with the app. Memory stays direct.
     func memoryBunLaunch(_ manifest: CapabilityManifest, hostMode: Bool, cwd: String?) async -> Launch? {
         let command = hostMode ? await environment.whichHost("vulcanus-memory") : await environment.which("vulcanus-memory")
         if let command {
@@ -641,24 +617,6 @@ public struct Capabilities: Sendable {
             return Launch(name: manifest.id, command: bun.path, args: ["run", entry.path] + memoryLaunchArgs(manifest, cwd: cwd))
         }
         return nil
-    }
-
-    /// The Python fallback for the memory server, when the Bun port is unavailable.
-    func pythonMemoryLaunch(hostMode: Bool, cwd: String?) async -> Launch? {
-        for apps in appsRoots {
-            let project = apps.appending(path: "memory-mcp", directoryHint: .isDirectory)
-            guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
-            guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
-            var args = ["run"]
-            if enforced && !hostMode { args.append("--no-sync") }
-            args += ["--project", project.path, "memory-mcp"]
-            if let cwd { args += ["--project", cwd] }
-            return Launch(name: "memory", command: uv.path, args: args)
-        }
-        // Last resort: the Python server on PATH, without a project directory.
-        let command = hostMode ? await environment.whichHost("memory-mcp") : await environment.which("memory-mcp")
-        guard let command else { return nil }
-        return Launch(name: "memory", command: command.path, args: cwd.map { ["--project", $0] } ?? [])
     }
 
     public func routing(servers: [CapabilityServer], cwd: String, bridge: BridgeCommand?) async throws -> RoutingPlan {
@@ -684,34 +642,7 @@ public struct Capabilities: Sendable {
                 }
             }
         }
-        if let router {
-            return try bridged(RoutingPlan(servers: servers, cwd: cwd, router: router), bridge: bridge)
-        }
-
-        // (3) Python fallback: a checkout of packages/mcp-toolkit, then a PATH-wide mcp-gateway.
-        var fallback: RoutingPlan?
-        for apps in appsRoots {
-            let project = apps.deletingLastPathComponent().appending(path: "packages/mcp-toolkit")
-            guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
-            guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
-            if enforced && !hostMode && !FileManager.default.isExecutableFile(atPath: project.appending(path: ".venv/bin/mcp-gateway").path) {
-                throw VulcanusError("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project \(project.path)")
-            }
-            var args = ["run"]
-            if enforced && !hostMode { args.append("--no-sync") }
-            args += ["--project", project.path, "mcp-gateway"]
-            fallback = try RoutingPlan(servers: servers, cwd: cwd, router: Launch(name: "vulcanus-router", command: uv.path, args: args))
-            break
-        }
-        let plan: RoutingPlan
-        if let found = fallback {
-            plan = found
-        } else {
-            let command = hostMode ? await environment.whichHost("mcp-gateway") : await environment.which("mcp-gateway")
-            plan = try RoutingPlan(
-                servers: servers, cwd: cwd, router: command.map { Launch(name: "vulcanus-router", command: $0.path, args: []) })
-        }
-        return try bridged(plan, bridge: bridge)
+        return try bridged(RoutingPlan(servers: servers, cwd: cwd, router: router), bridge: bridge)
     }
 
     /// Host mode: the real command stays registered with the supervisor; the harness sees only the bridge.
@@ -801,8 +732,8 @@ public struct Capabilities: Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// The enabled CLI capabilities, disclosed in a new session's first prompt.
-    public static func cliNotice(_ servers: [CapabilityServer]) -> String {
+    /// The enabled CLI capabilities as the JSON the notices list (nil when there are none).
+    static func cliCommands(_ servers: [CapabilityServer]) -> String? {
         let commands = servers.filter { $0.manifest.kind == .cli && $0.enabled }
             .compactMap { server -> JSONValue? in
                 guard let launch = server.launch else { return nil }
@@ -812,9 +743,22 @@ public struct Capabilities: Sendable {
                 ]
             }
             .sorted { $0.text("id") < $1.text("id") }
-        if commands.isEmpty { return "" }
+        return commands.isEmpty ? nil : JSONValue.array(commands).jsonString
+    }
+
+    /// The enabled CLI capabilities, disclosed in a new session's first prompt.
+    public static func cliNotice(_ servers: [CapabilityServer]) -> String {
+        guard let commands = cliCommands(servers) else { return "" }
         return
-            "\n\n[CLI capabilities from the app] Use these through your shell tool. Each argv array is the exact invocation prefix; append the subcommand and arguments, quoting each element for your shell. A short command named in a skill means its corresponding prefix below, even when it is not on PATH. Start with `list` and `<subcommand> --help`. These commands use the selected working folder for relative paths. Use a matching CLI before searching MCP.\n\(JSONValue.array(commands).jsonString)"
+            "\n\n[CLI capabilities from the app] Use these through your shell tool. Each argv array is the exact invocation prefix; append the subcommand and arguments, quoting each element for your shell. A short command named in a skill means its corresponding prefix below, even when it is not on PATH. Start with `list`; it also shows how to get one command's help. These commands use the selected working folder for relative paths. Use a matching CLI before searching MCP.\n\(commands)"
+    }
+
+    /// Re-discloses the CLI prefixes to a resumed session after the app restarted (the bridge
+    /// socket in every argv changed; the capabilities did not).
+    public static func cliUpdateNotice(_ servers: [CapabilityServer]) -> String {
+        guard let commands = cliCommands(servers) else { return "" }
+        return
+            "\n\n[CLI capabilities from the app, updated] The app restarted, so the invocation prefixes changed. Use these argv arrays from now on instead of the ones given earlier in this conversation; the commands themselves are the same.\n\(commands)"
     }
 
     public static func untrustedContext(_ context: String) -> String {

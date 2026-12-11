@@ -106,7 +106,7 @@ export class Gateway {
     this.byServer = new Map(downstreams.map((d) => [d.name, d]));
   }
 
-  /** The instructions the server sends at initialize (like the Python gateway's `gw.instructions()`). */
+  /** The instructions the server sends at initialize (the same words as the Python toolkit's servers). */
   get instructions(): string {
     return "Most tools are hidden. Before writing code or a script for a task, call search_tools with the user's request: a tool may already do it. Run what it finds, and write your own code only when nothing fits.";
   }
@@ -297,7 +297,7 @@ export class Gateway {
     return this._loaded.has(name);
   }
 
-  /** Coerce near-miss values the way the Python gateway does before handing arguments to a server. */
+  /** Coerce near-miss values (as the Python toolkit's servers do) before handing arguments to a server. */
   private coerce(entry: Catalog["entries"][number], args: Record<string, unknown>): Record<string, unknown> {
     const kinds = new Map(entry.params.map(([n, t]) => [n, t] as const));
     const out: Record<string, unknown> = {};

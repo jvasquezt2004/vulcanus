@@ -1,36 +1,24 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MemoryStore } from "../src/store";
 
 const appRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const pythonBin = join(appRoot, "..", "memory-mcp", ".venv", "bin", "python");
-const fixtureScript = join(appRoot, "test", "fixtures", "make_python_db.py");
-
-function pythonAvailable(): boolean {
-  try {
-    execFileSync(pythonBin, ["--version"], { stdio: "pipe" });
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** A memory.db written by the retired Python port (test/fixtures/make_python_db.py), and its export. */
+const FIXTURE = join(appRoot, "test", "fixtures", "python");
 
 function makeFixture(tag: string): { db: string; expected: Record<string, unknown> } {
   const tmp = mkdtempSync(join(tmpdir(), `vulcanus-memory-${tag}-`));
   const db = join(tmp, "memory.db");
-  const expectedPath = join(tmp, "expected.json");
-  execFileSync(pythonBin, [fixtureScript, db, expectedPath], { stdio: "pipe" });
-  const expected = JSON.parse(readFileSync(expectedPath, "utf-8"));
+  copyFileSync(join(FIXTURE, "memory.db"), db);
+  const expected = JSON.parse(readFileSync(join(FIXTURE, "export.json"), "utf-8"));
   return { db, expected };
 }
 
-const havePython = pythonAvailable();
-
-test.skipIf(!havePython)("Python-created memory.db round-trips through the Bun store", async () => {
+test("Python-created memory.db round-trips through the Bun store", async () => {
   const { db, expected } = makeFixture("python-created");
   const store = new MemoryStore(db, null);
   try {
@@ -46,7 +34,7 @@ test.skipIf(!havePython)("Python-created memory.db round-trips through the Bun s
   }
 });
 
-test.skipIf(!havePython)("Python-created memories are read losslessly, including the float32 blob", () => {
+test("Python-created memories are read losslessly, including the float32 blob", () => {
   const { db } = makeFixture("vector");
   const store = new MemoryStore(db, null);
   try {
@@ -65,7 +53,7 @@ test.skipIf(!havePython)("Python-created memories are read losslessly, including
   }
 });
 
-test.skipIf(!havePython)("FTS recall matches the Python export order", async () => {
+test("FTS recall matches the Python export order", async () => {
   const { db } = makeFixture("fts");
   const store = new MemoryStore(db, null);
   try {
@@ -80,7 +68,7 @@ test.skipIf(!havePython)("FTS recall matches the Python export order", async () 
   }
 });
 
-test.skipIf(!havePython)("startup memories match the Python export", () => {
+test("startup memories match the Python export", () => {
   const { db } = makeFixture("startup");
   const store = new MemoryStore(db, null);
   try {
@@ -94,27 +82,20 @@ test.skipIf(!havePython)("startup memories match the Python export", () => {
   }
 });
 
-test("Bun-written memory is readable back by Python (new db)", async () => {
-  const tmp = mkdtempSync(join(tmpdir(), "vulcanus-memory-write-"));
+test("a memory.db Bun creates has exactly the schema the Python port created", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "vulcanus-memory-schema-"));
   const db = join(tmp, "memory.db");
   const store = new MemoryStore(db, null);
-  const remembered = await store.remember("Bun-written fact", { kind: "fact", scope: "user", entities: ["Bun"], importance: 0.7 });
+  await store.remember("Bun-written fact", { kind: "fact", scope: "user", entities: ["Bun"], importance: 0.7 });
   store.close();
-
-  const expected = mkdtempSync(join(tmpdir(), "vulcanus-memory-read-"));
-  const script = join(tmp, "read_back.py");
-  const fs = await import("node:fs");
-  fs.writeFileSync(
-    script,
-    `
-from memory_mcp import MemoryStore
-store = MemoryStore(${JSON.stringify(db)}, None)
-found = [m for m in store.export(include_history=False)["memories"]]
-print(found[0]["text"], "|", found[0]["kind"], "|", found[0]["entities"], "|", found[0]["importance"])
-store.close()
-`,
-    "utf-8",
-  );
-  const out = execFileSync(pythonBin, [script], { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] }).trim();
-  expect(out).toBe("Bun-written fact | fact | ['Bun'] | 0.7");
+  const schema = (file: string) => {
+    const handle = new Database(file);
+    try {
+      return handle.query("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all();
+    } finally {
+      handle.close();
+    }
+  };
+  // the recorded database is in WAL mode, which SQLite cannot open read-only: read a copy
+  expect(schema(db)).toEqual(schema(makeFixture("schema").db));
 });

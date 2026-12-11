@@ -12,6 +12,11 @@ import Foundation
 /// The bridge never names a command: it sends a capability id, and the supervisor looks up the
 /// launch that discovery registered for that id.
 public final class HostSupervisor: HostSupervising {
+    /// Set for every host process (and, through the router, its downstream servers). ONNX Runtime, loaded by the
+    /// model tools, the gateway's embeddings and image processing, otherwise writes a device ID and an event
+    /// database into the user's home; it reads this only when the process starts. Same as the Tauri `HOST_ENV`.
+    public static let hostEnvironment = ["ORT_DISABLE_TELEMETRY": "1"]
+
     /// Hidden subcommand of the app binary used as the stdio command given to harnesses.
     public static let subcommand = "__bridge"
 
@@ -159,6 +164,7 @@ public final class HostSupervisor: HostSupervising {
         // (HOME, credentials, uv config and installed extras), plus their login PATH.
         var command = Command(launch.command, launch.args + arguments, currentDirectory: launch.cwd)
         command.environment["PATH"] = Self.blockingPath(environment)
+        for (key, value) in Self.hostEnvironment { command.environment[key] = value }
         for (key, value) in launch.env { command.environment[key] = value }
         if launch.warm && warmSeconds() > 0 {
             do {
@@ -240,6 +246,7 @@ public final class HostSupervisor: HostSupervising {
         guard let launch = launches.withLock({ $0[id] }) else { throw VulcanusError("No host launch registered for \(id)") }
         var command = Command(launch.command, launch.args + extra, currentDirectory: launch.cwd)
         command.environment["PATH"] = await environment.path()
+        for (key, value) in Self.hostEnvironment { command.environment[key] = value }
         for (key, value) in launch.env { command.environment[key] = value }
         do {
             return try await capture(command, timeout: timeout).stdout

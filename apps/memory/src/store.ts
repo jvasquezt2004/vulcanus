@@ -1,4 +1,4 @@
-/** The memory engine — a port of apps/memory-mcp/src/memory_mcp/store.py.
+/** The memory engine — ported from the retired Python memory-mcp (store.py); its databases open unchanged.
  *
  * No MCP in here: it takes plain values and returns plain objects, so it can be tested and reused.
  * Same schema, same meta keys, same write semantics, same float32 BLOB layout as Python:

@@ -345,13 +345,28 @@ fn codex_result(id: &str, item: &Value) -> Value {
     json!({"type":"tool-result","id":id,"output":output,"isError":error})
 }
 
+/// How `opencode run` reports a form it cancelled (it cannot show one): the run carries on, but it
+/// still exits 1 at the end.
+const CANCELLED_FORM: &str = "Cancelled a request for input this run cannot answer";
+
 #[derive(Default)]
 pub(super) struct OpenCodeMapper {
     tracker: Tracker,
     session_sent: bool,
     parts: usize,
+    /// Whether the agent wrote any reply text.
+    answered: bool,
+    /// Errors other than cancelled forms.
+    failures: usize,
+    /// Forms OpenCode cancelled (reported as warnings).
+    cancelled_forms: usize,
 }
 impl OpenCodeMapper {
+    /// True when the only thing wrong with a non-zero exit is a cancelled form, after a reply.
+    pub fn exit_failure_is_only_cancelled_forms(&self) -> bool {
+        self.answered && self.failures == 0 && self.cancelled_forms > 0
+    }
+
     pub fn map(&mut self, event: &Value) -> Vec<Value> {
         let mut out = vec![];
         let session = text(event, "sessionID");
@@ -365,7 +380,10 @@ impl OpenCodeMapper {
             "text" | "reasoning" => {
                 let id = optional(part,"id").unwrap_or_else(||{let id=format!("{kind}:{}",self.parts);self.parts+=1;id});
                 let delta = self.tracker.growth(&id,text(part,"text"));
-                if !delta.is_empty() {out.push(json!({"type":if kind=="text" {"text-delta"} else {"reasoning-delta"},"id":id,"delta":delta}));}
+                if !delta.is_empty() {
+                    if kind == "text" { self.answered = true; }
+                    out.push(json!({"type":if kind=="text" {"text-delta"} else {"reasoning-delta"},"id":id,"delta":delta}));
+                }
             }
             "tool_use" => {
                 let id = optional(part,"id").or_else(||optional(part,"partID")).unwrap_or_else(||{let id=format!("tool:{}",self.parts);self.parts+=1;id});
@@ -381,7 +399,18 @@ impl OpenCodeMapper {
                     out.extend(self.tracker.result(json!({"type":"tool-result","id":id,"output":output,"isError":state["status"]=="error"})));
                 }
             }
-            "error" => out.push(json!({"type":"error","message":optional(&event["error"]["data"],"message").or_else(||optional(&event["error"],"message")).or_else(||optional(&event["error"],"name")).unwrap_or_else(||"OpenCode reported an error".into())})),
+            "error" => {
+                let message = optional(&event["error"]["data"],"message").or_else(||optional(&event["error"],"message")).or_else(||optional(&event["error"],"name")).or_else(||optional(event,"message")).unwrap_or_else(||"OpenCode reported an error".into());
+                if let Some(rest) = message.strip_prefix(CANCELLED_FORM) {
+                    self.cancelled_forms += 1;
+                    let what = rest.trim_start_matches([':', ' ']);
+                    let what = if what.is_empty() { String::new() } else { format!(" ({what})") };
+                    out.push(json!({"type":"warning","message":format!("OpenCode skipped a request for input it cannot ask during a run{what}; the turn went on without it.")}));
+                } else {
+                    self.failures += 1;
+                    out.push(json!({"type":"error","message":message}));
+                }
+            }
             _ => (),
         };
         out
@@ -527,6 +556,24 @@ mod tests {
                 ]
             );
         }
+    }
+    #[test]
+    fn opencode_cancelled_forms_are_warnings_not_failures() {
+        let mut m = OpenCodeMapper::default();
+        m.map(&json!({"type":"text","sessionID":"s","part":{"id":"p","text":"Done."}}));
+        assert_eq!(
+            m.map(&json!({"type":"error","message":"Cancelled a request for input this run cannot answer: Web Search"})),
+            vec![json!({"type":"warning","message":"OpenCode skipped a request for input it cannot ask during a run (Web Search); the turn went on without it."})]
+        );
+        assert!(m.exit_failure_is_only_cancelled_forms());
+        assert_eq!(
+            m.map(&json!({"type":"error","error":{"name":"ProviderError"}})),
+            vec![json!({"type":"error","message":"ProviderError"})]
+        );
+        assert!(!m.exit_failure_is_only_cancelled_forms());
+        let mut silent = OpenCodeMapper::default();
+        silent.map(&json!({"type":"error","message":"Cancelled a request for input this run cannot answer: Login"}));
+        assert!(!silent.exit_failure_is_only_cancelled_forms());
     }
     #[test]
     fn opencode_growth_and_tool_results_deduplicate() {

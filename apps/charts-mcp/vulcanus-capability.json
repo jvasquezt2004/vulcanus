@@ -1,8 +1,0 @@
-{
-  "id": "charts",
-  "kind": "cli",
-  "name": "Chart generation",
-  "description": "Generate interactive charts from CSV files, or run custom Python scripts with Plotly, pandas, scipy and statsmodels.",
-  "command": "charts",
-  "overrideEnv": "VULCANUS_CHARTS_PROJECT"
-}

@@ -1,0 +1,237 @@
+{
+  "version": 1,
+  "exported_at": "2026-12-11T01:08:26Z",
+  "memories": [
+    {
+      "id": 1,
+      "text": "Always save one fact per call",
+      "kind": "core",
+      "scope": "user",
+      "importance": 1.0,
+      "confidence": 1.0,
+      "pinned": true,
+      "status": "active",
+      "superseded_by": null,
+      "source": null,
+      "access_count": 0,
+      "entities": [
+        "Ana"
+      ],
+      "valid_from": "2026-02-02T02:40:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-02-02T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 2,
+      "text": "Ana lives in Berlin",
+      "kind": "fact",
+      "scope": "user",
+      "importance": 0.8,
+      "confidence": 0.9,
+      "pinned": false,
+      "status": "active",
+      "superseded_by": null,
+      "source": "user said so",
+      "access_count": 0,
+      "entities": [
+        "Ana",
+        "Berlin-Friedrichshain"
+      ],
+      "valid_from": "2026-02-02T02:40:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-02-02T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 3,
+      "text": "Ana lives in Munich",
+      "kind": "fact",
+      "scope": "user",
+      "importance": 0.5,
+      "confidence": 1.0,
+      "pinned": false,
+      "status": "superseded",
+      "superseded_by": 4,
+      "source": null,
+      "access_count": 0,
+      "entities": [
+        "Ana"
+      ],
+      "valid_from": "2026-02-02T02:40:00Z",
+      "valid_to": "2026-02-02T02:40:00Z",
+      "recorded_at": "2026-02-02T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 4,
+      "text": "Ana lives in Hamburg",
+      "kind": "fact",
+      "scope": "user",
+      "importance": 0.5,
+      "confidence": 1.0,
+      "pinned": false,
+      "status": "active",
+      "superseded_by": null,
+      "source": null,
+      "access_count": 0,
+      "entities": [
+        "Ana"
+      ],
+      "valid_from": "2026-02-02T02:40:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-02-02T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 5,
+      "text": "Shipped v2",
+      "kind": "episode",
+      "scope": "project:blog:abc",
+      "importance": 0.5,
+      "confidence": 1.0,
+      "pinned": false,
+      "status": "active",
+      "superseded_by": null,
+      "source": null,
+      "access_count": 0,
+      "entities": [],
+      "valid_from": "2026-01-15T00:00:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-02-02T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 6,
+      "text": "stale fact",
+      "kind": "fact",
+      "scope": "user",
+      "importance": 0.03,
+      "confidence": 1.0,
+      "pinned": false,
+      "status": "archived",
+      "superseded_by": null,
+      "source": null,
+      "access_count": 0,
+      "entities": [],
+      "valid_from": "2026-05-03T02:40:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-05-03T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 7,
+      "text": "trigger sweep",
+      "kind": "fact",
+      "scope": "user",
+      "importance": 0.9,
+      "confidence": 1.0,
+      "pinned": false,
+      "status": "active",
+      "superseded_by": null,
+      "source": null,
+      "access_count": 0,
+      "entities": [],
+      "valid_from": "2026-05-03T02:40:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-05-03T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 8,
+      "text": "Ana likes coffee",
+      "kind": "preference",
+      "scope": "user",
+      "importance": 0.5,
+      "confidence": 1.0,
+      "pinned": false,
+      "status": "archived",
+      "superseded_by": null,
+      "source": null,
+      "access_count": 0,
+      "entities": [
+        "Ana"
+      ],
+      "valid_from": "2026-05-03T02:40:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-05-03T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 9,
+      "text": "Ana likes tea",
+      "kind": "preference",
+      "scope": "user",
+      "importance": 0.5,
+      "confidence": 1.0,
+      "pinned": false,
+      "status": "archived",
+      "superseded_by": null,
+      "source": null,
+      "access_count": 0,
+      "entities": [
+        "Ana"
+      ],
+      "valid_from": "2026-05-03T02:40:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-05-03T02:40:00Z",
+      "last_accessed": null
+    },
+    {
+      "id": 10,
+      "text": "Ana likes coffee and tea",
+      "kind": "summary",
+      "scope": "user",
+      "importance": 0.5,
+      "confidence": 1.0,
+      "pinned": false,
+      "status": "active",
+      "superseded_by": null,
+      "source": null,
+      "access_count": 0,
+      "entities": [
+        "Ana"
+      ],
+      "valid_from": "2026-05-03T02:40:00Z",
+      "valid_to": null,
+      "recorded_at": "2026-05-03T02:40:00Z",
+      "last_accessed": null
+    }
+  ],
+  "entities": [
+    {
+      "name": "Ana",
+      "aliases": [
+        "Ana G."
+      ],
+      "memories": [
+        1,
+        2,
+        3,
+        4,
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "name": "Berlin-Friedrichshain",
+      "aliases": [
+        "Berlin"
+      ],
+      "memories": [
+        2
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "summary": 10,
+      "source": 8
+    },
+    {
+      "summary": 10,
+      "source": 9
+    }
+  ]
+}

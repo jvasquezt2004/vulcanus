@@ -440,11 +440,17 @@ impl HarnessManager {
             paths.sort();
             paths.dedup();
             let cli_notice = mcp::cli_notice(&servers);
-            let cli_hash = format!("{:x}", Sha256::digest(cli_notice.as_bytes()));
+            // The bridge socket is per app process (`bridge-<pid>.sock`): a relaunch changes every
+            // argv without changing what the agent can do, so fingerprints leave it out. The exact
+            // notice is hashed separately to tell when a resumed session holds stale prefixes.
+            let socket = self.bridge().map(|(_, socket, _)| socket.to_string_lossy().into_owned());
+            let stable = |text: &str| without_socket(text, socket.as_deref());
+            let cli_hash = format!("{:x}", Sha256::digest(stable(&cli_notice).as_bytes()));
+            let cli_exact_hash = format!("{:x}", Sha256::digest(cli_notice.as_bytes()));
             let skills = self.skills.snapshot(&self.sandbox.skills_dir()?, &self.settings.load()?)?;
             let fingerprint = if crate::sandbox::ENFORCED {
-                format!("{}:{}", crate::sandbox::FINGERPRINT, routing.fingerprint())
-            } else { routing.fingerprint() };
+                format!("{}:{}", crate::sandbox::FINGERPRINT, stable(&routing.fingerprint()))
+            } else { stable(&routing.fingerprint()) };
             let harness=text(&req,"harness").to_owned();
             if !text(&session,"sessionId").is_empty() && cli_fingerprint(text(&session,"mcpFingerprint")) != Some(cli_hash.as_str()) {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
@@ -455,13 +461,15 @@ impl HarnessManager {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
                 sink.event(json!({"type":"warning","message":"Available skills changed; starting a new harness session. Previous messages remain visible in this chat."}));
             }
-            let fingerprint = format!("{fingerprint}:cli-v1:{cli_hash}:skills-v1:{}", skills.fingerprint);
+            let resumed_with_stale_prefixes = !text(&session,"sessionId").is_empty() && !cli_notice.is_empty()
+                && cli_exact_fingerprint(text(&session,"mcpFingerprint")) != Some(cli_exact_hash.as_str());
+            let fingerprint = format!("{fingerprint}:cli-exact-v1:{cli_exact_hash}:cli-v1:{cli_hash}:skills-v1:{}", skills.fingerprint);
             if crate::sandbox::ENFORCED && !text(&session,"sessionId").is_empty()
                 && !text(&session,"mcpFingerprint").starts_with(&format!("{}:", crate::sandbox::FINGERPRINT)) {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
                 sink.event(json!({"type":"warning","message":"Starting a private sandbox session; the previous host session is not imported."}));
             }
-            if harness=="codex" && !text(&session,"sessionId").is_empty() && text(&session,"mcpFingerprint")!=fingerprint {
+            if harness=="codex" && !text(&session,"sessionId").is_empty() && without_exact_cli(text(&session,"mcpFingerprint"))!=without_exact_cli(&fingerprint) {
                 session=json!({});self.store.update_session(&chat_id,&json!({"sessionId":null}))?;
                 sink.event(json!({"type":"warning","message":"MCP capabilities or skills changed; starting a new Codex session."}));
             }
@@ -503,6 +511,10 @@ impl HarnessManager {
                     }
                 }
                 req["prompt"]=json!(prompt);
+            } else if resumed_with_stale_prefixes {
+                // Same capabilities, new invocation prefixes (the app restarted): the resumed agent
+                // must stop using the ones from its first prompt.
+                req["prompt"] = json!(format!("{}{}", text(&req,"prompt"), mcp::cli_update_notice(&servers)));
             }
             if cancel.is_cancelled() {return Ok(());}
             #[cfg(not(target_os = "linux"))]
@@ -741,14 +753,20 @@ impl HarnessManager {
         }
         let mut mapper = OpenCodeMapper::default();
         let command = self.confine_with_skills(command, "opencode", Some(text(req, "cwd")), paths, skills).await?;
-        process::stream(
+        let result = process::stream(
             command,
             text(req, "prompt").into(),
             cancel,
             |v| mapper.map(v),
             &|e| sink.event(e),
         )
-        .await
+        .await;
+        match result {
+            // `opencode run` exits 1 after cancelling a form it cannot show, even when the turn
+            // completed; the skipped form was already reported as a warning.
+            Err(_) if mapper.exit_failure_is_only_cancelled_forms() => Ok(()),
+            other => other,
+        }
     }
     async fn connect_codex(&self, cancel: &CancellationToken, cwd: Option<&str>, paths: &[PathBuf], skills: Option<&Arc<Snapshot>>) -> Result<Arc<Rpc>, String> {
         let workspace = cwd.map(std::fs::canonicalize).transpose().map_err(|e| e.to_string())?;
@@ -918,6 +936,30 @@ fn skill_fingerprint(fingerprint: &str) -> Option<&str> {
     fingerprint.rsplit_once(":skills-v1:").map(|(_, skills)| skills)
 }
 
+/// `text` with the per-process bridge socket path replaced by a fixed placeholder.
+fn without_socket(text: &str, socket: Option<&str>) -> String {
+    match socket {
+        Some(socket) if !socket.is_empty() => text.replace(socket, "<bridge-socket>"),
+        _ => text.to_owned(),
+    }
+}
+
+/// The exact-notice hash in a stored fingerprint (None for fingerprints written before it existed).
+fn cli_exact_fingerprint(fingerprint: &str) -> Option<&str> {
+    fingerprint.rsplit_once(":cli-exact-v1:")?.1.split_once(":cli-v1:").map(|(exact, _)| exact)
+}
+
+/// A fingerprint without its exact-notice part (which only says whether to re-send the prefixes).
+fn without_exact_cli(fingerprint: &str) -> String {
+    match fingerprint.rsplit_once(":cli-exact-v1:") {
+        Some((head, rest)) => match rest.split_once(":cli-v1:") {
+            Some((_, tail)) => format!("{head}:cli-v1:{tail}"),
+            None => fingerprint.to_owned(),
+        },
+        None => fingerprint.to_owned(),
+    }
+}
+
 fn cli_fingerprint(fingerprint: &str) -> Option<&str> {
     fingerprint.rsplit_once(":cli-v1:")?.1.split_once(":skills-v1:").map(|(cli, _)| cli)
 }
@@ -1070,6 +1112,21 @@ impl EventSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fingerprints_ignore_the_bridge_socket_and_keep_the_exact_notice_apart() {
+        let notice = |socket: &str| format!(r#"[{{"argv":["/Vulcanus","__bridge","{socket}","ffmpef"]}}]"#);
+        let (a, b) = ("/data/bridge/bridge-111.sock", "/data/bridge/bridge-222.sock");
+        assert_ne!(notice(a), notice(b));
+        assert_eq!(without_socket(&notice(a), Some(a)), without_socket(&notice(b), Some(b)));
+        assert_eq!(without_socket("unchanged", None), "unchanged");
+        let stored = "sb:plan:cli-exact-v1:raw:cli-v1:abc:skills-v1:def";
+        assert_eq!(cli_exact_fingerprint(stored), Some("raw"));
+        assert_eq!(cli_fingerprint(stored), Some("abc"));
+        assert_eq!(skill_fingerprint(stored), Some("def"));
+        assert_eq!(cli_exact_fingerprint("a:b:cli-v1:abc:skills-v1:def"), None);
+        assert_eq!(without_exact_cli(stored), "sb:plan:cli-v1:abc:skills-v1:def");
+        assert_eq!(without_exact_cli("old"), "old");
+    }
     #[test]
     fn harness_version_formats_match_existing_clis() {
         assert_eq!(version("codex-cli 0.150.0\n"), Some("0.150.0".into()));

@@ -13,7 +13,20 @@ DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
 mkdir -p "$DEST"
 
 rsync -a --delete --exclude '.DS_Store' "$REPO/skills/" "$DEST/skills/"
-rsync -a --delete --include '*.json' --exclude '*' "$REPO/apps/vulcanus-ui/src-tauri/mcp-capabilities/" "$DEST/mcp-capabilities/"
+# Collected from apps/ on every build, as the Tauri build.rs does (the generic manifest wins over vulcanus-mcp.json).
+# Not copied from the Tauri build's mcp-capabilities/: that folder is only refreshed by a cargo build, so a removed
+# project's manifest stayed there and kept reappearing in the app.
+rm -rf "$DEST/mcp-capabilities"
+mkdir -p "$DEST/mcp-capabilities"
+for project in "$REPO"/apps/*/; do
+	name="$(basename "$project")"
+	for manifest in vulcanus-capability.json vulcanus-mcp.json; do
+		if [ -f "$project$manifest" ]; then
+			cp -f "$project$manifest" "$DEST/mcp-capabilities/$name.json"
+			break
+		fi
+	done
+done
 
 RUNTIME="$SRCROOT/build/sandbox-runtime"
 mkdir -p "$RUNTIME"

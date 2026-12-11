@@ -20,6 +20,13 @@ public protocol HarnessSandbox: Sendable {
     func prepare(path: String) async throws -> SandboxStatus
     /// Wraps `command` so it runs confined to `workspace`, with `readOnly` paths and `skills` readable.
     func wrap(_ command: Command, harness: String, workspace: String?, readOnly: [String], skills: URL?) async throws -> Command
+    /// Clears old files from the harness profiles' private temporary folders. Only called while no
+    /// run is active.
+    func pruneTemporaryFiles()
+}
+
+extension HarnessSandbox {
+    public func pruneTemporaryFiles() {}
 }
 
 /// No confinement: commands run as given. Used where Seatbelt is unavailable, and in tests.

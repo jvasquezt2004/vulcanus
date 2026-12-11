@@ -1,8 +1,0 @@
-{
-  "id": "math",
-  "kind": "cli",
-  "name": "Math and statistics",
-  "description": "Exact numerical answers from CSV/JSON files: linear systems, matrix analysis, statistical tests, OLS regression, frequency spectra and linear/integer programming (numpy, scipy/HiGHS).",
-  "command": "vulcanus-math",
-  "overrideEnv": "VULCANUS_MATH_PROJECT"
-}

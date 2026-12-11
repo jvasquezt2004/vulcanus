@@ -1,4 +1,4 @@
-"""Tools written in this project (the model tools), served to the gateway as one more source next to the downstream servers.
+"""Tools written in this project, served through the toolkit's search_tools/call_tool front.
 
 A tool is a class: the two pydantic models in its bases give the schemas the agent sees and the validation of what it sends,
 `setup` loads what it needs (once, on the first call) and `run` does the work. `teardown` is called after the idle TTL.
@@ -160,7 +160,7 @@ class Tool[Args: BaseModel, Result: BaseModel](ABC):
 
 
 class LocalSource:
-    """Has the shape of a `Downstream`, so the catalog and the gateway treat it as one more server."""
+    """A `ToolSource` for the catalog and the gateway: this project's tools under the server's name."""
 
     def __init__(self, name: str, tools: list[Tool[Any, Any]], instructions: str | None = None):
         self.name = name
