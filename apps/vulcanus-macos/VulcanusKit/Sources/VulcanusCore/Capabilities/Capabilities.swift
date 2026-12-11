@@ -324,7 +324,7 @@ public struct PreparedRouting: Sendable {
 public let toolFirstNotice =
     "\n\n[Tool note from the app, not the user] Before writing code or a script for this request, use a listed CLI capability when it fits; otherwise call the `search_tools` tool with what the user asked for: it finds ready-made local tools (audio, video, image and text models, among others), which you run with `call_tool`. Write your own code only when search_tools finds nothing that fits, or a CLI skill directs you to its script runner. If `search_tools` is not among your tools, or calling it fails, the app's tools did not start: tell the user that and stop, instead of building substitutes (installing models or packages, compiling programs, writing your own transcriber)."
 
-/// Memory stays direct; every other enabled MCP server is served through one `mcp-gateway --mode proxy`.
+/// Memory stays direct; every other enabled MCP server is served through one router (`vulcanus-gateway`).
 public struct RoutingPlan: Sendable, Hashable, Codable {
     var selection: MCPSelection
     var downstream: [Launch]
@@ -337,7 +337,7 @@ public struct RoutingPlan: Sendable, Hashable, Codable {
     public var hasRouter: Bool { router != nil }
 
     static let missingGateway =
-        "MCP routing requires mcp-gateway. Install the mcp-toolkit package on your login PATH, or install uv to run packages/mcp-toolkit from a checkout."
+        "MCP routing requires vulcanus-gateway. Install bun (https://bun.sh) or vulcanus-gateway on your login PATH; packaged builds include both."
 
     init(servers: [CapabilityServer], cwd: String, router: Launch?) throws {
         var selection = MCPSelection()
@@ -642,34 +642,7 @@ public struct Capabilities: Sendable {
                 }
             }
         }
-        if let router {
-            return try bridged(RoutingPlan(servers: servers, cwd: cwd, router: router), bridge: bridge)
-        }
-
-        // (3) Python fallback: a checkout of packages/mcp-toolkit, then a PATH-wide mcp-gateway.
-        var fallback: RoutingPlan?
-        for apps in appsRoots {
-            let project = apps.deletingLastPathComponent().appending(path: "packages/mcp-toolkit")
-            guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
-            guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
-            if enforced && !hostMode && !FileManager.default.isExecutableFile(atPath: project.appending(path: ".venv/bin/mcp-gateway").path) {
-                throw VulcanusError("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project \(project.path)")
-            }
-            var args = ["run"]
-            if enforced && !hostMode { args.append("--no-sync") }
-            args += ["--project", project.path, "mcp-gateway"]
-            fallback = try RoutingPlan(servers: servers, cwd: cwd, router: Launch(name: "vulcanus-router", command: uv.path, args: args))
-            break
-        }
-        let plan: RoutingPlan
-        if let found = fallback {
-            plan = found
-        } else {
-            let command = hostMode ? await environment.whichHost("mcp-gateway") : await environment.which("mcp-gateway")
-            plan = try RoutingPlan(
-                servers: servers, cwd: cwd, router: command.map { Launch(name: "vulcanus-router", command: $0.path, args: []) })
-        }
-        return try bridged(plan, bridge: bridge)
+        return try bridged(RoutingPlan(servers: servers, cwd: cwd, router: router), bridge: bridge)
     }
 
     /// Host mode: the real command stays registered with the supervisor; the harness sees only the bridge.

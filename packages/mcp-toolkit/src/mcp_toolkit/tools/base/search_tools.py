@@ -30,7 +30,7 @@ class SearchTools(GlobalTool[SearchArgs]):
         if self.always_available:
             tool.description += ("\nAlways available, NOT hidden and not found by this search: call these directly, not through " + CALL + ": "
                                  + ", ".join(self.always_available) + ".")
-        tool.description += "\n" + self.gateway.catalog.index_text(self.gateway.downstreams)
+        tool.description += "\n" + self.gateway.catalog.index_text(self.gateway.sources)
         return tool
 
     async def run(self, st: SessionState, args: SearchArgs) -> types.CallToolResult:

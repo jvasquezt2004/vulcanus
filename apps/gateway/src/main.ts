@@ -1,7 +1,6 @@
 /** Entry point: load the config, connect or load static catalogs, then serve the gateway to agents.
  *
- * Mirrors `mcp-gateway --config <file>` from packages/mcp-toolkit. No CLI sub-commands: the gateway is a
- * server, not a tool.
+ * No CLI sub-commands: the gateway is a server, not a tool. See README.md.
  */
 import { Gateway } from "./gateway.ts";
 import { Downstream } from "./downstream.ts";
@@ -22,7 +21,7 @@ export interface CliArgs {
 const DEFAULT_MAX_LOADED = 30;
 const DEFAULT_TOP_K = 5;
 
-const USAGE = `vulcanus-gateway — searchable MCP gateway (Bun/TypeScript port of mcp-gateway)
+const USAGE = `vulcanus-gateway — searchable MCP gateway
 
 Usage:
   vulcanus-gateway [--config <file>] [options]

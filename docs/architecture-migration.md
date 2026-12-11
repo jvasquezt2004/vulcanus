@@ -9,8 +9,11 @@ Status: Phases 0–5 done in this checkout: Python diet, Bun gateway, Bun memory
 > the KDE distplot curve, pie `pull`, notched boxes with means, and 3D scatter/bubble charts (a raw Vega spec), with the
 > statistics pinned to numpy/statsmodels/scipy values; memory keeps a `memory.db` the Python port wrote
 > (`apps/memory/test/fixtures/python/`) and must open it and print the same startup context, and its agent eval moved
-> to `apps/memory/evals/memory-eval.ts`. Only the Python toolkit and its fallback gateway remain. The sections below
-> describe the plan as it was written.
+> to `apps/memory/evals/memory-eval.ts`. The Python fallback gateway (`mcp-gateway`, and `run_server`'s `--config`
+> fronting of other servers) was removed too: release builds bundle `bun` and `vulcanus-gateway`, and every built-in
+> capability needs `bun` anyway. What remains of Python is the toolkit for writing Python tools and servers, which
+> `vulcanus-gateway` fronts through their `mcp-toolkit://catalog`. The sections below describe the plan as it was
+> written.
 
 Goal: keep Vulcanus fast, small on disk, low-RAM, and truly modular as new capabilities (charts, algorithms, math, optimization, classical machine learning, and beyond) are added—using **TypeScript on Bun** for MCP infrastructure, charts, and stateless CLIs, while keeping **Python (`uv`)** as opt-in capabilities for local ONNX/LiteRT/MLX models (`apps/mcp`, `apps/media-mcp`) and scientific/tabular ML (`math`, `ml`).
 

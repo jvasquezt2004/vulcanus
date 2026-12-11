@@ -2,7 +2,7 @@
  *
  * First launch connects a server, reads its catalog and stores the snapshot. A later launch with the
  * same command reads the snapshot instead of spawning a process. The cache is a best-effort freshness
- * win, not a correctness guarantee: the Python gateway and the live-connect path remain the fallback.
+ * win, not a correctness guarantee: the live-connect path remains the fallback.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, stat } from "node:fs/promises";

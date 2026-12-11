@@ -16,7 +16,8 @@ const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const gatewayEntry = join(repoRoot, "apps/gateway/src/main.ts");
 const ordinaryFixture = join(repoRoot, "apps/gateway/test/fixtures/ordinary-server.ts");
 const toolkitFixture = join(repoRoot, "apps/gateway/test/fixtures/toolkit-server.ts");
-const pythonGatewayEntry = join(repoRoot, "packages/mcp-toolkit");
+const pythonToolkit = join(repoRoot, "packages/mcp-toolkit");
+const pythonToolkitServer = join(repoRoot, "apps/gateway/test/fixtures/python_toolkit_server.py");
 
 let dir: string;
 let gatewayClients: Client[] = [];
@@ -260,39 +261,30 @@ describe("proxy mode", () => {
   });
 });
 
-describe("nested gateway: TS in front of the Python mcp-gateway", () => {
-  test("finds and routes through the inner Python gateway", async () => {
-    const innerConfig = join(dir, "inner-config.json");
+describe("a real Python toolkit server behind the gateway", () => {
+  test("indexes it through its catalog and calls through its call_tool", async () => {
+    const config = join(dir, "python-config.json");
     await writeFile(
-      innerConfig,
+      config,
       JSON.stringify({
         mcpServers: {
-          "fixture-inner": { command: process.execPath, args: ["run", ordinaryFixture] },
-        },
-      }),
-    );
-    const outerConfig = join(dir, "outer-config.json");
-    await writeFile(
-      outerConfig,
-      JSON.stringify({
-        mcpServers: {
-          "py-gateway": {
+          "py-kit": {
             command: "uv",
-            args: ["run", "--project", pythonGatewayEntry, "mcp-gateway", "--config", innerConfig, "--mode", "proxy", "--no-embeddings"],
+            args: ["run", "--project", pythonToolkit, "python", pythonToolkitServer, "--mode", "proxy", "--no-embeddings"],
           },
         },
       }),
     );
 
-    const client = await connectGateway(outerConfig);
+    const client = await connectGateway(config);
     const tools = await client.listTools();
     expect(tools.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["search_tools", "call_tool"]));
 
     const search = await client.callTool({ name: "search_tools", arguments: { query: "greet someone" } });
     const firstLine = (await firstText(search)).split("\n").find((l) => l.startsWith("- "));
     const toolName = firstLine!.split(":")[0]!.slice(2).trim();
-    // Outer namespace + inner-server namespace + inner tool — the double namespacing, byte-for-byte.
-    expect(toolName).toBe("py-gateway__fixture-inner__greet");
+    // The gateway's namespace + the toolkit server's own namespace + the tool: the double namespacing, byte for byte.
+    expect(toolName).toBe("py-kit__py-kit__greet");
 
     const result = await client.callTool({
       name: "call_tool",

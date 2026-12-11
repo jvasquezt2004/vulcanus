@@ -1,37 +1,32 @@
 [project]
 name = "mcp-toolkit"
 version = "0.1.0"
-description = "Reusable tools and searchable gateway for MCP servers"
+description = "Reusable tools for MCP servers and CLIs, behind search_tools/call_tool"
 requires-python = ">=3.13"
 dependencies = [
     "pydantic>=2.14.2",
 ]
 
 [project.optional-dependencies]
-# Everything needed to serve tools over MCP: the SDK, and httpx2 for servers behind the gateway.
+# Everything needed to serve tools over MCP: the SDK.
 mcp = [
     "mcp>=2.3.0",
-    "httpx2",
 ]
-# Only needed when running the Python `mcp-gateway` standalone: the embedding model behind the search.
+# Search by meaning in a server's own search_tools: the embedding model (without it, keyword search only).
 gateway = [
     "fastembed>=0.9.1",
     "numpy>=2.5.4",
 ]
-
-[project.scripts]
-mcp-gateway = "mcp_toolkit.main:main"
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-# Development installs the full package (base + all extras) so the tests exercise the gateway and the CLI.
+# Development installs the full package (base + all extras) so the tests exercise the server and the CLI.
 dev = [
     "pytest>=9.2.0",
     "mcp>=2.3.0",
-    "httpx2",
     "fastembed>=0.9.1",
     "numpy>=2.5.4",
 ]

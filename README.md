@@ -57,14 +57,10 @@ their JavaScript SDK; every model, its size and its limits is listed in [apps/mo
   ```
 
   The other server's tools show up in `search_tools` as `notes__<tool>` and run through `call_tool`. List the
-  Vulcanus model server in the same file to search both (see [Install the MCP only](#install-the-mcp-only)).
-  The Python toolkit's `mcp-gateway` takes the same config:
+  Vulcanus model server in the same file to search both (see [Install the MCP only](#install-the-mcp-only)); the
+  [gateway's README](apps/gateway/README.md) has every option.
 
-  ```bash
-  uv run --project "$PWD/packages/mcp-toolkit" --extra mcp --extra gateway mcp-gateway --config /path/to/servers.json
-  ```
-
-  The gateway also discovers hidden tools from downstream servers built with the toolkit. Keep the memory MCP
+  The gateway also discovers hidden tools from downstream servers built with the Python toolkit. Keep the memory MCP
   connected separately if its tools and protocol should remain directly available.
 - **Everything local.** The models run on your machine and are downloaded once from Hugging Face. Your recordings,
   photos and documents don't go to a service to be processed.
@@ -114,7 +110,7 @@ creates them, marked NEW. Click to select, double-click to open, drag onto a fol
  └───────────┬───────────────────────────────────────────▲──────────────┘
              │ spawns, per message                       │ files appear,
              ▼                                           │ play / read / open
-   claude  ·  codex  ·  opencode  ── stdio bridge ──► host supervisor ──► mcp-gateway ──► enabled MCPs
+   claude  ·  codex  ·  opencode  ── stdio bridge ──► host supervisor ──► vulcanus-gateway ──► enabled MCPs
    (sandboxed harnesses)                                                 └► Memory MCP (direct)
 ```
 
@@ -122,9 +118,9 @@ The sandboxed harness reaches capabilities through a small stdio bridge over a p
 MCP servers and CLI capabilities run **on the host** with your environment; agent-written scripts stay sandboxed.
 That is how a model MCP can use its own dependencies and extras (see [Host capabilities](#host-capabilities-mcp-servers-and-clis)).
 
-Enabled, available non-memory capabilities are routed through one internal `mcp-gateway --mode proxy`.
+Enabled, available non-memory capabilities are routed through one internal gateway, [`vulcanus-gateway`](apps/gateway/README.md).
 The model calls `search_tools` with the request, receives matching tool schemas, then executes through `call_tool`.
-Downstream processes still start for catalog discovery: this is not automatic prompt-based preselection or lazy server startup.
+A server with a static or cached catalog starts only when a call reaches it; others start for catalog discovery. This is model-driven search, not automatic prompt-based preselection.
 To keep agents from scripting what a tool already does, a new session's first prompt also carries a short note from the app
 (not shown in the chat) telling the agent to call `search_tools` before writing code; it is added only when the router is active.
 Enabled memory (capability ID `memory`) stays direct, preserving its seven tools, instructions, `memory_protocol` prompt,
@@ -373,18 +369,10 @@ these committed SHA256 pins **before extraction**; the extracted executable is i
 Checksum provenance is the official release's checksum assets and matching GitHub release API digests, not a mutable
 installer script. The resource includes uv's MIT license and a manifest recording its version, URL and hashes.
 
-Packaged apps discover separately installed MCP commands on PATH:
-
-```bash
-uv tool install "./packages/mcp-toolkit[mcp,gateway]"
-```
-
-Run these installation commands from the repository root. The Bun capabilities (`vulcanus-models`,
-`vulcanus-gateway`, `vulcanus-memory`, `vulcanus-charts`) are found on PATH by the same names, or run from a
-checkout with `bun` after `bun install`. The separate toolkit installation puts
-`mcp-gateway` on the login `PATH`: installing it only as a dependency with `--with` does not guarantee its
-console script is linked. In a checkout, the desktop instead runs
-`uv run --project <repo>/packages/mcp-toolkit --extra mcp --extra gateway mcp-gateway`. No router capability manifest or extra flag is needed.
+Packaged apps bundle the gateway and the memory server, with a pinned `bun` to run them. The other Bun
+capabilities (`vulcanus-models`, `vulcanus-charts`, `vulcanus-ffmpef`, `vulcanus-image-processing`) and any MCP
+commands you add are found on PATH by the same names, or run from a checkout with `bun` after `bun install`.
+No router capability manifest or extra flag is needed.
 
 **Existing data.** On first launch, the app snapshots the most recently modified legacy profile under
 `$XDG_DATA_HOME/dev.vulcanus.desktop/` (normally `~/.local/share/dev.vulcanus.desktop/`) into its own
@@ -596,7 +584,8 @@ installed CLIs, prepare a real runtime in a temporary folder, or use the Trash).
 | "Couldn't load models. Retry" for an agent | Check sandbox readiness in Capability settings on Linux, then sign in with `vulcanus-ui sandbox claude`, `vulcanus-ui sandbox codex login` or `vulcanus-ui sandbox opencode auth login` and retry. In the macOS app, sign in with the agent's own CLI on your Mac and retry; **Settings (⌘,) › Sandbox › Sign In in Terminal** signs in to the sandbox alone. |
 | Audio or video says "playback unavailable", or a particular format won't play | Install the GStreamer plugin sets listed above for development/direct binaries, then restart the app. For `.deb`/Fedora `.rpm`, install via `apt`/`dnf` so codec dependencies resolve. For AppImage, rebuild with the needed codecs installed on the build system. |
 | First use of a tool is slow | The model is downloading and is cached afterwards. Host capabilities use your normal Hugging Face cache and login; scripts the agent writes use the private sandbox cache. |
-| The agent says it has no `search_tools`, or a capability says **Prepare this server first** | This only affects capabilities with `"runtime": "sandbox"` in their manifest (the default is `"host"`). Sandboxed projects are read-only and need a one-time `uv sync --project packages/mcp-toolkit` from the repository root. Host capabilities install their own dependencies and extras on demand. |
+| The agent says it has no `search_tools` | The gateway did not start. Packaged builds bundle it with `bun`; a development build needs `bun` on your login PATH (or `vulcanus-gateway` installed) and `bun install` at the repository root. |
+| A capability says **Prepare this server first** | This only affects Python capabilities with `"runtime": "sandbox"` in their manifest (the default is `"host"`). Sandboxed projects are read-only and need a one-time `uv sync --project <its project>`. Host capabilities install their own dependencies and extras on demand. |
 | The Vulcanus model tools say **Not available on this computer** | Desert Ant Labs' native runtime exists for macOS on Apple silicon and Linux (x64, arm64) only; Intel Macs cannot run them. |
 | Linux sandbox is not ready | Install distro `bubblewrap`, `passt` and `util-linux`, ensure Linux TUN is present at `/dev/net/tun`, then prepare the runtime in Capability settings. If namespaces are denied, use a supported host policy; never disable kernel/LSM protections or retry unconfined. |
 

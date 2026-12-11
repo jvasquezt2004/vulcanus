@@ -149,9 +149,9 @@ Add `apps/ml-mcp/vulcanus-mcp.json`:
 
 The desktop discovers these manifests under `apps/*` without a server-specific integration. The ID must be unique and stable: it is used for the saved on/off preference and the downstream gateway namespace, not an individual outer harness server key (except direct `memory`). The name and description appear in **Capabilities**. New capabilities are enabled by default. The switch affects the next agent turn, not a turn already running.
 
-The desktop connects enabled, available non-memory servers behind one internal gateway (`vulcanus-gateway`, preferring a built/bundled or checkout-discovered one → the Python `mcp-gateway` as the fallback). The model searches with the request using `search_tools`, receives relevant schemas, then invokes `call_tool`. Disabled capabilities are excluded. Enabled ID `memory` stays direct with its seven tools, instructions, `memory_protocol` prompt and existing startup context. Codex restarts only when logical capability configuration changes, not on every turn or temporary config filename change. Generated private gateway configs live outside the workspace.
+The desktop connects enabled, available non-memory servers behind one internal gateway, [`vulcanus-gateway`](../apps/gateway/README.md) (on `PATH`, bundled with the app, or run from the checkout with `bun`). The model searches with the request using `search_tools`, receives relevant schemas, then invokes `call_tool`. Disabled capabilities are excluded. Enabled ID `memory` stays direct with its seven tools, instructions, `memory_protocol` prompt and existing startup context. Codex restarts only when logical capability configuration changes, not on every turn or temporary config filename change. Generated private gateway configs live outside the workspace.
 
-With the Bun gateway, servers whose manifest declares a static `catalog` boot without a Python spawn: the gateway reads the file and lazy-spawns the server only when `call_tool` targets it. Add it to a manifest:
+Servers whose manifest declares a static `catalog` boot without being spawned: the gateway reads the file and lazy-spawns the server only when `call_tool` targets it. Add it to a manifest:
 
 ```json
 {
@@ -171,7 +171,7 @@ uv run --project apps/ml-mcp ml-mcp catalog --file catalog.json
 
 The path must match the manifest's `catalog` field. Its envelope says how the gateway calls the tools, and must match what the server really serves: `{"version": 1, "usesCatalog": true, "tools": [...]}` for toolkit servers (tools namespaced `<server>__<tool>`, every call goes through the server's own `call_tool`), and `{"version": 1, "usesCatalog": false, "tools": [...]}` for a server whose `tools/list` serves the tools themselves, under the same plain names — the Bun model server (`apps/models`, `bun run catalog`) is one. A mismatch boots fine but every call fails. If the file is missing or unusable, the gateway logs a fallback and discovers the catalog live — behavior is unchanged.
 
-During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. It resolves the shared gateway with `uv run --project <repo>/packages/mcp-toolkit mcp-gateway` in a checkout; `uv sync --project packages/mcp-toolkit` prepares that project. Desktop builds include the manifests present at build time and, on supported Linux architectures, checksum-pinned uv—not server executables or their dependencies. Install each server separately for a packaged app, and run `uv tool install ./packages/mcp-toolkit` from the repository root to put `mcp-gateway` on the login `PATH`. Installing the toolkit only through another server's `--with` dependency does not guarantee its console scripts are linked.
+During development, the desktop uses `uv run --project` for a project with a `pyproject.toml`; otherwise it looks for the command on `PATH`. Desktop builds include the manifests present at build time, the gateway, and checksum-pinned `bun` and uv—not server executables or their dependencies. Install each server separately for a packaged app (for this example, `uv tool install ./apps/ml-mcp` from the repository root).
 
 For an already packaged desktop, place a JSON manifest in the `capabilities/` directory beside its `settings.json`, and install the command on `PATH`; use **Refresh** in Capability settings. On Linux, the desktop uses `$XDG_DATA_HOME/dev.vulcanus.ui/capabilities/` (normally `~/.local/share/dev.vulcanus.ui/capabilities/`). User manifests take precedence over repository and bundled manifests with the same ID. Only add manifests for commands you trust: enabled capabilities are started by the selected agent.
 
@@ -203,7 +203,7 @@ The server initially exposes `search_tools` and `call_tool`. Searching for “su
 }
 ```
 
-The result has count `3`, minimum `3`, maximum `9` and mean `6`. The default mode supports direct and proxy calls on earlier protocols; see the [toolkit options](../packages/mcp-toolkit/README.md#standalone-gateway) for compatibility and other modes.
+The result has count `3`, minimum `3`, maximum `9` and mean `6`. The default mode supports direct and proxy calls on earlier protocols; see the [toolkit options](../packages/mcp-toolkit/README.md#search-and-modes) for compatibility and other modes.
 
 ### Choosing a gateway mode
 
@@ -213,7 +213,7 @@ Use the default `--mode both` when the client reliably refreshes its tool list: 
 uv run --project apps/ml-mcp ml-mcp --mode proxy
 ```
 
-When an MCP client starts the server, put `--mode` and `proxy` **after** `ml-mcp` in its `args`. For the standalone gateway, pass the option after `mcp-gateway`. On MCP 2026-07-28 and later, every mode uses the stable proxy interface; changing `--mode` does not enable dynamic exposure.
+When an MCP client starts the server, put `--mode` and `proxy` **after** `ml-mcp` in its `args`. `vulcanus-gateway` takes the same option. On MCP 2026-07-28 and later, every mode uses the stable proxy interface; changing `--mode` does not enable dynamic exposure.
 
 On earlier protocols, `--max-loaded` limits the dynamically exposed tools, not the conversation history, tool outputs, other MCP servers, or the client's entire context window. It has no effect on the visible list in proxy mode or on MCP 2026-07-28 and later. Client handling of tool-list changes and model context varies, so check the client and measure token use before changing the limit.
 
@@ -239,19 +239,19 @@ To search both Vulcanus and the new server, save this as `servers.json`, replaci
 }
 ```
 
-Configure your MCP client to start the standalone gateway — the Bun one (reads `catalog`, so nothing spawns until a call), or the Python toolkit's with the same config:
+Configure your MCP client to start the gateway with that config. It reads `catalog`, so nothing spawns until a call:
 
 ```sh
 bun run /absolute/path/to/vulcanus/apps/gateway/src/index.ts --config /absolute/path/to/servers.json
-uv run --project /absolute/path/to/vulcanus/packages/mcp-toolkit \
-  mcp-gateway --config /absolute/path/to/servers.json
 ```
+
+(or `vulcanus-gateway --config ...` once installed).
 
 A server entry may carry `"env": {"KEY": "value"}`; MCP stdio clients pass a child only a minimal environment, so put API keys there.
 
-The gateway discovers ordinary MCP tools and hidden tools from toolkit-based servers. Each layer adds its server namespace: the example tool becomes `ml__ml__summarize_values` through this gateway. Configure `memory-mcp` separately if its always-visible tools and protocol are needed; the gateway does not automatically relay downstream instructions or prompts.
+The gateway discovers ordinary MCP tools and hidden tools from toolkit-based servers. Each layer adds its server namespace: the example tool becomes `ml__ml__summarize_values` through this gateway. Configure the memory server (`vulcanus-memory`) separately if its always-visible tools and protocol are needed; the gateway does not automatically relay downstream instructions or prompts.
 
-The shared toolkit's [README](../packages/mcp-toolkit/README.md) documents gateway modes, tool progress and additional options.
+The [gateway's README](../apps/gateway/README.md) documents its options; the shared toolkit's [README](../packages/mcp-toolkit/README.md) documents a server's own modes and tool progress.
 
 ## 7. Direct tools without a gateway, like memory
 
@@ -384,7 +384,7 @@ The MCP `tools/call` **params object** is:
 
 The result has count `3`, minimum `3`, maximum `9` and mean `6`. No `search_tools` or gateway `call_tool` invocation is involved; `tools/call` is the standard MCP protocol method, not an extra tool.
 
-When manually registering servers in an external client, do not put this server behind `mcp-gateway` if its tools must stay always visible: the outer gateway would expose its own search/proxy interface again. Likewise, connect memory separately to retain its instructions and `memory_protocol` prompt; a gateway does not automatically relay them. The desktop handles the memory bypass automatically when memory is enabled.
+When manually registering servers in an external client, do not put this server behind `vulcanus-gateway` if its tools must stay always visible: the outer gateway would expose its own search/proxy interface again. Likewise, connect memory separately to retain its instructions and `memory_protocol` prompt; a gateway does not automatically relay them. The desktop handles the memory bypass automatically when memory is enabled.
 
 ### Make the SDK server a desktop capability
 

@@ -1,14 +1,12 @@
-import asyncio
 import logging
 from typing import Any
 
 import mcp.types as types
-from mcp.server.subscriptions import InMemorySubscriptionBus, ToolsListChanged
+from mcp.server.subscriptions import InMemorySubscriptionBus
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .catalog import Catalog, Entry
+from .catalog import Catalog, Entry, ToolSource
 from .config import Settings
-from .downstream import Downstream, ToolSource
 from .search import HybridSearch
 from .validation import problems
 
@@ -45,17 +43,18 @@ class Gateway:
     """`settings.mode`: dynamic = tools found by a search join the session's tool list (tools/list_changed); proxy = they are only run through call_tool;
     both (default) = either works, which is what agents of different strength need."""
 
-    def __init__(self, downstreams: list[ToolSource], settings: Settings):
+    def __init__(self, sources: list[ToolSource], settings: Settings):
         from .tools.base.call_tool import CallTool
         from .tools.base.search_tools import SearchTools
         self.global_tools = {tool.name: tool for tool in (SearchTools(self), CallTool(self))}
-        self.downstreams, self.settings = downstreams, settings
+        self.sources, self.settings = sources, settings
         self.mode, self.top_k, self.max_loaded = settings.mode, settings.top_k, settings.max_loaded
         self._state = SessionState()
         self._clock = 0
-        self._refresh_lock = asyncio.Lock()
-        self.bus = InMemorySubscriptionBus()  # clients on the 2026-07-28 protocol hear about changes through subscriptions/listen
-        self.rebuild()
+        self.bus = InMemorySubscriptionBus()  # clients on the 2026-07-28 protocol subscribe through subscriptions/listen
+        self.catalog = Catalog(sources)
+        self.by_server = {source.name: source for source in sources}
+        self.engine = HybridSearch([e.text for e in self.catalog.entries], settings.use_embeddings, [e.summary for e in self.catalog.entries])
 
     def instructions(self) -> str:
         return ("Most tools are hidden. Before writing code or a script for a task, call search_tools with the user's request: a tool may already do it. "
@@ -69,33 +68,6 @@ class Gateway:
             await st.session.send_tool_list_changed()
         except Exception:  # noqa: BLE001 - client may have disconnected
             log.debug("could not send tools/list_changed", exc_info=True)
-
-    def rebuild(self):
-        self.catalog = Catalog(self.downstreams)
-        self.by_server = {d.name: d for d in self.downstreams}
-        searched = getattr(self, "engine", None) is not None and self.engine.warming
-        self.engine = HybridSearch([e.text for e in self.catalog.entries], self.settings.use_embeddings, [e.summary for e in self.catalog.entries])
-        if searched:  # an agent is using this gateway: the new tool list is embedded right away
-            self.engine.warm()
-        for name in [n for n in self._state.loaded if n not in self.catalog.by_name]:  # tools that vanished from their server leave the list
-            del self._state.loaded[name]
-
-    async def on_downstream_change(self, d: Downstream):
-        async with self._refresh_lock:
-            before = [entry.exposed() for entry in self.catalog.entries]
-            await d.refresh()
-            self.rebuild()
-            if before != [entry.exposed() for entry in self.catalog.entries]:
-                await self.notify_tools_changed()
-
-    async def notify_tools_changed(self) -> None:
-        """Tell the agent to read tools/list again, whichever protocol it speaks."""
-        await self.bus.publish(ToolsListChanged())  # 2026-07-28: delivered to open subscriptions/listen streams
-        if self._state.session is not None:  # earlier protocols: a notification on the connection
-            try:
-                await self._state.session.send_tool_list_changed()
-            except Exception:  # noqa: BLE001 - nobody left to tell
-                log.debug("could not send tools/list_changed", exc_info=True)
 
     def state(self, session, protocol_version: str) -> SessionState:
         modern = protocol_version >= "2026-07-28"

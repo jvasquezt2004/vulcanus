@@ -251,7 +251,7 @@ impl RoutingPlan {
             None
         } else {
             let mut router = router.ok_or_else(|| {
-                "MCP routing requires mcp-gateway. Install the mcp-toolkit package on your login PATH, or install uv to run packages/mcp-toolkit from a checkout.".to_string()
+                "MCP routing requires vulcanus-gateway. Install bun (https://bun.sh) or vulcanus-gateway on your login PATH; packaged builds include both.".to_string()
             })?;
             let base = router.name.clone();
             let mut suffix = 2;
@@ -433,58 +433,7 @@ pub(super) async fn routing(
             }
         }
 
-        if let Some(router) = router {
-            RoutingPlan::new(servers, cwd, Some(router))?
-        } else {
-            // (3) Python fallback: a checkout of packages/mcp-toolkit, then a PATH-wide mcp-gateway.
-            let mut fallback: Option<RoutingPlan> = None;
-            let starts: Vec<PathBuf> = [
-                Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
-                std::env::current_dir().ok(),
-                std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
-            ]
-            .into_iter()
-            .flatten()
-            .collect();
-            for start in starts {
-                let Some(project) = find_apps(&start)
-                    .and_then(|apps| apps.parent().map(|root| root.join("packages/mcp-toolkit")))
-                    .filter(|project| project.join("pyproject.toml").is_file())
-                else {
-                    continue;
-                };
-                let Some(uv) = (if host_mode { env.which_host("uv").await } else { env.which("uv").await }) else {
-                    continue;
-                };
-                if crate::sandbox::ENFORCED && !host_mode && !project.join(".venv/bin/mcp-gateway").is_file() {
-                    return Err(format!("The MCP router is not prepared, so tools cannot be offered. Run: uv sync --project {}", project.display()));
-                }
-                let mut args = vec!["run".into()];
-                if crate::sandbox::ENFORCED && !host_mode {
-                    args.push("--no-sync".into());
-                }
-                args.extend(["--project".into(), project.to_string_lossy().into_owned(), "mcp-gateway".into()]);
-                fallback = Some(RoutingPlan::new(servers, cwd, Some(Launch {
-                    name: "vulcanus-router".into(),
-                    command: uv.to_string_lossy().into_owned(),
-                    args,
-                    ..Default::default()
-                }))?);
-                break;
-            }
-            match fallback {
-                Some(plan) => plan,
-                None => {
-                    let command = if host_mode { env.which_host("mcp-gateway").await } else { env.which("mcp-gateway").await };
-                    RoutingPlan::new(servers, cwd, command.map(|command| Launch {
-                        name: "vulcanus-router".into(),
-                        command: command.to_string_lossy().into_owned(),
-                        args: Vec::new(),
-                        ..Default::default()
-                    }))?
-                }
-            }
-        }
+        RoutingPlan::new(servers, cwd, router)?
     };
     if host_mode {
         if let (Some(real), Some((exe, socket, subcommand))) = (plan.router.take(), &bridge) {
@@ -1055,7 +1004,7 @@ mod tests {
     fn router() -> Launch {
         Launch {
             name: "vulcanus-router".into(),
-            command: "/commands/mcp-gateway".into(),
+            command: "/commands/vulcanus-gateway".into(),
             args: vec![],
             ..Default::default()
         }
@@ -1845,11 +1794,11 @@ mod tests {
     }
 
     #[test]
-    fn runtime_paths_for_the_python_project_keeps_uv_args() {
+    fn runtime_paths_for_a_python_project_keeps_uv_args() {
         let launch = Launch {
-            name: "vulcanus-router".into(),
+            name: "my-server".into(),
             command: "/usr/local/bin/uv".into(),
-            args: vec!["run".into(), "--project".into(), "/tmp/fake-project".into(), "mcp-gateway".into()],
+            args: vec!["run".into(), "--project".into(), "/tmp/fake-project".into(), "my-server".into()],
             ..Default::default()
         };
         let paths = runtime_paths(std::iter::once(&launch));

@@ -11,7 +11,7 @@ import Testing
             reason: nil, enabled: enabled)
     }
 
-    let router = Launch(name: "vulcanus-router", command: "/commands/mcp-gateway", args: [])
+    let router = Launch(name: "vulcanus-router", command: "/commands/vulcanus-gateway", args: [])
     let configs = FileManager.default.temporaryDirectory
 
     func names(_ value: JSONValue) -> Set<String> { Set(value.object?.keys ?? [:].keys) }
@@ -452,8 +452,8 @@ import Testing
         try? FileManager.default.removeItem(at: dir)
     }
 
-    @Test func runtimePathsForThePythonProjectKeepsUvArgs() throws {
-        let launch = Launch(name: "vulcanus-router", command: "/usr/local/bin/uv", args: ["run", "--project", "/tmp/fake-project", "mcp-gateway"])
+    @Test func runtimePathsForAPythonProjectKeepUvArgs() throws {
+        let launch = Launch(name: "my-server", command: "/usr/local/bin/uv", args: ["run", "--project", "/tmp/fake-project", "my-server"])
         let paths = Capabilities.runtimePaths([launch])
         #expect(paths.contains("/usr/local/bin/uv"))
     }

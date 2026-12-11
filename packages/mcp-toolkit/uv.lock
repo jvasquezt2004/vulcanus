@@ -578,14 +578,12 @@ gateway = [
     { name = "numpy" },
 ]
 mcp = [
-    { name = "httpx2" },
     { name = "mcp" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "fastembed" },
-    { name = "httpx2" },
     { name = "mcp" },
     { name = "numpy" },
     { name = "pytest" },
@@ -594,7 +592,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastembed", marker = "extra == 'gateway'", specifier = ">=0.9.1" },
-    { name = "httpx2", marker = "extra == 'mcp'" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3.0" },
     { name = "numpy", marker = "extra == 'gateway'", specifier = ">=2.5.4" },
     { name = "pydantic", specifier = ">=2.14.2" },
@@ -604,7 +601,6 @@ provides-extras = ["mcp", "gateway"]
 [package.metadata.requires-dev]
 dev = [
     { name = "fastembed", specifier = ">=0.9.1" },
-    { name = "httpx2" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "pytest", specifier = ">=9.2.0" },
