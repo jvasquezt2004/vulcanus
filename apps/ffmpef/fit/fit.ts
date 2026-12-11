@@ -15,6 +15,7 @@
  *   ffmpef input.mp4 --fit --rotate 90                                 rotate 90 degrees clockwise
  *   ffmpef input.mp4 --fit --flip h                                    mirror horizontally
  *   ffmpef input.mp4 --fit --zoom in --zoom-amount 1.5 --zoom-start 3 --zoom-duration 5   push in
+ *   ffmpef photo.jpg --fit --duration 6 --zoom in --zoom-amount 1.2 --aspect 16:9 --width 1920   a still as a clip
  *
  * The --fit flag both selects this script and sets the frame mode (pad|crop|blur|stretch,
  * default pad). Duration fitting: --method trim keeps the first N seconds (a stream copy when
@@ -22,10 +23,20 @@
  * spans 0.5x-100x, so slowing down more than 2x is refused). --crop-path takes JSON keys
  * ([{"t":0,"x":0.5},...], x the normalised horizontal subject centre) and interpolates the
  * crop over time. Blur fills: --fit blur darkens the blurred background, --pad-fill blur
- * keeps it as it is.
+ * keeps it as it is. A still image (jpg, png, webp, tif, bmp) becomes a silent clip of --duration
+ * seconds (default 5) at --fps (default 30), written as <name>_fit.mp4 unless -o says otherwise;
+ * a still with --zoom is upscaled first so the move is smooth rather than stepping by whole pixels.
  */
 import * as fs from "node:fs";
-import { CliError, outputPath, probe, runFfmpeg, type Options, type Script } from "../src/shared";
+import * as path from "node:path";
+import { CliError, originalPath, outputPath, probe, runFfmpeg, type Options, type Script } from "../src/shared";
+
+const STILL_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"]);
+
+/** True for a still-image file (by extension). */
+export function isStill(file: string): boolean {
+  return STILL_EXTS.has(path.extname(originalPath(file)).toLowerCase());
+}
 
 /** One --crop-path key: t in seconds, x the normalised (0-1) horizontal centre. */
 interface CropKey {
@@ -80,13 +91,24 @@ export const fit: Script = {
   usage:
     "--duration N --method trim|speed | --aspect W:H --fit pad|crop|blur|stretch --width N --height N | " +
     "--rect W:H[:X[:Y]] | --rotate 90|180|270 | --flip h|v|both | --zoom in|out [--zoom-amount N --zoom-start S --zoom-duration D]; " +
-    "--fit pad --pad-fill color|blur; --fit crop --crop-x -1..1 | --crop-path keys.json",
+    "--fit pad --pad-fill color|blur; --fit crop --crop-x -1..1 | --crop-path keys.json; " +
+    "a still image (jpg/png/webp/tif/bmp) becomes a --duration clip (default 5 s) at --fps (default 30), e.g. with --zoom in",
   async run(input: string, options: Options): Promise<string> {
     const info = await probe(input);
     if (!info.hasVideo || info.width === undefined || info.height === undefined) {
       throw new CliError(`input has no video: ${input}`);
     }
-    const output = outputPath(input, "fit", options);
+    const still = isStill(input);
+    let output = outputPath(input, "fit", options);
+    const stillFps = still ? options.number("fps", 30) : undefined;
+    if (still) {
+      if (!(stillFps! > 0 && stillFps! <= 120)) throw new CliError(`--fps must be between 0 and 120, got ${stillFps}`);
+      if (options.has("method") && options.optional("method") !== "trim") throw new CliError("a still image has no timing to retime: drop --method");
+      if (!options.has("out") && !options.has("o")) output = output.replace(/\.[^./]*$/, ".mp4");
+      // The clip is as long as --duration says (default 5 s); a zoom spans all of it by default.
+      info.duration = options.has("duration") ? options.number("duration", 5) : 5;
+      if (!options.has("duration")) options.flags.set("duration", [String(info.duration)]);
+    }
 
     // --- duration fitting
     const durationRaw = options.optional("duration");
@@ -250,8 +272,19 @@ export const fit: Script = {
       throw new CliError("--fit needs --duration, --aspect/--width/--height, --rect, --rotate/--flip or --zoom");
     }
 
+    // --- a still with a zoom: upscale first so the crop window moves in sub-pixel steps
+    if (still && zoomDir !== undefined) {
+      // (before any rotation in the chain, so it scales the frame as stored)
+      const factor = Math.max(1, Math.min(4, 4000 / Math.max(info.width, info.height)));
+      if (factor > 1) geom.unshift(`scale=${even(info.width * factor)}:${even(info.height * factor)}:flags=lanczos`);
+    }
+    if (still && target === undefined) {
+      // H.264 4:2:0 needs even sides (stills are often odd).
+      geom.push(`scale=${even(curWidth)}:${even(curHeight)}`);
+    }
+
     // --- fast path: a plain duration trim with nothing else to change stream-copies.
-    if (geom.length === 0 && target === undefined && method === "trim") {
+    if (!still && geom.length === 0 && target === undefined && method === "trim") {
       await runFfmpeg(["-i", input, "-t", String(duration), "-map", "0", "-c", "copy", output]);
       return output;
     }
@@ -317,14 +350,16 @@ export const fit: Script = {
     }
 
     // --- run it (audio: atempo for speed, passthrough otherwise)
-    const args = ["-i", input];
+    const args = still ? ["-loop", "1", "-framerate", String(stillFps), "-t", String(duration), "-i", input] : ["-i", input];
     if (info.hasAudio && speedFactor !== undefined) {
       graphs.push(`[0:a]atempo=${(1 / speedFactor).toFixed(6)}[aout]`);
     }
     args.push("-filter_complex", graphs.join(";"), "-map", videoLabel);
     if (info.hasAudio) args.push("-map", speedFactor !== undefined ? "[aout]" : "0:a?");
     if (duration !== undefined) args.push("-t", String(duration));
-    args.push("-c:v", "libx264", "-crf", "16", output);
+    args.push("-c:v", "libx264", "-crf", "16");
+    if (still) args.push("-pix_fmt", "yuv420p", "-r", String(stillFps));
+    args.push(output);
     await runFfmpeg(args);
     return output;
   },
