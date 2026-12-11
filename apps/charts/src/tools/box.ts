@@ -1,16 +1,16 @@
-/** generate_box_plot: quartiles and outliers per category, optionally split by color. */
+/** generate_box_plot: quartiles, whiskers and outliers per category, optionally split by color, notched, with means.
+ *
+ * Drawn from statistics computed here (Vega-Lite's boxplot mark has no notches or means): each box sits at a
+ * numeric position (category index, plus an offset when color splits it) on an axis labelled with the
+ * categories. The value axis may be logarithmic.
+ */
 import * as z from "zod";
 import { makeTool } from "../toolkit";
 import { specSkeleton, renderChart, readDataset } from "../common";
 import { COLORS, plottedRows, requireColumns, requireNumeric, resolveColor } from "../data";
+import { boxStats } from "../stats";
 
-function quantile(sorted: number[], q: number): number {
-  if (sorted.length === 0) return NaN;
-  const pos = (sorted.length - 1) * q;
-  const lo = Math.floor(pos);
-  const hi = Math.ceil(pos);
-  return lo === hi ? sorted[lo]! : sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (pos - lo);
-}
+const short = (v: number) => +v.toPrecision(6);
 
 export const boxTool = makeTool(
   "generate_box_plot",
@@ -26,92 +26,99 @@ export const boxTool = makeTool(
     log: z.boolean().default(false).describe("Put the value axis on a logarithmic scale; the values must be positive."),
   },
   async (args) => {
-    if (args.notched) throw new Error("notched box plots are not supported by the Bun port; use the Python charts fallback (apps/charts-mcp)");
-    if (args.boxmean) throw new Error("boxmean is not supported by the Bun port; use the Python charts fallback (apps/charts-mcp)");
     const dataset = readDataset(args.dataset);
     requireColumns(dataset, args.x);
     requireNumeric(dataset, args.y, "summarize it with a box");
     if (args.log && dataset.rows.some((r) => typeof r[args.y] === "number" && (r[args.y] as number) <= 0)) {
       throw new Error(`Column '${args.y}' has non-positive values, which a log value axis cannot show`);
     }
-
-    let [colorColumn, literalColor] = resolveColor(dataset, args.color);
+    const [colorColumn, literalColor] = resolveColor(dataset, args.color);
     const sub = plottedRows(dataset.rows, args.y, args.x, colorColumn);
 
-    const vertical = args.orientation === "v";
+    // With x, color splits each category into side-by-side boxes; without it, color is the category.
     const catAxis = args.x ?? colorColumn;
-    const splitColor = args.x != null ? colorColumn : null;
-    const boxColor = args.x == null ? colorColumn : null;
+    const split = args.x != null ? colorColumn : null;
+    const legendField = colorColumn;
+    const firstSeen = (field: string | null) => (field == null ? [""] : [...new Set(sub.map((r) => String(r[field])))]);
+    const categories = firstSeen(catAxis);
+    const splits = firstSeen(split);
+    const slot = 0.8 / splits.length;
+    const half = slot * 0.4;
 
-    // compute outlier flags per (category) group so we can layer points
-    const groups = new Map<string, number[]>();
-    for (const row of sub) {
-      const key = catAxis == null ? "all" : String(row[catAxis]);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(row[args.y] as number);
-    }
-    const outlierFlags = new Map<number, boolean>();
-    for (const [, values] of groups) {
-      const sorted = [...values].sort((a, b) => a - b);
-      const q1 = quantile(sorted, 0.25);
-      const q3 = quantile(sorted, 0.75);
-      const iqr = q3 - q1;
-      const lower = q1 - 1.5 * iqr;
-      const upper = q3 + 1.5 * iqr;
-      for (const v of sorted) {
-        outlierFlags.set(v, v < lower || v > upper);
-      }
-    }
-
-    const rows = sub.map((row) => {
-      const v = row[args.y] as number;
-      return { ...row, _outlier: outlierFlags.get(v) ?? false };
-    });
-
-    const valueEncoding = {
-      field: args.y,
-      type: "quantitative" as const,
-      scale: args.log ? { type: "log" as const, domain: [Math.min(...sub.map((r) => r[args.y] as number)), Math.max(...sub.map((r) => r[args.y] as number))] as never } : undefined,
-      title: args.y,
-    };
-    const categoryEncoding =
-      catAxis == null
-        ? null
-        : vertical
-          ? { field: catAxis, type: "nominal" as const, title: catAxis, axis: { labelAngle: -30 } }
-          : { field: catAxis, type: "nominal" as const, title: catAxis, axis: { grid: false } };
-
-    const markConfig = vertical
-      ? { type: "boxplot", orient: "vertical" }
-      : { type: "boxplot", orient: "horizontal" };
-
-    const boxLayer: Record<string, unknown> = {
-      data: { values: rows },
-      mark: markConfig,
-      encoding: {
-        ...(categoryEncoding ? (vertical ? { x: categoryEncoding } : { y: categoryEncoding }) : {}),
-        ...(vertical ? { y: valueEncoding } : { x: valueEncoding }),
-        ...(boxColor != null ? { color: { field: boxColor, type: "nominal", scale: { range: COLORS }, legend: { title: boxColor } } } : literalColor ? { color: { value: literalColor } } : {}),
-      },
-    };
-
-    const layers = [boxLayer] as Array<Record<string, unknown>>;
-
-    if (args.points !== "none" && splitColor == null && rows.length > 0) {
-      const wanted = args.points === "all"
-        ? rows
-        : rows.filter((r) => r._outlier);
-      if (wanted.length > 0) {
-        layers.push({
-          data: { values: wanted },
-          mark: { type: "circle", size: 30, filled: true, filledOpacity: 0.8 },
-          encoding: {
-            ...(categoryEncoding ? (vertical ? { x: { field: catAxis! } } : { y: { field: catAxis! } }) : {}),
-            ...(vertical ? { y: { field: args.y, type: "quantitative" } } : { x: { field: args.y, type: "quantitative" } }),
-            color: literalColor ? { value: literalColor } : undefined,
-          },
+    const boxes: Array<Record<string, unknown>> = [];
+    const outline: Array<Record<string, unknown>> = [];
+    const points: Array<Record<string, unknown>> = [];
+    for (const [i, category] of categories.entries()) {
+      for (const [j, part] of splits.entries()) {
+        const rows = sub.filter((r) => (catAxis == null || String(r[catAxis]) === category) && (split == null || String(r[split]) === part));
+        if (!rows.length) continue;
+        const values = rows.map((r) => r[args.y] as number);
+        const s = boxStats(values);
+        const center = i - 0.4 + slot * (j + 0.5);
+        const id = `${i}:${j}`;
+        const legend = legendField == null ? {} : { _legend: String(rows[0]![legendField]) };
+        boxes.push({
+          _id: id, _c: center, _l: center - half, _r: center + half, _ml: center - half * (args.notched ? 0.5 : 1), _mr: center + half * (args.notched ? 0.5 : 1),
+          q1: short(s.q1), median: short(s.median), q3: short(s.q3), low: short(s.low), high: short(s.high), mean: short(s.mean), n: s.n,
+          ...legend,
+        });
+        // The body's outline from q1 to q3 (values rising, which is the order the area joins them in); a notch
+        // narrows it to half width at the median.
+        const notchLow = Math.max(s.q1, s.notchLow);
+        const notchHigh = Math.min(s.q3, s.notchHigh);
+        const profile: Array<[number, number]> = args.notched
+          ? [[s.q1, 1], [notchLow, 1], [s.median, 0.5], [notchHigh, 1], [s.q3, 1]]
+          : [[s.q1, 1], [s.q3, 1]];
+        profile.forEach(([v, width]) => outline.push({ _id: id, _v: v, _a: center - half * width, _b: center + half * width, ...legend }));
+        const wanted = args.points === "all" ? rows : args.points === "none" ? [] : rows.filter((r) => s.isOutlier(r[args.y] as number));
+        wanted.forEach((r, k) => {
+          // 'all' spreads the points across the box (deterministically), outliers sit on its centre line.
+          const jitter = args.points === "all" ? (((k * 7919) % 101) / 100 - 0.5) * half * 1.2 : 0;
+          points.push({ ...r, _p: center + jitter, ...legend });
         });
       }
+    }
+
+    const vertical = args.orientation === "v";
+    const [pos, pos2, val, val2] = vertical ? (["x", "x2", "y", "y2"] as const) : (["y", "y2", "x", "x2"] as const);
+    const labels = JSON.stringify(categories);
+    const positionScale = { domain: [-0.5, categories.length - 0.5], nice: false, zero: false };
+    const positionAxis = catAxis == null
+      ? { title: null, labels: false, ticks: false, grid: false }
+      : { title: catAxis, values: categories.map((_, i) => i), labelExpr: `${labels}[datum.value]`, grid: false, ...(vertical ? { labelAngle: -30 } : {}) };
+    const valueScale = args.log ? { type: "log" } : { zero: false };
+    const position = (field: string) => ({ field, type: "quantitative", scale: positionScale, axis: positionAxis });
+    const value = (field: string) => ({ field, type: "quantitative", scale: valueScale, title: args.y });
+    const color = legendField != null
+      ? { field: "_legend", type: "nominal", sort: null, scale: { range: COLORS }, legend: { title: legendField } }
+      : { value: literalColor ?? COLORS[0] };
+    const stats = ["q1", "median", "q3", "low", "high", "mean", "n"].map((f) => ({ field: f, type: "quantitative" }));
+
+    const layers: Array<Record<string, unknown>> = [
+      // whiskers, then their caps
+      { data: { values: boxes }, mark: { type: "rule", color: "#555555" }, encoding: { [pos]: position("_c"), [val]: value("low"), [val2]: { field: "q1" } } },
+      { data: { values: boxes }, mark: { type: "rule", color: "#555555" }, encoding: { [pos]: position("_c"), [val]: value("q3"), [val2]: { field: "high" } } },
+      ...["low", "high"].map((f) => ({ data: { values: boxes }, mark: { type: "rule", color: "#555555" }, encoding: { [pos]: position("_ml"), [pos2]: { field: "_mr" }, [val]: value(f) } })),
+      // the body
+      {
+        data: { values: outline },
+        mark: { type: "area", orient: vertical ? "horizontal" : "vertical", fillOpacity: 0.45, strokeWidth: 1.5, stroke: "#333333", strokeOpacity: 0.6 },
+        encoding: { [val]: value("_v"), [pos]: position("_a"), [pos2]: { field: "_b" }, detail: { field: "_id" }, color },
+      },
+      // invisible boxes carrying the tooltips
+      { data: { values: boxes }, mark: { type: "rect", opacity: 0 }, encoding: { [pos]: position("_l"), [pos2]: { field: "_r" }, [val]: value("q1"), [val2]: { field: "q3" }, tooltip: stats } },
+      // the median, and the mean when asked
+      { data: { values: boxes }, mark: { type: "rule", color: "#1f2430", strokeWidth: 2 }, encoding: { [pos]: position("_ml"), [pos2]: { field: "_mr" }, [val]: value("median") } },
+    ];
+    if (args.boxmean) {
+      layers.push({ data: { values: boxes }, mark: { type: "rule", color: "#1f2430", strokeWidth: 1.5, strokeDash: [5, 3] }, encoding: { [pos]: position("_l"), [pos2]: { field: "_r" }, [val]: value("mean") } });
+    }
+    if (points.length) {
+      layers.push({
+        data: { values: points },
+        mark: { type: "circle", size: 30, filled: true, opacity: 0.8 },
+        encoding: { [pos]: position("_p"), [val]: value(args.y), color, tooltip: [{ field: args.y, type: "quantitative" }, ...(catAxis ? [{ field: catAxis }] : [])] },
+      });
     }
 
     const spec: Record<string, unknown> = specSkeleton({ layer: layers });

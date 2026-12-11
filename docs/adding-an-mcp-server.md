@@ -257,7 +257,7 @@ The shared toolkit's [README](../packages/mcp-toolkit/README.md) documents gatew
 
 Use this route when an external client should receive every tool definition immediately. It does **not** use `mcp_toolkit.run_server`, require a search call first, or expose an execution-proxy tool. Gateway `--mode` options are unrelated to this server implementation. Desktop registration is different: only capability ID `memory` bypasses the shared gateway.
 
-The existing [memory server](../apps/memory-mcp/src/memory_mcp/main.py) implements this with the SDK's lower-level `Server` callbacks, plus its own instructions and prompt. A new, smaller server can use the same SDK's higher-level `MCPServer` API.
+The existing [memory server](../apps/memory/src/index.ts) implements this in TypeScript with `vulcanus-kit`'s `DirectServer`, plus its own instructions and prompt. A new Python server can use the MCP SDK's higher-level `MCPServer` API, as below.
 
 ### Create an independent project
 
@@ -347,7 +347,7 @@ if __name__ == "__main__":
 
 The SDK derives input/output schemas, validates inputs, and serializes the result. `tools/list` contains `summarize_values` as soon as the client connects. The wire tool name is the function name here, **not** `stats__summarize_values`; a client may add its own display prefix.
 
-`instructions` are sent during connection setup. If the server needs reusable MCP prompts, register them with `@server.prompt()`; memory's [protocol](../apps/memory-mcp/docs/memory-protocol.md) is a reference, not a dependency of a direct server. The client decides how to use instructions and prompts.
+`instructions` are sent during connection setup. If the server needs reusable MCP prompts, register them with `@server.prompt()`; memory's [protocol](../apps/memory/docs/memory-protocol.md) is a reference, not a dependency of a direct server. The client decides how to use instructions and prompts.
 
 From the repository root:
 

@@ -529,25 +529,16 @@ public struct Capabilities: Sendable {
                 launch = nil
                 reason = "Not available on this computer (\(platformKey())); it runs on \(platforms.joined(separator: ", "))."
             }
-            // Charts prefer the Bun port — PATH, then a dev checkout via bun — then Python.
-            if manifest.id == "charts" {
-                if let bunLaunch = await chartsBunLaunch(manifest, hostMode: hostMode) {
-                    launch = bunLaunch
-                    reason = nil
-                } else if let pythonLaunch = await chartsPythonLaunch(hostMode: hostMode) {
-                    launch = pythonLaunch
-                    reason = nil
-                }
+            // Charts and memory: `vulcanus-charts` / `vulcanus-memory` on PATH (host mode), then a dev
+            // checkout via bun (memory also from the app's bundled single-file build).
+            let special: Launch? = switch manifest.id {
+            case "charts": await chartsBunLaunch(manifest, hostMode: hostMode)
+            case "memory": await memoryBunLaunch(manifest, hostMode: hostMode, cwd: cwd)
+            default: nil
             }
-            // Memory prefers the Bun port — PATH, then a dev checkout via bun — then Python.
-            if manifest.id == "memory" {
-                if let bunLaunch = await memoryBunLaunch(manifest, hostMode: hostMode, cwd: cwd) {
-                    launch = bunLaunch
-                    reason = nil
-                } else if let pythonLaunch = await pythonMemoryLaunch(hostMode: hostMode, cwd: cwd) {
-                    launch = pythonLaunch
-                    reason = nil
-                }
+            if let special {
+                launch = special
+                reason = nil
             }
             // After the charts/memory launches are chosen, so theirs get Settings values too.
             launch?.env = manifest.settingsEnvironment(settings, sharedFrom: manifests)
@@ -579,8 +570,7 @@ public struct Capabilities: Sendable {
         return Launch(name: manifest.id, command: bun.path, args: ["run", script.path] + (manifest.args ?? []))
     }
 
-    /// The charts CLI prefers the Bun port — `vulcanus-charts` on PATH (host mode), then a
-    /// dev checkout via bun. The CLI takes no fixed argv beyond `run` + the entry point.
+    /// The charts CLI: `vulcanus-charts` on PATH (host mode), then a dev checkout via bun. The CLI takes no fixed argv beyond `run` + the entry point.
     func chartsBunLaunch(_ manifest: CapabilityManifest, hostMode: Bool) async -> Launch? {
         let command = hostMode ? await environment.whichHost("vulcanus-charts") : await environment.which("vulcanus-charts")
         if let command {
@@ -600,22 +590,6 @@ public struct Capabilities: Sendable {
         return nil
     }
 
-    /// The Python fallback for the charts CLI, when the Bun port is unavailable.
-    func chartsPythonLaunch(hostMode: Bool) async -> Launch? {
-        for apps in appsRoots {
-            let project = apps.appending(path: "charts-mcp", directoryHint: .isDirectory)
-            guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
-            guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
-            var args = ["run"]
-            if enforced && !hostMode { args.append("--no-sync") }
-            args += ["--project", project.path, "charts"]
-            return Launch(name: "charts", command: uv.path, args: args)
-        }
-        let command = hostMode ? await environment.whichHost("charts") : await environment.which("charts")
-        guard let command else { return nil }
-        return Launch(name: "charts", command: command.path, args: [])
-    }
-
     /// Fixed argv for the memory server, plus the project flag the manifest declares.
     func memoryLaunchArgs(_ manifest: CapabilityManifest, cwd: String?) -> [String] {
         var args: [String] = []
@@ -624,8 +598,8 @@ public struct Capabilities: Sendable {
         return args
     }
 
-    /// The memory server prefers the Bun port — `vulcanus-memory` on PATH (host mode), then a
-    /// dev checkout via bun — and falls back to the Python `memory-mcp` server. Memory stays direct.
+    /// The memory server: `vulcanus-memory` on PATH (host mode), then a dev checkout via bun, then the
+    /// single-file build bundled with the app. Memory stays direct.
     func memoryBunLaunch(_ manifest: CapabilityManifest, hostMode: Bool, cwd: String?) async -> Launch? {
         let command = hostMode ? await environment.whichHost("vulcanus-memory") : await environment.which("vulcanus-memory")
         if let command {
@@ -643,24 +617,6 @@ public struct Capabilities: Sendable {
             return Launch(name: manifest.id, command: bun.path, args: ["run", entry.path] + memoryLaunchArgs(manifest, cwd: cwd))
         }
         return nil
-    }
-
-    /// The Python fallback for the memory server, when the Bun port is unavailable.
-    func pythonMemoryLaunch(hostMode: Bool, cwd: String?) async -> Launch? {
-        for apps in appsRoots {
-            let project = apps.appending(path: "memory-mcp", directoryHint: .isDirectory)
-            guard FileManager.default.fileExists(atPath: project.appending(path: "pyproject.toml").path) else { continue }
-            guard let uv = hostMode ? await environment.whichHost("uv") : await environment.which("uv") else { continue }
-            var args = ["run"]
-            if enforced && !hostMode { args.append("--no-sync") }
-            args += ["--project", project.path, "memory-mcp"]
-            if let cwd { args += ["--project", cwd] }
-            return Launch(name: "memory", command: uv.path, args: args)
-        }
-        // Last resort: the Python server on PATH, without a project directory.
-        let command = hostMode ? await environment.whichHost("memory-mcp") : await environment.which("memory-mcp")
-        guard let command else { return nil }
-        return Launch(name: "memory", command: command.path, args: cwd.map { ["--project", $0] } ?? [])
     }
 
     public func routing(servers: [CapabilityServer], cwd: String, bridge: BridgeCommand?) async throws -> RoutingPlan {

@@ -1,10 +1,11 @@
-/** generate_distplot: histogram + smooth normal/KDE curve + optional rug. KDE rejected (normal curve supported). */
+/** generate_distplot: histogram + smooth curve (a Gaussian KDE or a fitted normal) + optional rug. */
 import * as z from "zod";
 import { makeTool } from "../toolkit";
 import { specSkeleton, renderChart, readDataset, tooltips } from "../common";
 import { COLORS, plottedRows, requireNumeric, resolveColor, seriesColor } from "../data";
 import { binEdges, binIndex } from "./grid";
 import { colorGroups } from "../data";
+import { gaussianKde } from "../stats";
 
 const HEIGHT_FACTORS: Record<string, (count: number, width: number) => number> = {
   count: () => 1,
@@ -34,9 +35,6 @@ export const distplotTool = makeTool(
     rug: z.boolean().default(false).describe("Draw a small tick at the baseline for every observation."),
   },
   async (args) => {
-    if (args.curve === "kde") {
-      throw new Error("curve='kde' is not supported by the Bun port; use curve='normal' or curve='none', or the Python charts fallback (apps/charts-mcp) for kde");
-    }
     const dataset = readDataset(args.dataset);
     requireNumeric(dataset, args.x, "show its distribution");
     const [colorColumn, literalColor] = resolveColor(dataset, args.color);
@@ -62,20 +60,22 @@ export const distplotTool = makeTool(
         barRows.push({ x0: edges[k]!, x1: edges[k + 1]!, height: counts[k]! * factor, group: label, _color: color });
       }
 
-      // normal curve overlay
+      // the smooth curve: a probability density on 200 points just past the data, scaled to sit on the bars
       if (args.curve !== "none" && values.length >= 2 && (Math.max(...values) - Math.min(...values)) > 0) {
-        const mean = values.reduce((a, b) => a + b, 0) / values.length;
-        const variance = values.reduce((a, b) => a + (b - mean) ** 2, 0) / (values.length - 1);
-        const std = Math.sqrt(variance);
-        const padding = 0.05 * (Math.max(...values) - Math.min(...values));
-        const grid = 200;
-        const curveFactor = CURVE_FACTORS[args.histnorm]!(values.length, width);
-        for (let j = 0; j < grid; j++) {
-          const x = Math.min(...values) - padding + (j / (grid - 1)) * (Math.max(...values) + padding - (Math.min(...values) - padding));
-          const z = (x - mean) / std;
-          const pdf = Math.exp(-0.5 * z * z) / (std * Math.sqrt(2 * Math.PI));
-          curveRows.push({ x, y: pdf * curveFactor, group: label, _color: color });
+        const lo = Math.min(...values);
+        const hi = Math.max(...values);
+        const padding = 0.05 * (hi - lo);
+        const grid = Array.from({ length: 200 }, (_, j) => lo - padding + (j / 199) * (hi - lo + 2 * padding));
+        let density: number[];
+        if (args.curve === "kde") {
+          density = gaussianKde(values, grid);
+        } else {
+          const mean = values.reduce((a, b) => a + b, 0) / values.length;
+          const std = Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / (values.length - 1));
+          density = grid.map((x) => Math.exp(-0.5 * ((x - mean) / std) ** 2) / (std * Math.sqrt(2 * Math.PI)));
         }
+        const curveFactor = CURVE_FACTORS[args.histnorm]!(values.length, width);
+        grid.forEach((x, j) => curveRows.push({ x, y: density[j]! * curveFactor, group: label, _color: color }));
       }
     }
 

@@ -30,12 +30,11 @@ desktop app where you can watch the work take shape.
 | "Take the names, phone numbers and addresses out before I share this" | `redact_personal_data`, `restore_personal_data` |
 | "Find the duplicates in this photo dump, keep the best, crop it for a banner" | `find_duplicate_photos`, `analyze_photo`, `suggest_photo_crop`, `check_image_safety` |
 | "Flag the abusive messages, and tell me what each channel is about" | `detect_toxic_content`, `classify_topics`, `summarize_channel_topics` |
-| "What's the cheapest route through these depots? Which tasks are on the critical path?" | `algo`: `shortest_path`, `schedule_tasks`, `assign`, `max_flow`, ... |
-| "Is this A/B difference significant? Plan production to maximize profit" | `math`: `statistical_test`, `linear_regression`, `optimize_linear_program`, ... |
-| "Profile this CSV, train a churn model and tell me how good it is" | `ml`: `profile_dataset`, `train_model`, `evaluate_predictions`, ... |
+| "Cut these products out of their backgrounds for the shop" | `image-processing`: `remove_background` (transparent PNG and alpha mask) |
+| "Chart last quarter's sales by region" | `charts`: bar, line, scatter, heatmap and more, as offline HTML and PNG |
 | "Remember how I like my reports, and what we decided last week" | `memory_remember`, `memory_recall`, and five more: long-term memory shared by every project |
 
-Seventeen model tools, three CLIs of exact algorithms, math and tabular ML, a video and audio editing CLI, and a memory. The model tools run Desert Ant Labs' models through
+Seventeen model tools, CLIs for video and audio editing, image processing and charts, and a memory. The model tools run Desert Ant Labs' models through
 their JavaScript SDK; every model, its size and its limits is listed in [apps/models](apps/models/README.md).
 
 ## Why a forge and not a pile of tools
@@ -155,13 +154,9 @@ and lists its skills in the prompt. See the [skill guide](skills/README.md) for 
 |---|---|---|
 | [`apps/models`](apps/models) | Model tools MCP server and CLI (audio, text, images) over the [Desert Ant Labs](https://desertant.com/) JavaScript SDK | Bun, TypeScript; macOS on Apple silicon or Linux |
 | [`apps/gateway`](apps/gateway) | Searchable MCP gateway (`search_tools` / `call_tool`; preferred by the desktops) | Bun, TypeScript |
-| [`apps/algo`](apps/algo) | Algorithms CLI: shortest paths, spanning trees, flows, components, hulls, nearest neighbours, fuzzy matching, assignment, scheduling | Bun, TypeScript |
-| [`apps/math`](apps/math) | Math CLI: linear systems, matrices, hypothesis tests, regression, spectra, LP/MIP | Python 3.13, uv (numpy, scipy) |
-| [`apps/ml`](apps/ml) | Tabular ML CLI: profiling, SQL over files, training with cross-validation, prediction, evaluation | Python 3.13, uv (polars, scikit-learn) |
-| [`apps/memory`](apps/memory) | Long-term memory MCP server (Bun port; preferred by the desktops) | Bun, TypeScript |
-| [`apps/memory-mcp`](apps/memory-mcp) | Long-term memory MCP server (Python fallback) | Python 3.13, uv |
-| [`apps/charts-mcp`](apps/charts-mcp) | Chart CLI and optional MCP server (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) | Python 3.13, uv |
-| [`apps/media-mcp`](apps/media-mcp) | Media model MCP server and CLI: background removal | Python 3.13, uv; MLX on Apple Silicon, ONNX Runtime elsewhere |
+| [`apps/memory`](apps/memory) | Long-term memory MCP server | Bun, TypeScript |
+| [`apps/charts`](apps/charts) | Chart CLI (scatter and 3D scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts) as offline HTML and PNG | Bun, TypeScript; Vega-Lite, resvg |
+| [`apps/image-processing`](apps/image-processing) | Image processing CLI: background removal with the Eraser model | Bun, TypeScript; ONNX Runtime, sharp |
 | [`apps/ffmpef`](apps/ffmpef) | Video and audio editing CLI over a bundled ffmpeg binary: cut/join, captions and karaoke, B-roll, grids, loops, redaction, stabilization, loudness, platform exports | Bun, TypeScript |
 | [`packages/mcp-toolkit`](packages/mcp-toolkit) | Reusable MCP tool framework and standalone searchable gateway | Python 3.13, uv |
 | [`apps/vulcanus-ui`](apps/vulcanus-ui) | Desktop app (Linux) | [Tauri 2](https://v2.tauri.app), Rust, React, Tailwind, shadcn/ui |
@@ -173,7 +168,6 @@ Use this to add the Vulcanus tools to Claude Code, Codex, OpenCode or any other 
 
 **You need:** [Bun](https://bun.sh) 1.3+, and macOS on Apple silicon or Linux (x64, arm64) for the model tools:
 Desert Ant Labs' native runtime exists only for those. Optional: `ffmpeg` for MP3, M4A, MP4 and other non-WAV input.
-The memory server falls back to its Python version through [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 Models are downloaded **on first use** from Hugging Face and cached (1 MB to about 640 MB each; see
 [the model list](apps/models/README.md)). The first call to a tool is therefore slower than the rest.
@@ -259,13 +253,7 @@ claude mcp add tools --scope user -- bun run "$PWD/apps/gateway/src/index.ts" --
 ### Server options
 
 Model-server settings (API key, idle unload, model cache) are in [apps/models/README.md](apps/models/README.md);
-memory options, including `--auto-sweep` and `--memory-db`, are in [apps/memory-mcp/README.md](apps/memory-mcp/README.md).
-
-The Python memory server is the fallback where Bun is unavailable:
-
-```bash
-uv tool install ./apps/memory-mcp
-```
+memory options, including `--auto-sweep` and `--memory-db`, are in [apps/memory/README.md](apps/memory/README.md).
 
 `memory_recall(redact=true)` in either memory server runs Desert Ant Labs' Redact model through their SDK, by calling
 `vulcanus-models` (on PATH, `VULCANUS_MODELS_DIR`, or the checkout's `apps/models`). Without it, redacted recall
@@ -275,15 +263,15 @@ Memory is stored in `~/.local/share/vulcanus/memory.db`, shared by every project
 `VULCANUS_MEMORY_DB` environment variable.
 
 The desktop passes its selected folder to the memory server and loads bounded global and project context when a
-new chat starts. Outside the desktop, configure `memory-mcp --project /absolute/path/to/project` for each project;
+new chat starts. Outside the desktop, configure `vulcanus-memory --project /absolute/path/to/project` for each project;
 without that option the server does not infer the project from its own working directory. See the
-[memory MCP guide](apps/memory-mcp/README.md) for scope overrides and startup context.
+[memory guide](apps/memory/docs/memory.md) for scope overrides and startup context.
 
 ## Run the desktop app
 
 `apps/vulcanus-ui` is the Rust/Tauri 2 desktop app with React chat, folder board,
 viewers, and visual design. It has no Bun backend or sidecar; Bun is only the frontend build tool.
-The Python MCP servers remain separate. Linux x86_64 is the verification target; the bundled sandbox runtime also
+MCP servers and CLIs run as separate processes. Linux x86_64 is the verification target; the bundled sandbox runtime also
 supports Linux aarch64. On macOS, use the native app instead
 ([Run the macOS app](#run-the-macos-app)): this build does not run agents there.
 
@@ -317,9 +305,6 @@ and never overwrites existing entries. Extracting 7z/RAR requires `bsdtar` (`lib
 # From the repository root
 bun install
 uv sync --project packages/mcp-toolkit --extra mcp --extra gateway
-uv sync --project apps/memory-mcp
-uv sync --project apps/charts-mcp
-uv sync --project apps/media-mcp
 cd apps/vulcanus-ui
 bun install
 bun run dev
@@ -392,7 +377,6 @@ Packaged apps discover separately installed MCP commands on PATH:
 
 ```bash
 uv tool install "./packages/mcp-toolkit[mcp,gateway]"
-uv tool install ./apps/memory-mcp
 ```
 
 Run these installation commands from the repository root. The Bun capabilities (`vulcanus-models`,
@@ -612,7 +596,7 @@ installed CLIs, prepare a real runtime in a temporary folder, or use the Trash).
 | "Couldn't load models. Retry" for an agent | Check sandbox readiness in Capability settings on Linux, then sign in with `vulcanus-ui sandbox claude`, `vulcanus-ui sandbox codex login` or `vulcanus-ui sandbox opencode auth login` and retry. In the macOS app, sign in with the agent's own CLI on your Mac and retry; **Settings (⌘,) › Sandbox › Sign In in Terminal** signs in to the sandbox alone. |
 | Audio or video says "playback unavailable", or a particular format won't play | Install the GStreamer plugin sets listed above for development/direct binaries, then restart the app. For `.deb`/Fedora `.rpm`, install via `apt`/`dnf` so codec dependencies resolve. For AppImage, rebuild with the needed codecs installed on the build system. |
 | First use of a tool is slow | The model is downloading and is cached afterwards. Host capabilities use your normal Hugging Face cache and login; scripts the agent writes use the private sandbox cache. |
-| The agent says it has no `search_tools`, or a capability says **Prepare this server first** | This only affects capabilities with `"runtime": "sandbox"` in their manifest (the default is `"host"`). Sandboxed projects are read-only and need a one-time `uv sync --project ...` from the repository root: `packages/mcp-toolkit`, `apps/memory-mcp`, `apps/charts-mcp`. Host capabilities install their own dependencies and extras on demand. |
+| The agent says it has no `search_tools`, or a capability says **Prepare this server first** | This only affects capabilities with `"runtime": "sandbox"` in their manifest (the default is `"host"`). Sandboxed projects are read-only and need a one-time `uv sync --project packages/mcp-toolkit` from the repository root. Host capabilities install their own dependencies and extras on demand. |
 | The Vulcanus model tools say **Not available on this computer** | Desert Ant Labs' native runtime exists for macOS on Apple silicon and Linux (x64, arm64) only; Intel Macs cannot run them. |
 | Linux sandbox is not ready | Install distro `bubblewrap`, `passt` and `util-linux`, ensure Linux TUN is present at `/dev/net/tun`, then prepare the runtime in Capability settings. If namespaces are denied, use a supported host policy; never disable kernel/LSM protections or retry unconfined. |
 
@@ -621,17 +605,15 @@ installed CLIs, prepare a real runtime in a temporary folder, or use the Trash).
 To add a skill backed by a CLI or by its own scripts, including how to install their Bun or Python libraries, follow the [skill guide](docs/adding-a-skill.md).
 For independent file operations and scriptable library environments, follow the [CLI capability guide](docs/adding-a-cli.md).
 For live sessions, loaded models or shared in-memory results, follow the [MCP development guide](docs/adding-an-mcp-server.md).
-The desktop uses charts through its CLI and the chart-selection skill; the chart MCP entry point remains available for external clients.
+The desktop uses charts through its CLI and the chart-selection skill.
 
 ```bash
 # Bun workspace (models, gateway, memory, charts, kit) — from the repository root
 bun install
 cd apps/models && bun test && bunx tsc --noEmit
 
-# Memory MCP (Python fallback)
-cd ../memory-mcp
-uv sync
-uv run pytest
+# Memory MCP
+cd ../memory && bun test && bunx tsc --noEmit
 
 # Rust desktop
 cd ../vulcanus-ui
@@ -656,11 +638,10 @@ bun install
 apps/
   models/     Model tools MCP server and CLI over the Desert Ant Labs JS SDK (Bun)
   gateway/    Searchable MCP gateway (Bun)
-  memory/     Long-term memory MCP (Bun; preferred)
-  memory-mcp/ Long-term memory MCP (uv project; fallback)
-  charts/     Chart CLI (Bun; preferred)
-  charts-mcp/ Chart CLI and optional MCP server (uv project; fallback)
-  media-mcp/  Media model MCP server and CLI (uv project)
+  memory/     Long-term memory MCP (Bun)
+  charts/     Chart CLI (Bun)
+  ffmpef/     Video and audio editing CLI (Bun)
+  image-processing/ Image processing CLI (Bun)
   vulcanus-ui/ Rust/Tauri desktop app
     src-tauri/      native host, agent adapters, SQLite, filesystem, file server
     src/mainview/   React chat, folder board, viewers
@@ -680,7 +661,7 @@ The background statue was generated with Codex from the reference in `.impeccabl
 All model weights are downloaded on first use directly from Hugging Face and run locally on your machine. Nothing is bundled in this repository.
 
 - **[Desert Ant Labs](https://desertant.com/) (`apps/models`):** The local audio, vision and text models (`Voz`, `Ear`, `Who`, `Align`, `Uhm`, `Clear`, `Tongue`, `Toxic`, `Redact`, `Emo`, `Gist`, `Eye`, `Moderator`) run through Desert Ant Labs' official JavaScript SDK (`@desert-ant-labs/*`) and its native runtime. They are released under the [Desert Ant Labs Source-Available License](https://license.desertant.com/) (free below 100,000 monthly active devices per platform, with attribution; commercial license required above that threshold). The SDK sends anonymous license events to count devices; set your key from platform.desertant.com in **Capabilities settings** (or `DESERT_ANT_API_KEY`) to attribute them to your account, otherwise it runs in development mode. `Clear` is based on DeepFilterNet 3 (MIT), fine-tuned by Desert Ant Labs. `Voz` runs NVIDIA's Parakeet TDT 0.6B v3 (CC BY 4.0). See [apps/models/README.md](apps/models/README.md) for the full model table. Memory's `memory_recall(redact=true)` uses `Redact` through the same SDK (it calls `vulcanus-models`); no model runs outside it.
-- **Eraser (`apps/media-mcp`):** First-party 3.9M-parameter (16 MB) background-removal model ([`JvasquezT/eraser`](https://huggingface.co/JvasquezT/eraser), CC BY-NC 4.0), running natively on MLX (Apple Silicon) and ONNX Runtime elsewhere. See [apps/media-mcp/README.md](apps/media-mcp/README.md).
+- **Eraser (`apps/image-processing`):** First-party 3.9M-parameter (16 MB) background-removal model ([`JvasquezT/eraser`](https://huggingface.co/JvasquezT/eraser), CC BY-NC 4.0), running on ONNX Runtime. See [apps/image-processing/README.md](apps/image-processing/README.md).
 - **Search & memory embeddings:** `intfloat/multilingual-e5-small` (gateway search) and `sentence-transformers/all-MiniLM-L6-v2` (long-term memory), both downloaded on demand and optional (`--no-embeddings`).
 
 ## Status
@@ -689,7 +670,7 @@ Early and moving fast. No license has been chosen yet.
 
 ### Architecture (Bun + Python)
 
-Core MCP infrastructure and most capabilities run on **[Bun](https://bun.sh/)**: the gateway, memory, charts, the model tools (on Desert Ant Labs' JavaScript SDK) and the `algo` CLI. The desktops ship a checksum-pinned `bun` with single-file builds of the gateway and memory, and keep the router and memory processes warm between turns. Scientific and tabular CLIs (`math`, `ml`), the Eraser media model and the memory/charts fallbacks stay opt-in **Python (`uv`)** projects. See [docs/architecture-migration.md](docs/architecture-migration.md) for the roadmap and what is left.
+Core MCP infrastructure and every capability run on **[Bun](https://bun.sh/)**: the gateway, memory, charts, the model tools (on Desert Ant Labs' JavaScript SDK), and the `ffmpef` and `image-processing` CLIs. The desktops ship a checksum-pinned `bun` with single-file builds of the gateway and memory, and keep the router and memory processes warm between turns. Only the fallback gateway (`mcp-gateway`, in the Python tool framework) stays an opt-in **Python (`uv`)** project; the Python memory and charts ports were removed once the Bun ports did everything they did. See [docs/architecture-migration.md](docs/architecture-migration.md) for the roadmap and what is left.
 
 ### Releases and Homebrew
 
@@ -700,4 +681,4 @@ bun scripts/release/package.ts --version 0.1.0            # dist/release/*.tar.g
 bun scripts/release/formulas.ts --repo owner/vulcanus     # dist/release/Formula/*.rb
 ```
 
-With the tap published: `brew install <owner>/vulcanus/vulcanus-models` (or `-gateway`, `-memory`, `-charts`, `-algo`); the desktops find them on PATH.
+With the tap published: `brew install <owner>/vulcanus/vulcanus-models` (or `-gateway`, `-memory`, `-charts`, `-image-processing`); the desktops find them on PATH.

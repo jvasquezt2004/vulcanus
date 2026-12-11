@@ -1,6 +1,6 @@
 /** Tool-result shapes and the invalid-arguments boundary.
  *
- * Ported from apps/memory-mcp/src/memory_mcp/gateway.py + global_tool.py: the same wording,
+ * Ported from the retired Python memory-mcp (gateway.py + global_tool.py): the same wording,
  * so an agent sees the same error message whether the server is Python or Bun.
  */
 import { z } from "zod";

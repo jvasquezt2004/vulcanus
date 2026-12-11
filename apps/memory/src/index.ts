@@ -1,6 +1,6 @@
 /** Entry point: argv → startup-context pass or stdio MCP server.
  *
- * Mirrors apps/memory-mcp/src/memory_mcp/main.py — same flags, same startup-context semantics,
+ * Ported from the retired Python memory-mcp (main.py) — same flags, same startup-context semantics,
  * same defaults. The server is direct (never routed) and keeps its exact 7-tool contract.
  */
 import { runStartupContext } from "vulcanus-kit";

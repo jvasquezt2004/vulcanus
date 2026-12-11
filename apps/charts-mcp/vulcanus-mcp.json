@@ -1,6 +1,0 @@
-{
-  "id": "charts",
-  "name": "Chart generation",
-  "description": "Generate charts from datasets (scatter, bubble, line, bar, pie, contour, heatmap, imshow, ternary, log, error-bar, box, histogram and distribution charts).",
-  "command": "charts-mcp"
-}

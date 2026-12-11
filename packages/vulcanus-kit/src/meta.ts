@@ -1,6 +1,6 @@
 /** The `meta` table: open, get and set the small durable facts that outlive one session.
  *
- * Ported from the meta-table usage in apps/memory-mcp/src/memory_mcp/store.py. Stateful apps that
+ * Ported from the meta-table usage in the retired Python memory-mcp (store.py). Stateful apps that
  * keep their own single connection use `ensureMeta` + `readMetaValue` / `writeMetaValue`;
  * `openMeta` exists for standalone callers that own the file.
  */

@@ -604,9 +604,9 @@ fn memory_launch_args(manifest: &Manifest, cwd: Option<&str>) -> Vec<String> {
     args
 }
 
-/// The memory server prefers the Bun port — `vulcanus-memory` on PATH (host mode), then a dev
-/// checkout via bun — and falls back to the Python `memory-mcp` server. Memory stays direct,
-/// so the launch is built here, not through the gateway.
+/// The memory server: `vulcanus-memory` on PATH (host mode), then a dev checkout via bun, then the
+/// single-file build bundled with the app. Memory stays direct, so the launch is built here, not
+/// through the gateway.
 async fn memory_bun_launch(env: &Environment, manifest: &Manifest, host_mode: bool, cwd: Option<&str>) -> Option<Launch> {
     let command = if host_mode { env.which_host("vulcanus-memory").await } else { env.which("vulcanus-memory").await };
     if let Some(command) = command {
@@ -655,8 +655,8 @@ async fn memory_bun_launch(env: &Environment, manifest: &Manifest, host_mode: bo
     None
 }
 
-/// The charts CLI prefers the Bun port — `vulcanus-charts` on PATH (host mode), then a dev
-/// checkout via bun — then the Python `charts` fallback (a CLI, so no project args are forwarded).
+/// The charts CLI: `vulcanus-charts` on PATH (host mode), then a dev checkout via bun (a CLI, so no
+/// project args are forwarded).
 async fn charts_bun_launch(env: &Environment, manifest: &Manifest, host_mode: bool) -> Option<Launch> {
     let command = if host_mode { env.which_host("vulcanus-charts").await } else { env.which("vulcanus-charts").await };
     if let Some(command) = command {
@@ -700,87 +700,6 @@ async fn charts_bun_launch(env: &Environment, manifest: &Manifest, host_mode: bo
         });
     }
     None
-}
-
-/// The Python fallback for the charts CLI, when the Bun port is unavailable.
-async fn charts_python_launch(env: &Environment, host_mode: bool) -> Option<Launch> {
-    let mut starts: Vec<PathBuf> = [
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
-        std::env::current_dir().ok(),
-        std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    starts.sort_by_key(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()));
-    for start in starts {
-        let Some(apps) = find_apps(&start) else { continue };
-        let project = apps.join("charts-mcp");
-        if !project.join("pyproject.toml").is_file() { continue; }
-        let uv = if host_mode { env.which_host("uv").await } else { env.which("uv").await };
-        let Some(uv) = uv else { continue };
-        let mut args = vec!["run".into()];
-        if crate::sandbox::ENFORCED && !host_mode {
-            args.push("--no-sync".into());
-        }
-        args.extend([
-            "--project".into(),
-            project.to_string_lossy().into_owned(),
-            "charts".into(),
-        ]);
-        return Some(Launch {
-            name: "charts".into(),
-            command: uv.to_string_lossy().into_owned(),
-            args,
-            ..Default::default()
-        });
-    }
-    None
-}
-
-/// The Python fallback for the memory server, when the Bun port is unavailable.
-async fn python_memory_launch(env: &Environment, host_mode: bool, cwd: Option<&str>) -> Option<Launch> {
-    let mut starts: Vec<PathBuf> = [
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
-        std::env::current_dir().ok(),
-        std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    starts.sort_by_key(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()));
-    for start in starts {
-        let Some(apps) = find_apps(&start) else { continue };
-        let project = apps.join("memory-mcp");
-        if !project.join("pyproject.toml").is_file() { continue; }
-        let Some(uv) = (if host_mode { env.which_host("uv").await } else { env.which("uv").await }) else { continue };
-        let mut args = vec!["run".to_string()];
-        if crate::sandbox::ENFORCED && !host_mode {
-            args.push("--no-sync".to_string());
-        }
-        args.extend([
-            "--project".to_string(),
-            project.to_string_lossy().into_owned(),
-            "memory-mcp".to_string(),
-        ]);
-        if let Some(cwd) = cwd {
-            args.extend(["--project".to_string(), cwd.to_string()]);
-        }
-        return Some(Launch {
-            name: "memory".to_string(),
-            command: uv.to_string_lossy().into_owned(),
-            args,
-            ..Default::default()
-        });
-    }
-    // Last resort: the Python server on PATH, without a project directory.
-    let command = if host_mode { env.which_host("memory-mcp").await } else { env.which("memory-mcp").await };
-    command.map(|command| Launch {
-        name: "memory".to_string(),
-        command: command.to_string_lossy().into_owned(),
-        args: cwd.map(|cwd| vec!["--project".to_string(), cwd.to_string()]).unwrap_or_default(),
-        ..Default::default()
-    })
 }
 
 /// Resolve the manifest's catalog path against the project directory. Missing files are tolerated:
@@ -980,39 +899,16 @@ pub(super) async fn discover(
                 )
             }
         };
-        // Charts prefer the Bun port — `vulcanus-charts` on PATH (host mode), then a dev
-        // checkout via bun — then the Python `charts` fallback (a CLI, not routed).
-        if manifest.id == "charts" {
-            match charts_bun_launch(env, &manifest, host_mode).await {
-                Some(bun_launch) => {
-                    launch = Some(bun_launch);
-                    reason = None;
-                }
-                None => match charts_python_launch(env, host_mode).await {
-                    Some(py_launch) => {
-                        launch = Some(py_launch);
-                        reason = None;
-                    }
-                    None => {}
-                },
-            }
-        }
-        // Memory prefers the Bun port — `vulcanus-memory` on PATH (host mode), then a
-        // dev checkout via bun — then the Python server as the fallback.
-        if manifest.id == "memory" {
-            match memory_bun_launch(env, &manifest, host_mode, cwd).await {
-                Some(bun_launch) => {
-                    launch = Some(bun_launch);
-                    reason = None;
-                }
-                None => match python_memory_launch(env, host_mode, cwd).await {
-                    Some(py_launch) => {
-                        launch = Some(py_launch);
-                        reason = None;
-                    }
-                    None => {}
-                },
-            }
+        // Charts and memory: `vulcanus-charts` / `vulcanus-memory` on PATH (host mode), then a dev
+        // checkout via bun (memory also from the app's bundled single-file build).
+        let special = match manifest.id.as_str() {
+            "charts" => charts_bun_launch(env, &manifest, host_mode).await,
+            "memory" => memory_bun_launch(env, &manifest, host_mode, cwd).await,
+            _ => None,
+        };
+        if let Some(special) = special {
+            launch = Some(special);
+            reason = None;
         }
 
         // A manifest with a Bun entry runs from its project when its command is not on PATH.
@@ -1415,22 +1311,18 @@ mod tests {
         servers
     }
 
-    /// The repository's own capabilities: the Bun model server and CLIs, the Python CLIs.
+    /// The repository's own capabilities: the Bun model server and the Bun CLIs.
     #[tokio::test]
     async fn repository_capabilities_are_discovered_with_their_launches() {
         let servers = discover_flat(json!({"id":"demo","name":"Demo","description":"d","command":"sh"}), json!({})).await;
         let find = |id: &str| servers.iter().find(|s| s.manifest.id == id).unwrap_or_else(|| panic!("{id} not discovered"));
-        for id in ["algo", "math", "ml"] {
+        for id in ["charts", "ffmpef"] {
             assert_eq!(find(id).manifest.kind, Kind::Cli, "{id} is a CLI capability");
         }
         assert_eq!(find("vulcanus").manifest.kind, Kind::Mcp);
-        if which::which("bun").is_ok() {
-            let algo = find("algo").launch.as_ref().expect("algo runs from the checkout with bun");
-            assert!(algo.args.iter().any(|a| a.ends_with("apps/algo/src/index.ts") || a.ends_with("apps/algo/dist/index.js")), "{:?}", algo.args);
-        }
-        if which::which("uv").is_ok() {
-            let math = find("math").launch.as_ref().expect("math runs with uv");
-            assert!(math.args.iter().any(|a| a.ends_with("apps/math")) && math.args.last().unwrap() == "vulcanus-math", "{:?}", math.args);
+        if which::which("bun").is_ok() && which::which("vulcanus-ffmpef").is_err() {
+            let ffmpef = find("ffmpef").launch.as_ref().expect("ffmpef runs from the checkout with bun");
+            assert!(ffmpef.args.iter().any(|a| a.ends_with("apps/ffmpef/src/index.ts")), "{:?}", ffmpef.args);
         }
     }
 
@@ -1496,10 +1388,8 @@ mod tests {
         assert_eq!(shared_settings_env(&models, &all, &settings), env);
         assert!(shared_settings_env(&memory, &all, &json!({})).is_empty());
         // The repository's memory manifests ask for the model tools' key.
-        for dir in ["memory", "memory-mcp"] {
-            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../").join(dir).join("vulcanus-mcp.json");
-            assert_eq!(manifest(&path).unwrap().settings_from.unwrap(), vec!["vulcanus"], "{dir}");
-        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../memory/vulcanus-mcp.json");
+        assert_eq!(manifest(&path).unwrap().settings_from.unwrap(), vec!["vulcanus"]);
     }
 
     #[tokio::test]
@@ -1682,7 +1572,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[tokio::test]
-    #[ignore = "requires prepared charts project, real bwrap/pasta/uv and internet; provisions a private test runtime"]
+    #[ignore = "requires bun install, real bwrap/pasta and internet; provisions a private test runtime"]
     async fn live_charts_cli_uses_discovery_and_sandbox_for_each_harness() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("data");
@@ -1691,10 +1581,8 @@ mod tests {
         std::fs::create_dir(&resources).unwrap();
         std::fs::create_dir(&workspace).unwrap();
         std::fs::write(workspace.join("sales.csv"), "month,revenue\nJan,10\nFeb,20\n").unwrap();
-        let secret = temp.path().join("host-secret");
-        std::fs::write(&secret, "must stay hidden").unwrap();
-        std::fs::write(workspace.join("custom.py"),
-            "import os,sys,pathlib,plotly.express as px,pandas,scipy,statsmodels\nassert os.environ['HOME']=='/home/sandbox'\nassert not pathlib.Path(sys.argv[2]).exists()\npx.scatter(x=[1,2],y=[3,4]).write_html(sys.argv[1],include_plotlyjs=True)\n").unwrap();
+        std::fs::write(workspace.join("custom.vl.json"),
+            r#"{"data":{"url":"sales.csv"},"mark":"line","encoding":{"x":{"field":"month"},"y":{"field":"revenue","type":"quantitative"}}}"#).unwrap();
         let env = Environment::new(resources.clone());
         let sandbox = crate::sandbox::Sandbox::new(data.clone(), resources.clone());
         let cancel = CancellationToken::new();
@@ -1703,14 +1591,12 @@ mod tests {
         let servers = discover(&env, &resources, &data, Some(cwd), &json!({}), None).await;
         let charts = servers.iter().find(|s| s.manifest.id == "charts").unwrap();
         assert_eq!(charts.manifest.kind, Kind::Cli);
-        let launch = charts.launch.as_ref().expect("Run uv sync --project apps/charts-mcp first");
+        let launch = charts.launch.as_ref().expect("Run bun install at the repository root first");
         let paths = runtime_paths(std::iter::once(launch));
-        assert!(paths.iter().any(|p| p.ends_with("apps/charts-mcp")));
-        assert!(paths.iter().any(|p| p.ends_with("packages")));
         for harness in ["claude", "codex", "opencode"] {
             for args in [
                 vec!["generate_bar_plot", "--dataset", "sales.csv", "--out", harness, "--title", "Sales", "--x", "month", "--y", "revenue", "--png"],
-                vec!["run", "custom.py", "custom.html", secret.to_str().unwrap()],
+                vec!["render", "--spec", "custom.vl.json", "--out", "custom"],
             ] {
                 // The agent's shell launches the exact argv prefix from its CLI notice.
                 let mut command = env.command("sh").await;
@@ -1720,7 +1606,7 @@ mod tests {
                 let output = capture(command, 60, &cancel, None).await.unwrap();
                 assert_eq!(output.code, Some(0), "{harness}: {}", output.stderr);
             }
-            assert!(std::fs::read_to_string(workspace.join(format!("{harness}.html"))).unwrap().contains("Plotly.newPlot"));
+            assert!(std::fs::read_to_string(workspace.join(format!("{harness}.html"))).unwrap().contains("new vega.View"));
             assert!(workspace.join(format!("{harness}.png")).is_file());
         }
         assert!(workspace.join("custom.html").is_file());
@@ -1909,16 +1795,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn python_memory_launch_matches_the_python_manifest_contract() {
-        let env = Environment::new(PathBuf::from("/nonexistent-resources"));
-        if let Some(launch) = python_memory_launch(&env, false, Some("/work")).await {
-            assert_eq!(launch.name, "memory");
-            assert!(launch.args.contains(&"memory-mcp".to_string()));
-            assert_eq!(launch.args.last().map(String::as_str), Some("/work"));
-        }
-    }
-
-    #[tokio::test]
     async fn charts_bun_launch_prefers_path_then_dev_checkout() {
         let env = Environment::new(PathBuf::from("/nonexistent-resources"));
         let manifest = charts_launch_manifest();
@@ -1929,26 +1805,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn charts_python_launch_builds_uv_run_args() {
+    async fn charts_runs_from_the_checkout_with_bun() {
         let env = Environment::new(PathBuf::from("/nonexistent-resources"));
-        if let Some(launch) = charts_python_launch(&env, false).await {
-            assert_eq!(launch.name, "charts");
-            assert!(launch.args.contains(&"charts".to_string()));
-            assert!(launch.args.contains(&"--no-sync".to_string()) || launch.args.contains(&"run".into()));
-        }
-    }
-
-    #[tokio::test]
-    async fn charts_launch_prefers_bun_over_the_python_fallback() {
-        if let Some(bun) = charts_bun_launch(&Environment::new(PathBuf::from("/nonexistent-resources")), &charts_launch_manifest(), false).await {
-            if bun.args.iter().any(|a| a.ends_with("src/index.ts") || a.ends_with("dist/index.js")) {
-                assert!(bun.args[0] == "run");
-            }
-            // A Bun launch must win over the Python fallback; never the other way around.
+        if which::which("bun").is_err() || which::which("vulcanus-charts").is_ok() {
             return;
         }
-        let py = charts_python_launch(&Environment::new(PathBuf::from("/nonexistent-resources")), false).await;
-        assert!(py.is_some(), "Bun port missing and no Python fallback found");
+        let launch = charts_bun_launch(&env, &charts_launch_manifest(), false).await.expect("the checkout's apps/charts");
+        assert_eq!(launch.args[0], "run");
+        assert!(launch.args.iter().any(|a| a.ends_with("apps/charts/src/index.ts") || a.ends_with("apps/charts/dist/index.js")), "{:?}", launch.args);
     }
 
     #[tokio::test]

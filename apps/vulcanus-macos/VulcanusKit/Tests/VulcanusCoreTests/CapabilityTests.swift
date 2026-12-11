@@ -302,12 +302,10 @@ import Testing
         let settings = AppSettings(capabilityEnv: ["vulcanus": ["DESERT_ANT_API_KEY": " dal_1 ", "PATH": "/evil"]])
         #expect(memory.settingsEnvironment(settings, sharedFrom: [models, memory]) == ["DESERT_ANT_API_KEY": "dal_1"])
         #expect(memory.settingsEnvironment(AppSettings(), sharedFrom: [models, memory]).isEmpty)
-        // The repository's memory manifests ask for the model tools' key.
+        // The repository's memory manifest asks for the model tools' key.
         let apps = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../..").standardized
-        for dir in ["memory", "memory-mcp"] {
-            let manifest = try #require(CapabilityManifest.load(apps.appending(path: "\(dir)/vulcanus-mcp.json")))
-            #expect(manifest.settingsFrom == ["vulcanus"], "\(dir)")
-        }
+        let repository = try #require(CapabilityManifest.load(apps.appending(path: "memory/vulcanus-mcp.json")))
+        #expect(repository.settingsFrom == ["vulcanus"])
     }
 
     @Test func settingsEnvironmentPassesOnlyDeclaredNonBlankKeys() {

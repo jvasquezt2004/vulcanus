@@ -2,7 +2,7 @@
 
 Use a CLI for independent file operations, batch processing, or a library environment the agent can script. Use MCP when a running process needs to retain a live session, loaded models, or shared results. A skill explains when and how to use either interface. For the whole path (CLI + skill, installing the CLI's npm or PyPI libraries, and scripts bundled inside a skill), see [adding-a-skill.md](adding-a-skill.md).
 
-The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run **on the host** through the app's supervisor and a stdio bridge from the sandboxed harness; they need no MCP server or search index. Only register commands you trust. A manifest can set `"runtime": "sandbox"` to keep a dependency-free CLI inside the sandbox instead. The charts project is a complete example: [manifest](../apps/charts/vulcanus-capability.json) (the Bun port — the desktop prefers it), [entry point](../apps/charts/src/index.ts), [the Python fallback](../apps/charts-mcp/vulcanus-capability.json) (used when the Bun port is unavailable), and [skill](../skills/chart-selection/SKILL.md).
+The desktop discovers CLI and MCP capabilities through the same catalog. CLI commands run **on the host** through the app's supervisor and a stdio bridge from the sandboxed harness; they need no MCP server or search index. Only register commands you trust. A manifest can set `"runtime": "sandbox"` to keep a dependency-free CLI inside the sandbox instead. The charts project is a complete example: [manifest](../apps/charts/vulcanus-capability.json), [entry point](../apps/charts/src/index.ts) and [skill](../skills/chart-selection/SKILL.md).
 
 ## 1. Build a command
 
@@ -109,7 +109,7 @@ On macOS and Linux the CLI runs on the host, so it sees your real dependencies, 
 
 ## 4. Validate before removing an MCP interface
 
-For charts, make sure the Bun port is available (`bun install` in `apps/charts`, or the desktop's PATH-installed `vulcanus-charts`) — or fall back to the Python charts-mcp project (`uv sync --project apps/charts-mcp`) — then start or rebuild the desktop and refresh capabilities. **Chart generation** should say **CLI**. In a separate working folder, try:
+For charts, make sure the CLI is available (`bun install` at the repository root, or `vulcanus-charts` on PATH), then start or rebuild the desktop and refresh capabilities. **Chart generation** should say **CLI**. In a separate working folder, try:
 
 - A bar chart from CSV, then a second chart in the same chat.
 - A chart with `--png` and several charts in one batch.
@@ -146,17 +146,18 @@ bun build --compile ./src/index.ts --outfile my-cli
 
 Discovery resolves `my-cli` on the host PATH; the supervisor starts it directly. No project runtime, no `pyproject.toml`, no sandbox grants needed. The app binary is the only thing the sandbox sees (as the bridge stub).
 
-**Bun workspace app (what `apps/algo` does).** Give the manifest the installed command name and a `bun` entry; the desktop runs `vulcanus-algo` when it is on PATH, otherwise `bun run <project>/dist/index.js` (when built) or the entry, with the bundled pinned bun when the user has none:
+**Bun workspace app (what `apps/image-processing` does).** Give the manifest the installed command name and a `bun` entry; the desktop runs `vulcanus-image-processing` when it is on PATH, otherwise `bun run <project>/dist/index.js` (when built) or the entry, with the bundled pinned bun when the user has none:
 
 ```json
 {
-  "id": "algo", "kind": "cli", "name": "Algorithms", "description": "Graphs, flows, geometry, matching and scheduling.",
-  "command": "vulcanus-algo",
-  "bun": "src/index.ts"
+  "id": "image-processing", "kind": "cli", "name": "Image processing", "description": "Remove the background from photos.",
+  "command": "vulcanus-image-processing",
+  "bun": "src/index.ts",
+  "platforms": ["darwin-arm64", "linux-x64", "linux-arm64"]
 }
 ```
 
-Add the app to the root `package.json` workspaces and build its CLI with `runCli` from `vulcanus-kit` (zod schemas, the same `list`/`--help`/`catalog`/exit-code contract as the Python toolkit). To ship it in releases and the Homebrew tap, add a `vulcanus.release` block to its `package.json` (`command`, `entries`, native `external` packages, `platforms`, a `smoke` test); `scripts/release/package.ts` and the release workflow pick it up. [`apps/algo`](../apps/algo) and [`skills/algorithms`](../skills/algorithms/SKILL.md) are a complete small example; [`apps/math`](../apps/math) and [`apps/ml`](../apps/ml) are the Python equivalents (`mcp-toolkit` base only, heavy imports inside `run`).
+Add the app to the root `package.json` workspaces and build its CLI with `runCli` from `vulcanus-kit` (zod schemas, the same `list`/`--help`/`catalog`/exit-code contract as the Python toolkit). To ship it in releases and the Homebrew tap, add a `vulcanus.release` block to its `package.json` (`command`, `entries`, native `external` packages, `platforms`, a `smoke` test); `scripts/release/package.ts` and the release workflow pick it up. [`apps/image-processing`](../apps/image-processing) and [`skills/image-processing`](../skills/image-processing/SKILL.md) are a complete small example (a native addon, a pinned model, tests).
 
 **Interpreter plus script.** Use `args` for the fixed prefix. Relative paths beginning with `./` or `../` resolve against the capability's project directory, so the manifest works in a checkout and in a bundle:
 

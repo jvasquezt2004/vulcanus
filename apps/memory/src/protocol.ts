@@ -1,4 +1,4 @@
-/** Byte-identical port of apps/memory-mcp/src/memory_mcp/protocol.py — the words an agent is told. */
+/** Byte-identical port of the retired Python memory-mcp's protocol.py — the words an agent is told (also in docs/memory-protocol.md). */
 import { oneLine } from "./shared";
 import type { Memory } from "./store";
 

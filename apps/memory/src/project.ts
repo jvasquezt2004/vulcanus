@@ -1,4 +1,4 @@
-/** Stable, explicit project scope selection — a port of apps/memory-mcp/src/memory_mcp/project.py. */
+/** Stable, explicit project scope selection — ported from the retired Python memory-mcp (project.py). */
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

@@ -1,6 +1,16 @@
 # Modular Capabilities Architecture & Migration Plan (Bun + Python)
 
-Status: Phases 0–5 done in this checkout: Python diet, Bun gateway, Bun memory, Bun charts, the model tools on Desert Ant Labs' JavaScript SDK (`apps/models`, replacing the Python `apps/mcp`), warm host supervisor, bundled pinned bun, release CI + Homebrew tap, and the `algo` / `math` / `ml` capabilities. Not done: the desktop's one-click capability installer (Phase 4) and retiring the Python charts/memory fallbacks.
+Status: Phases 0–5 done in this checkout: Python diet, Bun gateway, Bun memory, Bun charts, the model tools on Desert Ant Labs' JavaScript SDK (`apps/models`, replacing the Python `apps/mcp`), warm host supervisor, bundled pinned bun, release CI + Homebrew tap, and the `algo` / `math` / `ml` capabilities. The Python charts/memory fallbacks are retired. Not done: the desktop's one-click capability installer (Phase 4).
+
+> **Update (2026-12-10):** the Phase 5 CLIs (`apps/algo`, `apps/math`, `apps/ml` and their skills) were removed as
+> unfinished, and `apps/media-mcp` (Python, Eraser on MLX/ONNX) was ported to the Bun CLI `apps/image-processing`
+> (Eraser on ONNX Runtime, with the `image-processing` skill). The Python fallbacks `apps/charts-mcp` and
+> `apps/memory-mcp` were retired once the Bun ports covered everything they did: charts gained OLS/LOWESS trendlines,
+> the KDE distplot curve, pie `pull`, notched boxes with means, and 3D scatter/bubble charts (a raw Vega spec), with the
+> statistics pinned to numpy/statsmodels/scipy values; memory keeps a `memory.db` the Python port wrote
+> (`apps/memory/test/fixtures/python/`) and must open it and print the same startup context, and its agent eval moved
+> to `apps/memory/evals/memory-eval.ts`. Only the Python toolkit and its fallback gateway remain. The sections below
+> describe the plan as it was written.
 
 Goal: keep Vulcanus fast, small on disk, low-RAM, and truly modular as new capabilities (charts, algorithms, math, optimization, classical machine learning, and beyond) are added—using **TypeScript on Bun** for MCP infrastructure, charts, and stateless CLIs, while keeping **Python (`uv`)** as opt-in capabilities for local ONNX/LiteRT/MLX models (`apps/mcp`, `apps/media-mcp`) and scientific/tabular ML (`math`, `ml`).
 

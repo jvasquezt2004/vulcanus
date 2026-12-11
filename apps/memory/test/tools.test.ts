@@ -14,7 +14,7 @@ function fresh() {
 
 const textOf = (result: any): string => result.content?.[0]?.text ?? "";
 
-describe("memory tools parity with apps/memory-mcp", () => {
+describe("memory tools", () => {
   test("remember saves and returns similar memories", async () => {
     const { server } = fresh();
     const r1 = await server.callTool("memory_remember", { text: "Ana lives in Berlin", entities: ["Ana", "Berlin"] }) as any;

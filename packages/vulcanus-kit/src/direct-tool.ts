@@ -1,6 +1,6 @@
 /** The direct-tool contract: a named tool with a zod schema, a definition, and an execute.
  *
- * Ported from apps/memory-mcp/src/memory_mcp/global_tool.py (the Python `GlobalTool`), minus the
+ * Ported from the retired Python memory-mcp's `GlobalTool` (global_tool.py), minus the
  * class machinery: a plain object works the same in TypeScript, and the error boundary lives here
  * so every direct server gets the same `Invalid arguments for <tool>: …` wording.
  */
