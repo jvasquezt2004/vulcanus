@@ -37,6 +37,11 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+/// Set for every host process (and, through the router, its downstream servers). ONNX Runtime, loaded by the
+/// model tools, the gateway's embeddings and image processing, otherwise writes a device ID and an event database
+/// into the user's home; it reads this only when the process starts.
+pub const HOST_ENV: [(&str, &str); 1] = [("ORT_DISABLE_TELEMETRY", "1")];
+
 /// Hidden subcommand of the app binary used as the stdio command given to harnesses.
 pub const SUBCOMMAND: &str = "__bridge";
 
@@ -253,7 +258,7 @@ impl Supervisor {
             }
         }
         let mut command = tokio::process::Command::new(&launch.command);
-        command.args(&launch.args).args(&handshake.args).envs(&launch.env);
+        command.args(&launch.args).args(&handshake.args).envs(HOST_ENV).envs(&launch.env);
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
@@ -341,7 +346,7 @@ impl Supervisor {
             }
         }
         let mut command = tokio::process::Command::new(&launch.command);
-        command.args(&launch.args).args(&handshake.args).envs(&launch.env).kill_on_drop(true);
+        command.args(&launch.args).args(&handshake.args).envs(HOST_ENV).envs(&launch.env).kill_on_drop(true);
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
@@ -375,7 +380,7 @@ impl Supervisor {
         let launch = self.launches.read().unwrap().get(id).cloned()
             .ok_or_else(|| format!("No host launch registered for {id}"))?;
         let mut command = tokio::process::Command::new(&launch.command);
-        command.args(&launch.args).args(extra).envs(&launch.env);
+        command.args(&launch.args).args(extra).envs(HOST_ENV).envs(&launch.env);
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
