@@ -1,8 +1,0 @@
-{
-  "id": "ml",
-  "kind": "cli",
-  "name": "Tabular ML",
-  "description": "Profile datasets, query CSV/Parquet/JSON files with SQL, train and cross-validate models (linear, random forest, gradient boosting), predict and evaluate (polars, scikit-learn).",
-  "command": "vulcanus-ml",
-  "overrideEnv": "VULCANUS_ML_PROJECT"
-}

@@ -1,0 +1,10 @@
+{
+  "id": "image-processing",
+  "kind": "cli",
+  "name": "Image processing",
+  "description": "Process images on this machine: remove the background from a photo (transparent PNG cutout and alpha mask) with a local model. Run `image-processing list` for the commands.",
+  "command": "vulcanus-image-processing",
+  "bun": "src/index.ts",
+  "platforms": ["darwin-arm64", "linux-x64", "linux-arm64"],
+  "overrideEnv": "VULCANUS_IMAGE_PROCESSING_PROJECT"
+}

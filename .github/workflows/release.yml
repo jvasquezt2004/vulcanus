@@ -43,7 +43,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Test the Bun capabilities
         run: |
-          for dir in packages/vulcanus-kit apps/gateway apps/memory apps/charts apps/models apps/algo; do
+          for dir in packages/vulcanus-kit apps/gateway apps/memory apps/charts apps/models apps/image-processing; do
             (cd "$dir" && bun test && bunx tsc --noEmit)
           done
       - name: Package

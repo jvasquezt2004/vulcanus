@@ -8,8 +8,8 @@
     "apps/memory",
     "apps/charts",
     "apps/models",
-    "apps/algo",
-    "apps/ffmpef"
+    "apps/ffmpef",
+    "apps/image-processing"
   ],
   "trustedDependencies": [
     "ffmpeg-static",

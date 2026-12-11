@@ -10,10 +10,10 @@ code, that code can live in one of two places, and the choice decides where it r
 | Tests, typecheck, releases | Yes (`bun test`, `uv run pytest`, release archives, Homebrew) | No; keep scripts small |
 | Use it for | Real tools: data processing, numerical work, anything with dependencies or worth testing | Glue: a template filler, a small formatter, a checklist script |
 
-The repository's own skills all use **A**: [`skills/algorithms`](../skills/algorithms/SKILL.md) drives the Bun CLI in
-[`apps/algo`](../apps/algo), and [`skills/math-statistics`](../skills/math-statistics/SKILL.md) and
-[`skills/tabular-ml`](../skills/tabular-ml/SKILL.md) drive the Python CLIs in [`apps/math`](../apps/math) and
-[`apps/ml`](../apps/ml). Prefer it whenever the code needs a library.
+The repository's own skills all use **A**: [`skills/video-editing`](../skills/video-editing/SKILL.md) drives the Bun
+CLI in [`apps/ffmpef`](../apps/ffmpef), [`skills/image-processing`](../skills/image-processing/SKILL.md) the one in
+[`apps/image-processing`](../apps/image-processing), and [`skills/chart-selection`](../skills/chart-selection/SKILL.md)
+the charts CLI in [`apps/charts`](../apps/charts). Prefer it whenever the code needs a library.
 
 ```text
 apps/
@@ -82,7 +82,7 @@ The example is `vulcanus-dates`, a CLI that counts business days with the [`date
 }
 ```
 
-Copy `apps/algo/tsconfig.json` next to it, then add `"apps/dates"` to `workspaces` in the repository's root
+Copy `apps/image-processing/tsconfig.json` next to it, then add `"apps/dates"` to `workspaces` in the repository's root
 `package.json`. Bun installs every workspace together, and `vulcanus-kit` resolves as `workspace:*`.
 
 ### 2. Install its libraries
@@ -180,7 +180,7 @@ addons and packages that read their own files cannot be bundled:
 
 The example is `vulcanus-holidays`, which lists public holidays with the
 [`holidays`](https://pypi.org/project/holidays/) package. Python suits scientific and data libraries (numpy, scipy,
-polars, scikit-learn); `apps/math` and `apps/ml` are the full-size versions of this.
+polars, scikit-learn).
 
 ### 1. Create the project
 
