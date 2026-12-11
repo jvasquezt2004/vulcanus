@@ -18,8 +18,9 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { CliError, ffmpegBinary, probe, runFfmpeg, runFfmpegCapture, type Options, type Script } from "../src/shared";
+import { channelCount, CliError, ffmpegBinary, originalPath, probe, runFfmpeg, runFfmpegCapture, type Options, type Script } from "../src/shared";
 import { PRESETS, PRESET_NAMES, type Preset } from "./presets";
+import { normalizeFilter } from "../loudness/normalize";
 
 /** The loudness target for delivery presets (platform normalisation loudspecks). */
 const LOUDNESS_TARGET = { i: -14, tp: -1.5, lra: 11 };
@@ -106,16 +107,29 @@ async function measureLoudness(input: string): Promise<Loudness | undefined> {
   }
 }
 
-/** The two-pass loudnorm filter arguments; measured values make it linear when possible. */
-function loudnormArgs(measured: Loudness | undefined): string {
-  const base = `loudnorm=I=${LOUDNESS_TARGET.i}:TP=${LOUDNESS_TARGET.tp}:LRA=${LOUDNESS_TARGET.lra}`;
-  if (measured === undefined) return base;
-  const finite = (value: string): boolean => Number.isFinite(Number(value)) && Number(value) > -70;
-  if (!finite(measured.input_i)) return base; // silence: nothing to normalise linearly
-  return (
-    `${base}:measured_I=${Number(measured.input_i).toFixed(2)}:measured_TP=${Number(measured.input_tp).toFixed(2)}` +
-    `:measured_LRA=${Number(measured.input_lra).toFixed(2)}:measured_thresh=${Number(measured.input_thresh).toFixed(2)}:offset=0`
-  );
+/** The sample rate the preset delivers (its -ar), else the source's. */
+function outputRate(preset: Preset, sourceRate: number | undefined): number {
+  const at = preset.audio?.indexOf("-ar") ?? -1;
+  const rate = at >= 0 ? Number(preset.audio![at + 1]) : Number.NaN;
+  return Number.isFinite(rate) ? rate : (sourceRate ?? 48000);
+}
+
+/** The loudness filter: an exact gain with a true-peak guard after a measurement, otherwise
+ *  (no measurement, or as a fallback) loudnorm's own dynamic mode. */
+function loudnessFilter(measured: Loudness | undefined, sampleRate: number): string {
+  const exact = measured === undefined ? undefined : normalizeFilter(measured, LOUDNESS_TARGET.i, LOUDNESS_TARGET.tp, sampleRate);
+  return exact ?? `loudnorm=I=${LOUDNESS_TARGET.i}:TP=${LOUDNESS_TARGET.tp}:LRA=${LOUDNESS_TARGET.lra}`;
+}
+
+/** The preset's audio encoder arguments with the bitrate scaled for more than two channels (a
+ *  stereo rate spread over 5.1 starves the codec, and its overshoot breaks the true-peak target). */
+function audioArgs(audio: string[], channels: number | undefined): string[] {
+  const at = audio.indexOf("-b:a");
+  if (at < 0 || channels === undefined || channels <= 2) return audio;
+  const kbps = Number(/^(\d+)k$/.exec(audio[at + 1] ?? "")?.[1]);
+  if (!Number.isFinite(kbps)) return audio;
+  const scaled = Math.min(640, Math.round((kbps * channels) / 2 / 32) * 32);
+  return audio.map((value, index) => (index === at + 1 ? `${scaled}k` : value));
 }
 
 /** Fail when a file lost its alpha (every alpha byte opaque). VP9 files need the libvpx-vp9
@@ -134,11 +148,12 @@ async function verifyAlpha(file: string, decoder?: string): Promise<void> {
   if (minAlpha >= 250) throw new Error(`${file} lost its alpha channel (every alpha value is 255)`);
 }
 
+
 /** The output path: -o when given, otherwise <stem>_export_<preset><ext> (png-sequence: a folder). */
 function exportOutput(input: string, presetName: string, preset: Preset, options: Options): string {
   const override = options.optional("out") ?? options.optional("o");
   if (override !== undefined) return override;
-  const parsed = path.parse(input);
+  const parsed = path.parse(originalPath(input));
   const ext = preset.ext || parsed.ext;
   return path.join(parsed.dir, `${parsed.name}_export_${presetName}${ext}`);
 }
@@ -160,7 +175,7 @@ function listText(): string {
     "         centre-crop or stretch); --no-normalize reports the loudness and delivers the sound",
     "         as it is; --alpha-mode straight|premultiplied converts the matte of alpha masters;",
     "         -o PATH writes there instead of <name>_export_<preset><ext>.",
-    `Loudness: delivery presets normalise to ${LOUDNESS_TARGET.i} LUFS integrated (EBU R128, two-pass loudnorm).`,
+    `Loudness: delivery presets normalise to ${LOUDNESS_TARGET.i} LUFS integrated (EBU R128: measured, then an exact gain with a 4x-oversampled limiter holding the true peak under ${LOUDNESS_TARGET.tp} dBTP).`,
     "Masters (prores, dnxhr*, alpha masters, key-fill) keep the source size and rate;",
     "--preset copy re-encodes nothing.",
   );
@@ -311,20 +326,20 @@ export const exportMedia: Script = {
           `(${presetName} targets ${LOUDNESS_TARGET.i} LUFS; delivering the sound as it is)`,
         );
       } else {
-        audioFilter = loudnormArgs(measured);
+        audioFilter = loudnessFilter(measured, outputRate(preset, info.sampleRate));
       }
     }
 
     const args = ["-i", input];
     // A webm alpha source decodes with alpha only through the libvpx-vp9 decoder wrapper.
-    if (input.toLowerCase().endsWith(".webm") && preset.requireAlpha) {
+    if (originalPath(input).toLowerCase().endsWith(".webm") && preset.requireAlpha) {
       args.unshift("-c:v", "libvpx-vp9");
     }
     if (graphs.length > 0) args.push("-filter_complex", graphs.join(";"), "-map", vout);
     else args.push("-map", "0:v:0");
     if (info.hasAudio) {
       args.push("-map", "0:a?");
-      if (preset.audio !== undefined) args.push("-c:a", ...preset.audio);
+      if (preset.audio !== undefined) args.push("-c:a", ...audioArgs(preset.audio, channelCount(info.layout)));
       if (audioFilter !== undefined) args.push("-af", audioFilter);
     }
     if (preset.video !== undefined) args.push("-c:v", ...(preset.av1 ? av1Encoder() : preset.video));
@@ -336,8 +351,8 @@ export const exportMedia: Script = {
     } catch (error) {
       // The measured (linear) loudnorm can fail on extreme material: retry with the plain
       // dynamic filter before giving up.
-      if (audioFilter !== undefined && audioFilter.includes("measured_")) {
-        args[args.indexOf("-af") + 1] = loudnormArgs(undefined);
+      if (audioFilter !== undefined && !audioFilter.startsWith("loudnorm")) {
+        args[args.indexOf("-af") + 1] = loudnessFilter(undefined, outputRate(preset, info.sampleRate));
         await runFfmpeg([...args, output]);
       } else {
         throw error;

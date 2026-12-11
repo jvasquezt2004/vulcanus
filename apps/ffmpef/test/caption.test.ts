@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import ffmpegPath from "ffmpeg-static";
 import { cli, makeFixture, resolved, work } from "./support";
-import { buildAss, groupWords, parseSrt, parseWordCues, STYLE_PRESETS, STYLES, type AssStyle } from "../caption/captions";
+import { buildAss, fontForLanguage, groupWords, parseSrt, parseWordCues, STYLE_PRESETS, STYLES, type AssStyle } from "../caption/captions";
 import { catalogFonts, resolveFont } from "../caption/fonts";
 
 const ffmpeg = ffmpegPath!;
@@ -103,6 +103,24 @@ describe("caption", () => {
     expect(cli("--caption", "--write-srt", "x.srt").exitCode).toBe(2); // no --text
     expect(cli(video, "--caption", "--write-srt", "x.srt").exitCode).toBe(2); // sidecar mode takes no video
     expect(cli(video, "--caption", "--srt", srt, "--lang", "xx").exitCode).toBe(2); // unknown language
+  }, 60_000);
+});
+
+describe("fontForLanguage", () => {
+  test("Latin-script languages keep the style font; other scripts get a covering font", () => {
+    for (const lang of ["es", "fr", "en", "de", "pt-BR", "it_IT", "PL"]) expect(fontForLanguage(lang)).toBeUndefined();
+    expect(fontForLanguage("ko")).toBe("NanumGothic");
+    expect(fontForLanguage("zh")).toBe("Noto Sans CJK SC");
+    expect(fontForLanguage("zh-TW")).toBe("Noto Sans CJK TC");
+    expect(fontForLanguage("uk")).toBe("DejaVu Sans");
+    expect(fontForLanguage("he")).toBe("Noto Sans Hebrew");
+    expect(() => fontForLanguage("xx")).toThrow();
+  });
+
+  test("--lang es burns with the style font", () => {
+    const out = cli(video, "--caption", "--srt", srt, "--lang", "es", "--out", "lang_es.mp4");
+    expect(out.exitCode).toBe(0);
+    expect(brightPixels(path.join(work, "lang_es.mp4"), 1.6)).toBeGreaterThan(0);
   }, 60_000);
 });
 

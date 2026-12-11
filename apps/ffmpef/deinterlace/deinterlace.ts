@@ -4,7 +4,7 @@
  *   ffmpef broadcast.mxf --deinterlace --mode field --parity tff   keep the top field (half height)
  *   ffmpef mixed.mov --deinterlace --only-interlaced           pass progressive sources through untouched
  *
- * --mode bob (the default) spatially deinterlaces every frame with yadif; --parity tff|bff
+ * --mode bob (the default) turns every field into a frame with yadif (25i becomes 50p); --parity tff|bff
  * assumes the field order (auto by default). --mode field keeps a single field, which halves
  * the height — it needs --parity so the field to keep is explicit. --only-interlaced runs the
  * idet detection first and stream-copies the input when it finds no interlacing.
@@ -44,11 +44,11 @@ export const deinterlace: Script = {
     }
 
     // Field mode keeps one field (the top field of TFF footage is the even rows); bob mode
-    // spatially deinterlaces with yadif.
+    // turns each field into a full frame with yadif (send_field: the frame rate doubles).
     const filter =
       mode === "field"
         ? `crop=iw:ih/2:0:${parity === "tff" ? 0 : 1}`
-        : `yadif=mode=send_frame:parity=${parity ?? "auto"}`;
+        : `yadif=mode=send_field:parity=${parity ?? "auto"}`;
     await runFfmpeg([
       "-i", input,
       "-filter_complex", `[0:v]${filter}[vout]`,

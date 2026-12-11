@@ -12,7 +12,7 @@
  * none (default), name (each tile's file stem) or any text stamps every tile.
  */
 import * as fs from "node:fs";
-import { CliError, filterPath, outputPath, probe, runFfmpeg, type Options, type Script } from "../src/shared";
+import { CliError, drawtextText, filterPath, outputPath, probe, runFfmpeg, type Options, type Script } from "../src/shared";
 import { findFontFile } from "../caption/fonts";
 
 /** Round down to a positive even number (xstack/yuv420p want even frame sizes). */
@@ -31,9 +31,25 @@ function intOption(options: Options, name: string): number | undefined {
   return value;
 }
 
-/** Escape a drawtext label for the filtergraph (the text is wrapped in single quotes). */
-function escapeLabel(text: string): string {
-  return text.replace(/\\/g, "\\\\").replace(/'/g, "\\$&");
+/** Average glyph advance as a share of the font size (a conservative figure for sans fonts). */
+const GLYPH_WIDTH = 0.62;
+/** Smallest readable label size, in pixels. */
+const MIN_LABEL_SIZE = 10;
+
+/** Fit a label into a cell: the font size shrinks with the text so it never runs past the cell's
+ *  right edge, and text too long even at MIN_LABEL_SIZE is cut with an ellipsis. */
+export function fitLabel(text: string, cellWidth: number, cellHeight: number): { text: string; fontSize: number; border: number } {
+  const preferred = Math.max(14, Math.round(cellHeight * 0.08));
+  const room = (size: number) => cellWidth - 16 - 2 * Math.max(2, Math.round(size / 4));
+  const chars = Math.max(1, [...text].length);
+  let fontSize = Math.min(preferred, Math.floor(room(preferred) / (chars * GLYPH_WIDTH)));
+  let fitted = text;
+  if (fontSize < MIN_LABEL_SIZE) {
+    fontSize = Math.min(preferred, MIN_LABEL_SIZE);
+    const keep = Math.max(1, Math.floor(room(fontSize) / (fontSize * GLYPH_WIDTH)) - 1);
+    fitted = [...text].slice(0, keep).join("") + "…";
+  }
+  return { text: fitted, fontSize, border: Math.max(2, Math.round(fontSize / 4)) };
 }
 
 export const grid: Script = {
@@ -118,11 +134,11 @@ export const grid: Script = {
         `,fps=${fps},scale=${cellWidth}:${cellHeight}:force_original_aspect_ratio=decrease:flags=lanczos,` +
         `pad=${cellWidth}:${cellHeight}:(ow-iw)/2:(oh-ih)/2:color=${fill},setsar=1,format=yuv420p`;
       if (label !== "none") {
-        const text = label === "name" ? files[i]!.split("/").pop()!.replace(/\.[^.]*$/, "") : label;
-        const fontSize = Math.max(14, Math.round(cellHeight * 0.08));
+        const name = label === "name" ? files[i]!.split("/").pop()!.replace(/\.[^.]*$/, "") : label;
+        const { text, fontSize, border } = fitLabel(name, cellWidth, cellHeight);
         chain +=
-          `,drawtext=fontfile=${filterPath(fontFile!)}:text='${escapeLabel(text)}':fontsize=${fontSize}` +
-          `:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=${Math.max(2, Math.round(fontSize / 4))}` +
+          `,drawtext=fontfile=${filterPath(fontFile!)}:expansion=none:text='${drawtextText(text)}':fontsize=${fontSize}` +
+          `:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=${border}` +
           `:x=8:y=h-th-8`;
       }
       tiles.push(`${chain}[t${i}]`);

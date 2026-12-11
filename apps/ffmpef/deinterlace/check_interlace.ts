@@ -11,6 +11,7 @@ import { detectInterlace, interlaceReport } from "./detect";
 
 export const checkInterlace: Script = {
   name: "check-interlace",
+  normalizeAudio: false,
   description: "Detect interlacing with the idet filter and print the verdict (interlaced/progressive/mixed/undetermined); no output file.",
   usage: "no options; prints one report line (verdict, field order and the idet counts) to stdout",
   async run(input: string, _options: Options): Promise<string> {

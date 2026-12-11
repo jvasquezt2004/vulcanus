@@ -53,3 +53,18 @@ export function measure(file: string, mode: "mono" | "side" = "mono", fromSec = 
   }
   return n > 0 ? Math.sqrt(sum / n) : 0;
 }
+/** Sample peak (astats, float) and true peak (ebur128) of a file's audio, in dB. */
+export function peaks(file: string): { sample: number; truePeak: number } {
+  const out = Bun.spawnSync([ffmpeg, "-hide_banner", "-i", file, "-map", "0:a:0", "-af", "astats=measure_perchannel=0,ebur128=peak=true", "-f", "null", "-"]);
+  const text = out.stderr.toString();
+  const sample = /Peak level dB:\s*(-?[\d.]+|-inf)/.exec(text)?.[1];
+  const truePeak = [...text.matchAll(/True peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf)/g)].pop()?.[1];
+  return { sample: Number(sample ?? Number.NaN), truePeak: Number(truePeak ?? Number.NaN) };
+}
+
+/** Integrated loudness (LUFS, ebur128) of a file's first audio stream. */
+export function integratedLoudness(file: string): number {
+  const out = Bun.spawnSync([ffmpeg, "-hide_banner", "-i", file, "-map", "0:a:0", "-af", "ebur128", "-f", "null", "-"]);
+  const found = [...out.stderr.toString().matchAll(/\bI:\s*(-?[\d.]+)\s*LUFS/g)].pop()?.[1];
+  return Number(found ?? Number.NaN);
+}

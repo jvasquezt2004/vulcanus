@@ -5,6 +5,8 @@
  * Exit codes: 0 success, 1 execution failure, 2 invalid arguments (CliError).
  */
 import ffmpegPath from "ffmpeg-static";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 /** Bad arguments and bad input: the CLI turns these into exit code 2. */
@@ -17,8 +19,18 @@ export function ffmpegBinary(): string {
   return ffmpegPath;
 }
 
-/** Run the bundled ffmpeg and return its stderr; on failure throw with the last lines. */
+/** The file ffmpeg writes: the last argument, unless it is a pipe, an input or an image pattern. */
+function outputArgument(args: string[]): string | undefined {
+  const last = args[args.length - 1];
+  if (last === undefined || last === "-" || last.startsWith("-") || last.startsWith("pipe:") || last.includes("%")) return undefined;
+  for (let i = 0; i < args.length - 1; i++) if (args[i] === "-i" && args[i + 1] === last) return undefined;
+  return last;
+}
+
+/** Run the bundled ffmpeg and return its stderr; on failure throw with the last lines, and remove
+ *  the (empty or partial) output file the failed run left behind. */
 export async function runFfmpegCapture(args: string[]): Promise<string> {
+  const started = Date.now();
   const proc = Bun.spawn([ffmpegBinary(), "-hide_banner", "-nostdin", ...args], {
     stdout: "pipe",
     stderr: "pipe",
@@ -26,10 +38,22 @@ export async function runFfmpegCapture(args: string[]): Promise<string> {
   const stderr = await new Response(proc.stderr).text();
   const code = await proc.exited;
   if (code !== 0) {
+    removePartialOutput(outputArgument(args), started);
     const tail = stderr.trim().split("\n").slice(-6).join("\n");
     throw new Error(`ffmpeg exited with code ${code}:\n${tail}`);
   }
   return stderr;
+}
+
+/** Delete a file the failed run wrote (modified since it started): it is empty or truncated. */
+function removePartialOutput(file: string | undefined, started: number): void {
+  if (file === undefined) return;
+  try {
+    const stat = fs.statSync(file);
+    if (stat.isFile() && stat.mtimeMs >= started - 1000) fs.unlinkSync(file);
+  } catch {
+    // Never written, or already gone.
+  }
 }
 
 /** Run the bundled ffmpeg with -y (overwrite); on failure throw with the last lines of its stderr. */
@@ -143,17 +167,32 @@ export class Options {
   }
 }
 
+/** Normalised stand-ins for inputs (stand-in path → the file the user named); see normalizeInput. */
+const STAND_INS = new Map<string, string>();
+
+/** The file the user named for an input path (the input itself unless it is a normalised stand-in). */
+export function originalPath(file: string): string {
+  return STAND_INS.get(file) ?? file;
+}
+
 /** Output path: --out when given, otherwise `<stem>_<script><ext>` next to the input. */
 export function outputPath(input: string, script: string, options: Options): string {
   const override = options.optional("out") ?? options.optional("o");
   if (override) return override;
-  const parsed = path.parse(input);
+  const parsed = path.parse(originalPath(input));
   return path.join(parsed.dir, `${parsed.name}_${script}${parsed.ext}`);
 }
 
 /** Escape a path (or any value) for use inside an ffmpeg filter argument. */
 export function filterPath(file: string): string {
   return file.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'").replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+}
+
+/** Escape text for drawtext's text='...' option: inside the quotes, backslashes, colons and
+ *  percent signs still need a backslash (the option parser splits on unescaped colons). An ASCII
+ *  apostrophe cannot survive both quoting levels, so it is drawn as the typographic one (’). */
+export function drawtextText(text: string): string {
+  return text.replace(/\\/g, "\\\\").replace(/'/g, "\u2019").replace(/:/g, "\\:").replace(/%/g, "\\%");
 }
 
 /** The input's audio stream reference for -map / filtergraphs: `0:a`, or `0:a:N` with --audio-stream. */
@@ -220,6 +259,8 @@ export interface Probe {
   pixFmt?: string;
   /** Channel layout of the first audio stream, e.g. "mono", "stereo", "5.1". */
   layout?: string;
+  /** Channel layout of every audio stream, in order ("" when not reported). */
+  layouts: string[];
   /** Sample rate of the first audio stream in Hz. */
   sampleRate?: number;
 }
@@ -238,15 +279,18 @@ export async function probe(file: string): Promise<Probe> {
   // The rate follows the dimensions as "25 fps" (or "25 tbr" for variable-rate sources).
   const rate = video ? /(\d+(?:\.\d+)?)\s+(?:fps|tbr)\b/.exec(video[1]!) : null;
   const pixFmt = video ? /\b((?:yuv|rgb|gbr|nv12|nv21|p010|p016|ayuv|ya8|abgr|bgra|x2bgr|xbrg|monow|monob|gray)[a-z0-9]*)\b/.exec(video[1]!) : null;
-  let layout: string | undefined;
   let sampleRate: number | undefined;
-  if (audio) {
-    const fields = audio[1]!.split(",").map((field) => field.trim());
+  const layouts: string[] = [];
+  for (const line of text.matchAll(/Stream #\d+:\d+[^\n]*: Audio: ([^\n]*)/g)) {
+    const fields = line[1]!.split(",").map((field) => field.trim());
     const rate = fields.findIndex((field) => /Hz$/.test(field));
-    layout = rate >= 0 && rate + 1 < fields.length ? fields[rate + 1] : undefined;
-    const hz = rate >= 0 ? /(\d+(?:\.\d+)?)\s*Hz/.exec(fields[rate]!) : null;
-    sampleRate = hz ? Math.round(Number(hz[1])) : undefined;
+    layouts.push(rate >= 0 && rate + 1 < fields.length ? fields[rate + 1]! : "");
+    if (layouts.length === 1) {
+      const hz = rate >= 0 ? /(\d+(?:\.\d+)?)\s*Hz/.exec(fields[rate]!) : null;
+      sampleRate = hz ? Math.round(Number(hz[1])) : undefined;
+    }
   }
+  const layout = layouts[0] || undefined;
   return {
     duration: duration ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) : undefined,
     hasAudio: audio !== null,
@@ -257,8 +301,63 @@ export async function probe(file: string): Promise<Probe> {
     pixFmt: pixFmt ? pixFmt[1] : undefined,
     audioStreams: (text.match(/: Audio: /g) ?? []).length,
     layout,
+    layouts,
     sampleRate,
   };
+}
+
+/** The standard layout ffmpeg's encoders accept for a layout they reject or cannot read back:
+ *  side-surround variants (AAC writes those with a PCE that reads back as "6 channels") and
+ *  bare channel counts. Undefined when the layout is fine as it is. */
+export function standardLayout(layout: string): string | undefined {
+  const known: Record<string, string> = {
+    "5.1(side)": "5.1",
+    "5.0(side)": "5.0",
+    "quad(side)": "quad",
+    "6 channels": "5.1",
+    "8 channels": "7.1",
+  };
+  return known[layout];
+}
+
+/** When an input has audio in a layout the encoders reject (5.1(side), unknown 6/8 channels),
+ *  write a stand-in copy with the audio relabelled to the standard layout (lossless float PCM,
+ *  video and subtitles copied) and return its path; undefined when the input needs nothing.
+ *  Scripts then read the stand-in, while outputs keep the user's file name (originalPath). */
+export async function normalizeInput(input: string): Promise<string | undefined> {
+  const info = await probe(input);
+  const fixes = info.layouts.map(standardLayout);
+  if (!fixes.some((fix) => fix !== undefined)) return undefined;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ffmpef-layout-"));
+  const audioArgs = ["-c:a", "pcm_f32le"];
+  fixes.forEach((fix, index) => {
+    if (fix !== undefined) audioArgs.push(`-filter:a:${index}`, `channelmap=channel_layout=${fix}`);
+  });
+  // Matroska takes almost every codec; QuickTime is the fallback (and keeps rotation tags).
+  const attempts: [string, string[]][] = [
+    ["mkv", ["-map", "0:V?", "-map", "0:a", "-map", "0:s?", "-c", "copy"]],
+    ["mkv", ["-map", "0:V?", "-map", "0:a", "-c", "copy"]],
+    ["mov", ["-map", "0:V?", "-map", "0:a", "-c", "copy"]],
+  ];
+  let lastError: unknown;
+  for (const [ext, maps] of attempts) {
+    const standIn = path.join(dir, `input.${ext}`);
+    try {
+      await runFfmpeg(["-i", input, ...maps, ...audioArgs, standIn]);
+      STAND_INS.set(standIn, input);
+      return standIn;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+  throw lastError;
+}
+
+/** Remove a stand-in made by normalizeInput. */
+export function releaseStandIn(standIn: string): void {
+  STAND_INS.delete(standIn);
+  fs.rmSync(path.dirname(standIn), { recursive: true, force: true });
 }
 
 /** What every script in a feature folder exports. */
@@ -275,6 +374,9 @@ export interface Script {
   input?: boolean | "optional";
   /** Extra option help, shown under the description. */
   usage?: string;
+  /** False for scripts that only read the input (reports, frame grabs): they get the file as it
+   *  is, never a stand-in with its audio layout relabelled (see normalizeInput). */
+  normalizeAudio?: boolean;
   /** Process the input (empty string for scripts with `input: false`) and return the output path.
    *  `argv` is the raw option tokens (for scripts that correlate repeated flags, like --broll).
    *  Throw CliError for bad arguments. */

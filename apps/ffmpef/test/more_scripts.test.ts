@@ -3,10 +3,12 @@
 import { describe, expect, test, beforeAll } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { cli, makeFixture, measure, resolved, work } from "./support";
-import { channelCount, probe } from "../src/shared";
+import { cli, makeFixture, measure, peaks, resolved, work } from "./support";
+import { channelCount, probe, runFfmpeg } from "../src/shared";
 
 let center51: string;
+let hot51: string;
+let side51: string;
 let stereoLR: string;
 let vidclip: string;
 let narration: string;
@@ -25,6 +27,20 @@ beforeAll(() => {
   center51 = makeFixture("center51.wav", [
     "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=44100",
     "-af", "volume=0.8,pan=5.1|c0=0*c0|c1=0*c0|c2=c0|c3=0*c0|c4=0*c0|c5=0*c0",
+  ]);
+  // A hot 5.1 mix: the same tone in every main channel, so the ITU sum lands far over full scale.
+  hot51 = makeFixture("hot51.wav", [
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=48000",
+    "-af", "volume=0.9,pan=5.1|c0=c0|c1=c0|c2=c0|c3=0*c0|c4=c0|c5=c0",
+    "-c:a", "pcm_f32le",
+  ]);
+  // 5.1(side) AAC in MP4: written with a PCE, it reads back as an unlabelled "6 channels"
+  // that the AAC encoder refuses (the HDR-to-SDR chain broke on this).
+  side51 = makeFixture("side51.mp4", [
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=48000",
+    "-f", "lavfi", "-i", "color=c=gray:s=64x64:d=2:r=10",
+    "-filter_complex", "[0:a]volume=0.3,pan=5.1(side)|c0=c0|c1=c0|c2=c0|c3=0*c0|c4=c0|c5=c0[a]",
+    "-map", "1:v", "-map", "[a]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
   ]);
   // Stereo with a louder left and quieter right channel.
   stereoLR = makeFixture("stereoLR.wav", [
@@ -90,11 +106,40 @@ describe("downmix", () => {
     expect(measure(result, "mono")).toBeGreaterThan(100);
   });
 
+  test("a hot mix is scaled under the true-peak ceiling", () => {
+    const out = cli(hot51, "--downmix", "-o", "hot_downmix.wav");
+    expect(out.exitCode).toBe(0);
+    const { sample, truePeak } = peaks(path.join(work, "hot_downmix.wav"));
+    expect(sample).toBeLessThan(-1);
+    expect(truePeak).toBeLessThan(-1);
+  });
+
   test("stereo sources are refused", () => {
     const out = cli(stereoLR, "--downmix");
     expect(out.exitCode).toBe(2);
     expect(out.stderr.toString()).toContain("5.1");
   });
+});
+
+describe("non-standard channel layouts", () => {
+  test("a fixture that reads back as unlabelled 6 channels breaks a plain re-encode, leaving no file", async () => {
+    expect((await probe(side51)).layout).toBe("6 channels");
+    const target = path.join(work, "plain_reencode.mp4");
+    await expect(runFfmpeg(["-i", side51, "-c:v", "copy", "-c:a", "aac", target])).rejects.toThrow();
+    expect(fs.existsSync(target)).toBe(false); // the failed run's empty output is removed
+  });
+
+  test("scripts relabel it as 5.1 and keep the user's file name", async () => {
+    const fit = cli(side51, "--fit", "blur", "--aspect", "9:16");
+    expect(fit.exitCode).toBe(0);
+    const result = resolved(fit.stdout.toString().trim());
+    expect(result).toBe(path.join(work, "side51_fit.mp4"));
+    expect((await probe(result)).layout).toBe("5.1");
+    // ...and the next step of the chain re-encodes it again.
+    const exported = cli(result, "--export", "--preset", "youtube", "-o", "side51_youtube.mp4");
+    expect(exported.exitCode).toBe(0);
+    expect((await probe(path.join(work, "side51_youtube.mp4"))).layout).toBe("5.1");
+  }, 120_000);
 });
 
 describe("replace", () => {

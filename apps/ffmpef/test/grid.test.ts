@@ -5,6 +5,7 @@ import * as path from "node:path";
 import ffmpegPath from "ffmpeg-static";
 import { cli, makeFixture, resolved, work } from "./support";
 import { probe } from "../src/shared";
+import { fitLabel } from "../grid/grid";
 
 const ffmpeg = ffmpegPath!;
 
@@ -99,6 +100,17 @@ describe("grid", () => {
     expect(info.hasAudio).toBe(true);
     expect(info.duration).toBeGreaterThanOrEqual(3.8); // the wall still ends with the shortest clip
   }, 60_000);
+
+  test("labels shrink to fit the cell, and very long ones are cut with an ellipsis", () => {
+    const short = fitLabel("A", 640, 360);
+    expect(short.fontSize).toBe(29); // 8% of the cell height
+    const long = fitLabel("teaser_wildlife_slowmo_final_v3_color", 320, 180);
+    expect(long.fontSize).toBeLessThan(14);
+    expect([...long.text].length * long.fontSize * 0.62).toBeLessThanOrEqual(320 - 16);
+    const huge = fitLabel("x".repeat(200), 320, 180);
+    expect(huge.text.endsWith("…")).toBe(true);
+    expect([...huge.text].length * huge.fontSize * 0.62).toBeLessThanOrEqual(320 - 16);
+  });
 
   test("--label name and --label TEXT render without failing", async () => {
     const named = cli(red, yellow, "--grid", "--rows", "1", "--label", "name", "-o", "named.mp4");

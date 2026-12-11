@@ -36,6 +36,13 @@ const RETAGS = ["bt709", "smpte170m"] as const;
 /** Correction flags that require --correct. */
 const CORRECTION_FLAGS = ["exposure", "contrast", "saturation", "temperature", "tint", "gamma", "lift", "gain", "levels-in-black", "levels-in-white", "curves"] as const;
 
+/** The YUV pixel format to encode a filtered frame in: the source's own (full-range "yuvj" as
+ *  its limited-range twin), or 4:2:0 for RGB and anything x264 does not take. */
+export function yuvFormatFor(pixFmt: string | undefined): string {
+  const match = /^yuvj?(4(?:20|22|44)p(?:10le)?)$/.exec(pixFmt ?? "");
+  return match ? `yuv${match[1]}` : "yuv420p";
+}
+
 /** Streams of a file that are not Dolby Vision RPU/metadata (for --strip-dovi). */
 async function nonDoviStreams(file: string): Promise<number[]> {
   const proc = Bun.spawnSync([ffmpegBinary(), "-hide_banner", "-i", file]);
@@ -225,7 +232,9 @@ export const color: Script = {
       }
       args.push("-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuva444p10le");
     } else {
-      args.push("-c:v", "libx264", "-crf", "16");
+      // RGB filters (lut3d, lutrgb, curves...) would otherwise hand x264 a 4:4:4 frame, which
+      // the delivery encoders (H.264 high profile) refuse: keep the source's YUV format.
+      args.push("-c:v", "libx264", "-crf", "16", "-pix_fmt", toSdr ? "yuv420p" : yuvFormatFor(info.pixFmt));
     }
     if (toSdr || legalize === "bt709") {
       args.push("-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709");

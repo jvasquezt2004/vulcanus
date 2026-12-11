@@ -96,6 +96,29 @@ describe("audio denoise", () => {
     expect(rms(result)).toBeLessThan(rms(noise) * 0.6);
   });
 
+  test("defaults tune themselves to room tone and keep the voice", () => {
+    // Pink room noise under on/off "speech" bursts: the white default profile barely touched this.
+    const file = path.join(work, "room.wav");
+    const made = Bun.spawnSync([
+      ffmpegPath!, "-y",
+      "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.03:duration=10:sample_rate=48000",
+      "-f", "lavfi", "-i", "sine=frequency=220:duration=10:sample_rate=48000",
+      "-filter_complex", "[1:a]volume=0.3,volume='if(lt(mod(t,2),1),1,0)':eval=frame[v];[0:a][v]amix=inputs=2:normalize=0",
+      file,
+    ]);
+    expect(made.exitCode).toBe(0);
+    const out = cli(file, "--denoise", "-o", "room_clean.wav");
+    expect(out.exitCode).toBe(0);
+    expect(out.stderr.toString()).toContain("denoise tuned to");
+    const level = (f: string, from: number) => {
+      const stats = Bun.spawnSync([ffmpegPath!, "-ss", String(from), "-t", "0.6", "-i", f, "-af", "astats=measure_perchannel=0", "-f", "null", "-"]);
+      return Number(/RMS level dB:\s*(-?[\d.]+)/.exec(stats.stderr.toString())![1]);
+    };
+    const clean = path.join(work, "room_clean.wav");
+    expect(level(file, 5.2) - level(clean, 5.2)).toBeGreaterThan(10); // a gap: the noise drops
+    expect(Math.abs(level(file, 4.2) - level(clean, 4.2))).toBeLessThan(1); // a burst: the voice stays
+  }, 60_000);
+
   test("runs with defaults", () => {
     const out = cli("clip.wav", "--denoise");
     expect(out.exitCode).toBe(0);

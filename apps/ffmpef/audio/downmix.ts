@@ -3,13 +3,15 @@
  *   ffmpef surround.mov --downmix
  *
  * BS.775: L' = L + 0.707*C + 0.707*Ls, R' = R + 0.707*C + 0.707*Rs; the LFE is excluded.
- * The downmixed peak is measured first; a corrective volume keeps the result under full scale.
+ * The downmix runs in float, and its true peak is measured first (ebur128, oversampled: an s16
+ * measurement saturates at 0 dB and hides the overs); a corrective volume keeps the result under
+ * TARGET_PEAK_DB.
  */
 import { applyAudioFilter, audioSource, CliError, probe, runFfmpegCapture, type Options, type Script } from "../src/shared";
 
-const ITU_51 = "pan=stereo|c0=c0+0.707*c2+0.707*c4|c1=c1+0.707*c2+0.707*c5";
-/** Target peak in dB (0.977 linear) — just under full scale. */
-const TARGET_PEAK_DB = -0.2;
+const ITU_51 = "aformat=sample_fmts=fltp,pan=stereo|c0=c0+0.707*c2+0.707*c4|c1=c1+0.707*c2+0.707*c5";
+/** Target true peak in dBTP: under full scale with room for a lossy encode. */
+const TARGET_PEAK_DB = -1.5;
 
 export const downmix: Script = {
   name: "downmix",
@@ -24,9 +26,11 @@ export const downmix: Script = {
     }
     const base = ITU_51;
     const measured = await runFfmpegCapture([
-      "-i", input, "-map", audioSource(options), "-af", `${base},volumedetect`, "-f", "null", "-",
+      "-i", input, "-map", audioSource(options), "-af", `${base},ebur128=peak=true`, "-f", "null", "-",
     ]);
-    const peak = /max_volume:\s*(-?[\d.]+)\s*dB/.exec(measured);
+    // The summary's "True peak:" block reports "Peak: X dBFS" (the last one in the log).
+    const peaks = [...measured.matchAll(/True peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf)\s*dBFS/g)];
+    const peak = peaks.length > 0 ? peaks[peaks.length - 1] : null;
     const peakDb = peak ? Number(peak[1]) : Number.NaN;
     const filter = Number.isFinite(peakDb) && peakDb > TARGET_PEAK_DB
       ? `${base},volume=${(TARGET_PEAK_DB - peakDb).toFixed(2)}dB`

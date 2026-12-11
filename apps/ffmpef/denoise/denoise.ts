@@ -3,7 +3,8 @@
  *   ffmpef noisy_lowlight.mp4 --denoise                       hqdn3d defaults (4:3:6:4.5)
  *   ffmpef grainy_scan.mov --denoise --strength high          stronger (8:6:12:9)
  *   ffmpef source.mp4 --denoise --luma-spatial 6 --chroma-spatial 4 --luma-temporal 8 --chroma-temporal 6
- *   ffmpef noisy.wav --denoise --nr 20 --floor -40            audio files keep the FFT denoiser
+ *   ffmpef noisy.wav --denoise                                audio files: the FFT denoiser, self-tuned
+ *   ffmpef noisy.wav --denoise --noise vinyl --floor -40      ...or with the noise model pinned
  *
  * hqdn3d takes four strengths (luma/chroma, spatial/temporal); hqdn3d derives the chroma and
  * temporal values from luma_spatial (chroma_spatial = 3/4 of it, luma_temporal = 1.5x,
@@ -43,7 +44,8 @@ export const denoise: Script = {
   usage:
     "video: [--strength low|medium|high] and/or [--luma-spatial N] [--chroma-spatial N] [--luma-temporal N] [--chroma-temporal N] " +
     "(hqdn3d; defaults 4:3:6:4.5, unspecified values derive from the strength; 0 disables a component); " +
-    "audio files: --nr <dB> (0.01-97, default 12), --floor <dB> (-80..-20, default -50), --noise white|vinyl|shellac|custom",
+    "audio files: --nr <dB> (0.01-97, default 20); --noise white|vinyl|shellac|custom and --floor <dB> (-80..-20) pin the noise model, " +
+    "which is otherwise tuned on the recording's quietest stretch",
   async run(input: string, options: Options, argv: string[]): Promise<string> {
     const info = await probe(input);
     if (!info.hasVideo) {

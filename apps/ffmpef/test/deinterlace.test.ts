@@ -51,6 +51,7 @@ describe("deinterlace", () => {
     expect(info.hasVideo).toBe(true);
     expect(info.width).toBe(320);
     expect(info.height).toBe(240); // bob keeps the frame size
+    expect(info.fps).toBe(2 * (await probe(interlaced)).fps!); // one frame per field: 25i becomes 50p
     expect(info.hasAudio).toBe(true);
   }, 60_000);
 

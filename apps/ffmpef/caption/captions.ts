@@ -174,21 +174,47 @@ export function applyCueOptions(cues: Cue[], options: Options): Cue[] {
   return result;
 }
 
-/** Fonts that cover each script, for --lang when --font is not given. */
+/** Fonts that cover each non-Latin script, for --lang when --font is not given. */
 const LANG_FONTS: Record<string, string> = {
   ko: "NanumGothic",
   ja: "Noto Sans CJK JP",
   zh: "Noto Sans CJK SC",
   hi: "Noto Sans Devanagari",
+  mr: "Noto Sans Devanagari",
+  ne: "Noto Sans Devanagari",
   ar: "Noto Naskh Arabic",
+  fa: "Noto Naskh Arabic",
+  ur: "Noto Naskh Arabic",
+  he: "Noto Sans Hebrew",
   th: "Noto Sans Thai",
+  // Cyrillic and Greek: DejaVu Sans covers both (the style fonts are mostly Latin-only).
   ru: "DejaVu Sans",
+  uk: "DejaVu Sans",
+  be: "DejaVu Sans",
+  bg: "DejaVu Sans",
+  sr: "DejaVu Sans",
+  mk: "DejaVu Sans",
+  kk: "DejaVu Sans",
+  el: "DejaVu Sans",
 };
 
-/** The font for a language code; undefined for no language, an error for an unknown one. */
+/** Latin-script languages: the caption style's own font covers them, so --lang changes nothing. */
+const LATIN_LANGS = new Set(
+  (
+    "af ca cs cy da de en eo es et eu fi fil fr ga gl hr hu id is it lb lt lv ms mt nb nl nn no pl pt " +
+    "ro sk sl sq sv sw tl tr vi az uz ha yo zu xh so ig"
+  ).split(" "),
+);
+
+/** The font for a language code (or a tag like "pt-BR"); undefined for no language or a Latin-script
+ *  one (the style's font is used), an error for an unknown one. */
 export function fontForLanguage(lang: string | undefined): string | undefined {
   if (lang === undefined) return undefined;
-  const font = LANG_FONTS[lang.toLowerCase()];
+  const primary = lang.toLowerCase().split(/[-_]/)[0]!;
+  if (LATIN_LANGS.has(primary)) return undefined;
+  // Traditional Chinese (Taiwan, Hong Kong, Macau, or the Hant script tag) needs the TC glyphs.
+  if (primary === "zh" && /[-_](tw|hk|mo|hant)\b/i.test(lang)) return "Noto Sans CJK TC";
+  const font = LANG_FONTS[primary];
   if (font === undefined) {
     throw new CliError(`--lang ${JSON.stringify(lang)} has no known font; pass --font NAME instead`);
   }

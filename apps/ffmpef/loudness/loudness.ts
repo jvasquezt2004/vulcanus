@@ -5,12 +5,14 @@
  *   ffmpef input.mp4 --loudness --measure-only        # report, write nothing
  *   ffmpef music.wav --loudness --lra 7               # tighter loudness-range target
  *
- * The normalisation runs loudnorm twice: once to measure the input (print_format=json), once
- * with the measured values so the gain is linear whenever the true peak allows it, then back to
- * the input's sample rate (loudnorm works internally at 192 kHz). --measure-only instead reports
+ * The normalisation measures the input with loudnorm (print_format=json), then applies the exact
+ * gain to the target; when that gain would push the true peak over --tp, a 4x-oversampled limiter
+ * holds the peaks under it (see normalize.ts). An explicit --lra uses loudnorm's second pass
+ * instead, which compresses a wider loudness range down to --lra. --measure-only instead reports
  * the integrated loudness, loudness range, true peak, per-octave-band mean levels and the stereo
  * width (side-energy share of the mid/side mix) on stdout and writes nothing.
  */
+import { normalizeFilter } from "./normalize";
 import { channelCount, CliError, ffmpegBinary, isAudioOnlyExt, outputPath, probe, runFfmpeg, runFfmpegCapture, type Options, type Script } from "../src/shared";
 
 /** Octave-band centres (Hz) for the spectral report; bands above the source Nyquist are skipped. */
@@ -150,23 +152,29 @@ export const loudness: Script = {
     }
 
     const measured = await measure(input, targetI, targetTP, targetLRA);
+    const rate = info.sampleRate ?? 48000;
+    // An explicit --lra asks for loudnorm's range control (its dynamic mode when the range is
+    // wider); otherwise the gain is exact and a limiter only holds the true peak.
+    const exact = options.has("lra") ? undefined : normalizeFilter(measured, targetI, targetTP, rate);
     const filter =
+      exact ??
       `loudnorm=I=${targetI}:TP=${targetTP}:LRA=${targetLRA}` +
-      `:measured_I=${Number(measured.input_i).toFixed(2)}:measured_TP=${Number(measured.input_tp).toFixed(2)}` +
-      `:measured_LRA=${Number(measured.input_lra).toFixed(2)}:measured_thresh=${Number(measured.input_thresh).toFixed(2)}` +
-      `:offset=${(Number(measured.target_offset) || 0).toFixed(2)}:print_format=json`;
+        `:measured_I=${Number(measured.input_i).toFixed(2)}:measured_TP=${Number(measured.input_tp).toFixed(2)}` +
+        `:measured_LRA=${Number(measured.input_lra).toFixed(2)}:measured_thresh=${Number(measured.input_thresh).toFixed(2)}` +
+        `:offset=${(Number(measured.target_offset) || 0).toFixed(2)}`;
     // loudnorm works internally at 192 kHz and leaves an odd channel layout on its output link,
     // so the rate goes back where it belongs with -ar on the output (an aresample filter fails).
     const output = outputPath(input, "loudness", options);
-    const args = ["-i", input, "-af", filter, "-ar", String(info.sampleRate ?? 48000)];
+    const args = ["-i", input, "-af", filter, "-ar", String(rate)];
     if (isAudioOnlyExt(output)) args.push("-vn");
     else args.push("-c:v", "copy");
     args.push(output);
-    const stderr = await runFfmpegCapture(args);
-    const result = JSON.parse(/\{[\s\S]*?\}/.exec(stderr)?.[0] ?? "{}") as Partial<Loudnorm>;
+    await runFfmpegCapture(args);
+    const result = await measure(output, targetI, targetTP, targetLRA);
+    const how = exact === undefined ? "loudnorm" : exact.includes("alimiter") ? "gain + true-peak limiter" : "linear gain";
     console.error(
-      `ffmpef: loudness ${measured.input_i} -> ${result.output_i ?? "?"} LUFS, ` +
-        `TP ${measured.input_tp} -> ${result.output_tp ?? "?"} dBTP (${result.normalization_type ?? "loudnorm"})`,
+      `ffmpef: loudness ${measured.input_i} -> ${result.input_i} LUFS, ` +
+        `TP ${measured.input_tp} -> ${result.input_tp} dBTP (${how})`,
     );
     return output;
   },

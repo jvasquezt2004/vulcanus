@@ -106,7 +106,10 @@ describe("color", () => {
     for (const file of ["luted.mp4", "half.mp4"]) {
       const info = await probe(path.join(work, file));
       expect(info.hasVideo).toBe(true);
+      expect(info.pixFmt).toBe((await probe(sdr)).pixFmt); // lut3d's RGB frame goes back to the source format
     }
+    // ...so the LUT output goes straight into an H.264 high-profile delivery preset.
+    expect(cli(path.join(work, "luted.mp4"), "--export", "--preset", "youtube", "-o", "luted_youtube.mp4").exitCode).toBe(0);
   }, 60_000);
 
   test("--retag bt709 rewrites the container color tags with a stream copy", async () => {

@@ -44,7 +44,7 @@ export const caption: Script = {
     "--write-srt [FILE.srt] writes just the SRT (no input video); --karaoke [--karaoke-style line|word] " +
     "[--animate none|pop]; --font NAME (installed fonts are used, catalog fonts " +
     `${catalogFonts().join(", ")} download on demand, others are substituted); ` +
-    "--size <pt> (default 28); --position bottom|middle|top; --lang <code> picks a covering font; " +
+    "--size <pt> (default 28); --position bottom|middle|top; --lang <code> picks a font covering that script (Latin-script languages keep the style font); " +
     "--offset <s>; --max-lines <n>; --min-duration <s>",
   async run(input: string, options: Options): Promise<string> {
     const srtFile = options.optional("srt");
