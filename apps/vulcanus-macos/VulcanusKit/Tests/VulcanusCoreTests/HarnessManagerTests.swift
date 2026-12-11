@@ -289,6 +289,21 @@ let fakeClaude = #"""
         #expect(cliFingerprint("a:b:cli-v1:abc:skills-v1:def") == "abc")
         #expect(skillFingerprint("a:b:cli-v1:abc:skills-v1:def") == "def")
         #expect(cliFingerprint("old") == nil)
+        let stored = "sb:plan:cli-exact-v1:raw:cli-v1:abc:skills-v1:def"
+        #expect(cliExactFingerprint(stored) == "raw")
+        #expect(cliFingerprint(stored) == "abc")
+        #expect(skillFingerprint(stored) == "def")
+        #expect(cliExactFingerprint("a:b:cli-v1:abc:skills-v1:def") == nil)
+        #expect(withoutExactCLI(stored) == "sb:plan:cli-v1:abc:skills-v1:def")
+    }
+
+    @Test func aRelaunchDoesNotChangeTheCapabilityFingerprints() {
+        let socketA = "/data/bridge/bridge-111.sock"
+        let socketB = "/data/bridge/bridge-222.sock"
+        let notice = { (socket: String) in #"[{"argv":["/Vulcanus","__bridge",""# + socket + #"","ffmpef"]}]"# }
+        #expect(notice(socketA) != notice(socketB))
+        #expect(HarnessManager.withoutSocket(notice(socketA), socket: socketA) == HarnessManager.withoutSocket(notice(socketB), socket: socketB))
+        #expect(HarnessManager.withoutSocket("unchanged", socket: nil) == "unchanged")
     }
 
     @Test func terminalEventsAreSingleAndCancellationIsQuiet() throws {

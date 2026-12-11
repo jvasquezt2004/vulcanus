@@ -241,9 +241,22 @@ private func codexResult(_ item: JSONValue) -> (JSONValue, Bool) {
 // MARK: - OpenCode (`run --format json`)
 
 struct OpenCodeMapper {
+    /// How `opencode run` reports a form it cancelled (it cannot show one): the run carries on, but
+    /// it still exits 1 at the end.
+    static let cancelledFormPrefix = "Cancelled a request for input this run cannot answer"
+
     private var tracker = EventTracker()
     private var sessionSent = false
     private var parts = 0
+    /// Whether the agent wrote any reply text.
+    private(set) var answered = false
+    /// Errors other than cancelled forms.
+    private(set) var failures = 0
+    /// Forms OpenCode cancelled (reported as warnings).
+    private(set) var cancelledForms = 0
+
+    /// True when the only thing wrong with a non-zero exit is a cancelled form, after a reply.
+    var exitFailureIsOnlyCancelledForms: Bool { answered && failures == 0 && cancelledForms > 0 }
 
     private mutating func nextID(_ prefix: String) -> String {
         defer { parts += 1 }
@@ -264,6 +277,7 @@ struct OpenCodeMapper {
             let id = part.optional("id") ?? nextID(kind)
             let delta = tracker.growth(id, part.text("text"))
             if !delta.isEmpty {
+                if kind == "text" { answered = true }
                 out.append(kind == "text" ? .textDelta(id: id, delta: delta) : .reasoningDelta(id: id, delta: delta))
             }
         case "tool_use":
@@ -276,10 +290,17 @@ struct OpenCodeMapper {
             }
         case "error":
             let error = event["error"]
-            out.append(
-                .error(
-                    message: error["data"].optional("message") ?? error.optional("message") ?? error.optional("name")
-                        ?? "OpenCode reported an error"))
+            let message =
+                error["data"].optional("message") ?? error.optional("message") ?? error.optional("name") ?? event.optional("message")
+                ?? "OpenCode reported an error"
+            if message.hasPrefix(Self.cancelledFormPrefix) {
+                cancelledForms += 1
+                let what = message.dropFirst(Self.cancelledFormPrefix.count).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+                out.append(.warning(message: "OpenCode skipped a request for input it cannot ask during a run\(what.isEmpty ? "" : " (\(what))"); the turn went on without it."))
+            } else {
+                failures += 1
+                out.append(.error(message: message))
+            }
         default:
             break
         }

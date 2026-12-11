@@ -184,7 +184,9 @@ impl Selection {
                 servers.insert(l.name.clone(), entry);
             }
         }
-        json!({"mcp":{"servers":servers}})
+        // Web search needs a consent form that `opencode run` cannot show: it cancels the form, and
+        // the run then ends as failed. Off, the agent gets a plain "disabled" tool error.
+        json!({"mcp":{"servers":servers},"websearch":false})
     }
 }
 #[derive(Serialize)]
@@ -1077,9 +1079,8 @@ pub(super) fn capabilities(servers: &[Server]) -> Value {
     }).collect())
 }
 
-/// Commands are supplied as argv, avoiding shell-specific quoting of project paths.
-/// This also works in checkouts where the short command is not on PATH.
-pub(super) fn cli_notice(servers: &[Server]) -> String {
+/// The enabled CLI capabilities as the JSON the notices list (None when there are none).
+fn cli_commands(servers: &[Server]) -> Option<Value> {
     let mut commands: Vec<_> = servers.iter()
         .filter(|s| s.manifest.kind == Kind::Cli && s.enabled)
         .filter_map(|s| s.launch.as_ref().map(|launch| json!({
@@ -1088,8 +1089,21 @@ pub(super) fn cli_notice(servers: &[Server]) -> String {
             "argv":std::iter::once(&launch.command).chain(&launch.args).collect::<Vec<_>>()
         }))).collect();
     commands.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    if commands.is_empty() { return String::new(); }
-    format!("\n\n[CLI capabilities from the app] Use these through your shell tool. Each argv array is the exact invocation prefix; append the subcommand and arguments, quoting each element for your shell. A short command named in a skill means its corresponding prefix below, even when it is not on PATH. Start with `list` and `<subcommand> --help`. These commands use the selected working folder for relative paths. Use a matching CLI before searching MCP.\n{}", json!(commands))
+    if commands.is_empty() { None } else { Some(json!(commands)) }
+}
+
+/// Commands are supplied as argv, avoiding shell-specific quoting of project paths.
+/// This also works in checkouts where the short command is not on PATH.
+pub(super) fn cli_notice(servers: &[Server]) -> String {
+    let Some(commands) = cli_commands(servers) else { return String::new() };
+    format!("\n\n[CLI capabilities from the app] Use these through your shell tool. Each argv array is the exact invocation prefix; append the subcommand and arguments, quoting each element for your shell. A short command named in a skill means its corresponding prefix below, even when it is not on PATH. Start with `list`; it also shows how to get one command's help. These commands use the selected working folder for relative paths. Use a matching CLI before searching MCP.\n{commands}")
+}
+
+/// Re-discloses the CLI prefixes to a resumed session after the app restarted (the bridge socket
+/// in every argv changed; the capabilities did not).
+pub(super) fn cli_update_notice(servers: &[Server]) -> String {
+    let Some(commands) = cli_commands(servers) else { return String::new() };
+    format!("\n\n[CLI capabilities from the app, updated] The app restarted, so the invocation prefixes changed. Use these argv arrays from now on instead of the ones given earlier in this conversation; the commands themselves are the same.\n{commands}")
 }
 pub(super) async fn startup(
     command: tokio::process::Command,
@@ -1187,6 +1201,8 @@ mod tests {
             assert_eq!(prepared.selection.opencode()["mcp"]["servers"][name]["disabled"], true, "standalone OpenCode ignores enabled: false");
         }
         assert_eq!(prepared.selection.codex()["mcp_servers"]["memory"]["enabled"], true);
+        // Its consent form cannot be shown by `opencode run`, and cancelling it fails the turn.
+        assert_eq!(prepared.selection.opencode()["websearch"], false);
     }
     #[test]
     fn disabled_and_unavailable_capabilities_stay_independent() {
@@ -1643,6 +1659,11 @@ mod tests {
         let catalog: Value = serde_json::from_str(notice.lines().last().unwrap()).unwrap();
         assert_eq!(catalog.as_array().unwrap().len(), 1);
         assert_eq!(catalog[0]["argv"], json!(["/tools/chart's runner", "--workspace", "/work"]));
+        assert!(notice.contains("Start with `list`"));
+        let update = cli_update_notice(&[cli.clone()]);
+        assert!(update.contains("app restarted"));
+        let updated: Value = serde_json::from_str(update.lines().last().unwrap()).unwrap();
+        assert_eq!(updated, catalog);
         for (enabled, available) in [(true, true), (false, true), (true, false)] {
             let mut changed = cli.clone();
             changed.enabled = enabled;

@@ -42,6 +42,8 @@ import Testing
         }
         #expect(prepared.selection.codex["mcp_servers"]["memory"]["enabled"] == true)
         #expect(prepared.selection.openCode["mcp"]["servers"]["memory"]["disabled"] == false)
+        // Its consent form cannot be shown by `opencode run`, and cancelling it fails the turn.
+        #expect(prepared.selection.openCode["websearch"] == false)
     }
 
     @Test func disabledAndUnavailableCapabilitiesStayIndependent() throws {
@@ -140,8 +142,13 @@ import Testing
         let notice = Capabilities.cliNotice([cli, server("vulcanus", enabled: true, available: true)])
         #expect(notice.contains(#""argv":["/commands/charts","--workspace","/work"]"#))
         #expect(!notice.contains("vulcanus"))
+        #expect(notice.contains("Start with `list`"))
+        let update = Capabilities.cliUpdateNotice([cli])
+        #expect(update.contains("app restarted"))
+        #expect(update.contains(#""argv":["/commands/charts","--workspace","/work"]"#))
         cli.enabled = false
         #expect(Capabilities.cliNotice([cli]).isEmpty)
+        #expect(Capabilities.cliUpdateNotice([cli]).isEmpty)
     }
 
     @Test func fixedArgsResolveAgainstTheProject() {

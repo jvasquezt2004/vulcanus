@@ -296,7 +296,9 @@ public struct MCPSelection: Sendable, Hashable, Codable {
                 servers[launch.name] = entry
             }
         }
-        return ["mcp": ["servers": .object(servers)]]
+        // Web search needs a consent form that `opencode run` cannot show: it cancels the form,
+        // and the run then ends as failed. Off, the agent gets a plain "disabled" tool error.
+        return ["mcp": ["servers": .object(servers)], "websearch": false]
     }
 }
 
@@ -801,8 +803,8 @@ public struct Capabilities: Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// The enabled CLI capabilities, disclosed in a new session's first prompt.
-    public static func cliNotice(_ servers: [CapabilityServer]) -> String {
+    /// The enabled CLI capabilities as the JSON the notices list (nil when there are none).
+    static func cliCommands(_ servers: [CapabilityServer]) -> String? {
         let commands = servers.filter { $0.manifest.kind == .cli && $0.enabled }
             .compactMap { server -> JSONValue? in
                 guard let launch = server.launch else { return nil }
@@ -812,9 +814,22 @@ public struct Capabilities: Sendable {
                 ]
             }
             .sorted { $0.text("id") < $1.text("id") }
-        if commands.isEmpty { return "" }
+        return commands.isEmpty ? nil : JSONValue.array(commands).jsonString
+    }
+
+    /// The enabled CLI capabilities, disclosed in a new session's first prompt.
+    public static func cliNotice(_ servers: [CapabilityServer]) -> String {
+        guard let commands = cliCommands(servers) else { return "" }
         return
-            "\n\n[CLI capabilities from the app] Use these through your shell tool. Each argv array is the exact invocation prefix; append the subcommand and arguments, quoting each element for your shell. A short command named in a skill means its corresponding prefix below, even when it is not on PATH. Start with `list` and `<subcommand> --help`. These commands use the selected working folder for relative paths. Use a matching CLI before searching MCP.\n\(JSONValue.array(commands).jsonString)"
+            "\n\n[CLI capabilities from the app] Use these through your shell tool. Each argv array is the exact invocation prefix; append the subcommand and arguments, quoting each element for your shell. A short command named in a skill means its corresponding prefix below, even when it is not on PATH. Start with `list`; it also shows how to get one command's help. These commands use the selected working folder for relative paths. Use a matching CLI before searching MCP.\n\(commands)"
+    }
+
+    /// Re-discloses the CLI prefixes to a resumed session after the app restarted (the bridge
+    /// socket in every argv changed; the capabilities did not).
+    public static func cliUpdateNotice(_ servers: [CapabilityServer]) -> String {
+        guard let commands = cliCommands(servers) else { return "" }
+        return
+            "\n\n[CLI capabilities from the app, updated] The app restarted, so the invocation prefixes changed. Use these argv arrays from now on instead of the ones given earlier in this conversation; the commands themselves are the same.\n\(commands)"
     }
 
     public static func untrustedContext(_ context: String) -> String {

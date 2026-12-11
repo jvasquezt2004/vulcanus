@@ -105,6 +105,13 @@ public final class SeatbeltSandbox: HarnessSandbox {
         }).mapError { VulcanusError($0.userMessage) }
     }
 
+    public func pruneTemporaryFiles() {
+        let profiles = URL(filePath: joinPath(root, "profiles"), directoryHint: .isDirectory)
+        for harness in ["claude", "codex", "opencode", "python"] {
+            TemporaryPruning.standard.prune(profiles.appending(path: "\(harness)/tmp", directoryHint: .isDirectory))
+        }
+    }
+
     public var enforced: Bool { true }
     /// Distinct from the Tauri app's `macos-sandbox-v1`: imported sessions start fresh in this app.
     public var fingerprint: String { "macos-swift-sandbox-v1" }

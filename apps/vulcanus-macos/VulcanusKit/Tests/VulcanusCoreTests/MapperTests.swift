@@ -106,6 +106,21 @@ import Testing
         #expect(m.map(tool).isEmpty)
     }
 
+    @Test func openCodeCancelledFormsAreWarningsNotFailures() {
+        var m = OpenCodeMapper()
+        _ = m.map(["type": "text", "sessionID": "s", "part": ["id": "p", "text": "Done."]])
+        let cancelled = m.map(["type": "error", "message": "Cancelled a request for input this run cannot answer: Web Search"])
+        #expect(cancelled == [.warning(message: "OpenCode skipped a request for input it cannot ask during a run (Web Search); the turn went on without it.")])
+        #expect(m.exitFailureIsOnlyCancelledForms)
+        // Any other error keeps the exit code meaningful.
+        #expect(m.map(["type": "error", "error": ["name": "ProviderError"]]) == [.error(message: "ProviderError")])
+        #expect(!m.exitFailureIsOnlyCancelledForms)
+        // A cancelled form before any reply text is still a failed turn.
+        var silent = OpenCodeMapper()
+        _ = silent.map(["type": "error", "message": "Cancelled a request for input this run cannot answer: Login"])
+        #expect(!silent.exitFailureIsOnlyCancelledForms)
+    }
+
     @Test func modelCatalogsUseLiveEffortsAndFilterUnavailableModels() {
         let c = claudeModels([
             ["value": "default", "supportsEffort": true, "supportedEffortLevels": ["low", "xhigh"]],
